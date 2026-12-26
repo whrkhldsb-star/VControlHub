@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -111,11 +111,16 @@ describe("uploads cut off by a reload", () => {
     expect(localStorage).toHaveLength(0);
   });
 
-  it("waits on the file pages instead of following the person around", async () => {
+  it("only asks about interrupted uploads when the panel can display them", async () => {
     await interruptedUpload();
     route.pathname = "/servers";
-    panel();
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    vi.mocked(fetch).mockClear();
+    const view = panel();
+    expect(fetch).not.toHaveBeenCalled();
     expect(screen.queryByText("有 1 个文件没有传完")).not.toBeInTheDocument();
+    route.pathname = "/files";
+    view.rerender(<StorageUploadProvider scope={SCOPE}><StorageUploadStatus /></StorageUploadProvider>);
+    expect(await screen.findByText("有 1 个文件没有传完")).toBeInTheDocument();
+    expect(fetch).toHaveBeenCalledOnce();
   });
 });

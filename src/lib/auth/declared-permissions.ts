@@ -6,7 +6,7 @@
  * permission from optional in-page controls, so navigation does not advertise
  * a page to a user who only has one of its write-only capabilities.
  *
- * Used by `SidebarLoader` to inject a `Record<href, Permission[]>` prop into
+ * Used by the root layout to inject a `Record<href, Permission[]>` prop into
  * `AppSidebar` / `GlobalSearch` so client components can filter nav + search
  * results without importing the 38 KB catalog into the client bundle.
  *

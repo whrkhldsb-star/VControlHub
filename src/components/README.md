@@ -59,7 +59,8 @@ A component a second page folder needs moves here, into a folder of its domain
 - `GlobalSearch` — command palette (⌘K / `/`): recent pages, actions, pages, resources.
 - `KeyboardShortcuts` — `?` help, `G`+letter navigation, `[` sidebar. `SkipLink` — first focusable element.
 - `MobileNav` — four tabs and "More" (opens the sidebar drawer).
-- `NotificationBell`, `LanguageToggle`, `ThemeToggle`, `TeamSwitcher`, `SignOutButton`, `SidebarLoader`.
+- `NotificationBell`, `LanguageToggle`, `ThemeToggle`, `CustomerSwitcher`, `SignOutButton`.
+- `Workspace` (`workspace-entry.tsx`) loads the signed-in shell. Its sidebar streams the links from `loadSidebarServices`.
 - `useNotificationLink` (`use-notification-link.ts`) — opens a notification's link, switching an administrator to the notification's customer first.
 - `SshTerminalPanel` — canonical multi-tab SSH terminal implementation; keep terminal connection behaviour here instead of adding a second modal implementation.
 
@@ -78,7 +79,7 @@ A component a second page folder needs moves here, into a folder of its domain
   `TargetSummary`, `SevereCommand` and `SevereScheduleDialog`.
 - `health/health-status.ts` — how a health state is named and coloured on the self-check and the fleet page.
 - `backup/` — the backup schedule's preview and a drill's checks.
-- `SshTerminalProvider` (`ssh-terminal-context.tsx`) — the terminal workbench's state, mounted by the root layout.
+- `SshTerminalProvider` (`ssh-terminal-context.tsx`) — the terminal workbench's state, mounted with the upload queue in `workspace-shell.tsx` for the active account and customer.
 
 ## Media and storage
 

@@ -16,7 +16,11 @@ const FALLBACK: PlatformDefaults = { locale: "zh", theme: "dark" };
 const TTL_MS = 15_000;
 // The locale reader installed at startup and the route saving settings can
 // live in different Next bundles. Both need the same cache and generation.
-type DefaultsCache = { generation: number; cached?: { value: PlatformDefaults; loadedAt: number } };
+type DefaultsCache = {
+  generation: number;
+  cached?: { value: PlatformDefaults; loadedAt: number };
+  pending?: Promise<PlatformDefaults>;
+};
 const server = globalThis as typeof globalThis & { __vcontrolhubPlatformDefaults?: DefaultsCache };
 const cache: DefaultsCache = server.__vcontrolhubPlatformDefaults ??= { generation: 0 };
 
@@ -27,8 +31,20 @@ const cache: DefaultsCache = server.__vcontrolhubPlatformDefaults ??= { generati
  */
 export async function getPlatformDefaults(): Promise<PlatformDefaults> {
   if (cache.cached && Date.now() - cache.cached.loadedAt < TTL_MS) return cache.cached.value;
+  if (cache.pending) return cache.pending;
   const started = cache.generation;
-  let value = FALLBACK;
+  const pending = readDefaults();
+  cache.pending = pending;
+  const value = await pending;
+  // A save may already have triggered a new read in the next generation.
+  if (started === cache.generation) {
+    cache.cached = { value, loadedAt: Date.now() };
+    cache.pending = undefined;
+  }
+  return value;
+}
+
+async function readDefaults(): Promise<PlatformDefaults> {
   try {
     const rows = await prisma.setting.findMany({
       where: { key: { in: ["platform.defaultLocale", "platform.defaultTheme", "platform.name", "platform.logo", "navigation.hiddenPages"] } },
@@ -40,7 +56,7 @@ export async function getPlatformDefaults(): Promise<PlatformDefaults> {
     const name = map.get("platform.name")?.trim();
     const logo = map.get("platform.logo")?.trim();
     const hiddenPages = hiddenNavigationPages(map.get("navigation.hiddenPages") ?? "");
-    value = {
+    return {
       ...(hiddenPages.length ? { hiddenPages } : {}),
       ...(name ? { name } : {}),
       ...(logo && isPlatformLogoUrl(logo) ? { logo } : {}),
@@ -48,11 +64,8 @@ export async function getPlatformDefaults(): Promise<PlatformDefaults> {
       theme: theme === "light" ? "light" : "dark",
     };
   } catch {
-    value = FALLBACK;
+    return FALLBACK;
   }
-  // Never let a read that began before a save repopulate the invalidated cache.
-  if (started === cache.generation) cache.cached = { value, loadedAt: Date.now() };
-  return value;
 }
 
 /** What the owner calls this installation. */
@@ -63,4 +76,5 @@ export async function getPlatformName(): Promise<string> {
 export function invalidatePlatformDefaults() {
   cache.generation += 1;
   cache.cached = undefined;
+  cache.pending = undefined;
 }

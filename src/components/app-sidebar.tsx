@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Suspense, use, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
@@ -117,9 +117,9 @@ const NAV_GROUP_IDS = navGroups.map((group) => group.id);
 
 type SidebarProps = {
   username?: string;
-  quickServices?: QuickServiceLink[];
+  quickServices?: QuickServiceLink[] | Promise<QuickServiceLink[]>;
   declaredPermissionsByHref?: Record<string, readonly Permission[]>;
-  /** Server-resolved branding (env-backed) — see SidebarLoader; avoids a client/server hydration mismatch. */
+  /** Server-resolved branding (env-backed) avoids a client/server hydration mismatch. */
   appName?: string;
 };
 
@@ -188,6 +188,42 @@ function useSidebarNavigation({ declaredPermissionsByHref = {}, quickServices = 
     mobileDialogRef, desktopRef, visibleGroups, visibleItems, pinnedItems, isGroupOpen,
     quickServices, appName,
   };
+}
+
+function RunningServices({ services, compact, onNavigate, children }: {
+  services: NonNullable<SidebarProps["quickServices"]>;
+  compact: boolean;
+  onNavigate: () => void;
+  children: (links: ReactNode) => ReactNode;
+}) {
+  const { t } = useI18n();
+  const links = Array.isArray(services) ? services : use(services);
+  if (!links.length) return null;
+  return children(links.map((service) => {
+    const name = labelOr(t, `qsCatalog.${service.slug}.name`, service.name);
+    const label = compact ? t("shell.nav.quickServiceLink", { name }) : undefined;
+    return (
+      <a
+        key={service.slug}
+        href={service.path}
+        target="_blank"
+        rel="noopener noreferrer"
+        onClick={onNavigate}
+        aria-label={label}
+        title={label}
+        className={cn(
+          "flex items-center rounded-md text-[var(--text-secondary)] transition-colors hover:bg-[var(--sidebar-hover)] hover:text-[var(--text-primary)]",
+          compact ? "mx-auto h-9 w-9 justify-center text-[15px]" : "min-h-8 gap-2.5 px-2.5 py-1.5 text-[13.5px] max-lg:min-h-11 any-pointer-coarse:min-h-11",
+        )}
+      >
+        <span className="w-[17px] shrink-0 text-center text-[15px] leading-none" aria-hidden="true">{service.icon}</span>
+        {!compact && <>
+          <span className="min-w-0 flex-1 truncate" title={name}>{name}</span>
+          <IconExternalLink size={12} className="shrink-0 text-[var(--text-muted)]" />
+        </>}
+      </a>
+    );
+  }));
 }
 
 function SidebarNav({ navigation, username, mode }: {
@@ -284,50 +320,13 @@ function SidebarNav({ navigation, username, mode }: {
             },
           });
         })}
-        {quickServices.length > 0 && visibleItems.some((item) => item.href === "/quick-services")
-          ? section(
-            "quick",
-            t("nav.quickservice"),
-            quickServices.map((service) => {
-              const name = labelOr(t, `qsCatalog.${service.slug}.name`, service.name);
-              // The collapsed rail keeps the running services, as icons named on hover: they used to
-              // vanish with the labels, the only way to reach them from the sidebar.
-              if (compact) {
-                const label = t("shell.nav.quickServiceLink", { name });
-                return (
-                  <a
-                    key={service.slug}
-                    href={service.path}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={close}
-                    aria-label={label}
-                    title={label}
-                    className="mx-auto flex h-9 w-9 items-center justify-center rounded-md text-[15px] leading-none text-[var(--text-secondary)] transition-colors hover:bg-[var(--sidebar-hover)] hover:text-[var(--text-primary)]"
-                  >
-                    <span aria-hidden="true">{service.icon}</span>
-                  </a>
-                );
-              }
-              return (
-              <a
-                key={service.slug}
-                href={service.path}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={close}
-                className="flex min-h-8 items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[13.5px] text-[var(--text-secondary)] transition-colors hover:bg-[var(--sidebar-hover)] hover:text-[var(--text-primary)] max-lg:min-h-11 any-pointer-coarse:min-h-11"
-              >
-                <span className="w-[17px] shrink-0 text-center text-[15px] leading-none" aria-hidden="true">{service.icon}</span>
-                <span className="min-w-0 flex-1 truncate" title={name}>
-                  {name}
-                </span>
-                <IconExternalLink size={12} className="shrink-0 text-[var(--text-muted)]" />
-              </a>
-              );
-            }),
-          )
-          : null}
+        {visibleItems.some((item) => item.href === "/quick-services") && (
+          <Suspense fallback={null}>
+            <RunningServices services={quickServices} compact={compact} onNavigate={close}>
+              {(links) => section("quick", t("nav.quickservice"), links)}
+            </RunningServices>
+          </Suspense>
+        )}
       </div>
 
       <div className={cn("shrink-0 border-t border-[var(--sidebar-border)] py-2", compact ? "px-1.5" : "px-2.5")}>

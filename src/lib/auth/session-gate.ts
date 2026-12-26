@@ -2,7 +2,7 @@
  * Pure helpers for building a `SessionGate` from a server-verified role list.
  *
  * Lives in its own server-friendly module (no `"use client"` directive) so
- * server components — `app/layout.tsx`, `SidebarLoader`, etc. — can call
+ * server components such as `app/layout.tsx` can call
  * `gateFromRoles()` directly without crossing the React Server Component
  * boundary. The client-side context wrapper (`SessionGateProvider`,
  * `useSessionGate`) still imports `SessionGate`/`EMPTY_GATE` from here so the
@@ -31,7 +31,7 @@ export const EMPTY_GATE: SessionGate = {
 
 /**
  * Build a `SessionGate` from a server-issued role list. Pure, side-effect-free
- * helper so server components (e.g. `SidebarLoader`) can construct the value
+ * helper so server components can construct the value
  * that gets handed to the client provider.
  *
  * Pass `permissions` (the session's effective list — a customer account's

@@ -73,7 +73,7 @@ VControlHub 是面向个人运维及多客户服务场景的自托管服务器�
 
 ### 1.3 当前代码规模与口径
 
-项目包含：60 个 `page.tsx` 页面文件、237 个 API 路由文件和 91 个 Prisma 数据模型。业务权限、内置身份模板、后台 Worker、系统设置、个人偏好、AI 托管工具和快捷服务模板的逐项清单见第 24.6 节所列各节。
+项目包含：60 个 `page.tsx` 页面文件、238 个 API 路由文件和 91 个 Prisma 数据模型。业务权限、内置身份模板、后台 Worker、系统设置、个人偏好、AI 托管工具和快捷服务模板的逐项清单见第 24.6 节所列各节。
 
 这里的“页面”包含详情页、登录页和兼容跳转入口；“API 路由文件”可能同时处理多个 HTTP 方法；“应用模板”表示存在安装定义，不代表所有第三方应用在所有硬件和网络环境中都已逐项验收。
 
@@ -1732,7 +1732,7 @@ sudo npm run admin:reset-2fa -- 账号名
 
 | 分组 | 可配置内容 | 生效说明 |
 | --- | --- | --- |
-| 平台信息 | 平台名称、Logo URL | 新打开或刷新页面读取品牌配置。登录页优先显示已保存的平台名称；未设置时使用部署时的 `SITE_NAME` 或应用名。配置 `NEXT_PUBLIC_APP_PUBLIC_LABEL` 可自定义登录页副标题 |
+| 平台信息 | 平台名称、Logo URL | 新打开或刷新页面读取品牌配置。登录页优先显示已保存的平台名称；未设置时使用部署时的 `SITE_NAME` 或应用名。配置 `NEXT_PUBLIC_APP_PUBLIC_LABEL` 可自定义登录页副标题。保存外站 Logo 后，平台在后台读取图片并转为 PNG，缓存 60 秒。缓存过期后按需更新，读取失败时显示默认图标。 |
 | 账户安全 | 当前账号 TOTP、相关账户入口 | 按本人验证流程启用 |
 | 会话与密码 | 会话超时、最小长度、大写／数字／特殊字符 | 会话策略影响后续签发；密码策略用于后续密码操作 |
 | 个人偏好 | 默认页、组件、通知、声音、刷新、自动探测 | 按用户保存及具体页面使用 |
@@ -2574,7 +2574,7 @@ CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用
 
 ### 24.3 全部 API 路由分组
 
-按 `/api/` 下第一层路径分为 56 组，共 237 个 `route.ts` 文件。一个文件可提供多个方法，动态路径和协议入口也计入。完整路径、方法和声明权限可继续查看 [route-catalog.json](../src/generated/route-catalog.json) 与运行实例中的 API 文档。
+按 `/api/` 下第一层路径分为 57 组，共 238 个 `route.ts` 文件。一个文件可提供多个方法，动态路径和协议入口也计入。完整路径、方法和声明权限可继续查看 [route-catalog.json](../src/generated/route-catalog.json) 与运行实例中的 API 文档。
 
 | 路径前缀 | 路由文件数 | 主要接口能力 |
 | --- | ---: | --- |
@@ -2615,6 +2615,7 @@ CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用
 | [`/api/operation-tasks`](../src/app/api/operation-tasks/) | 1 | 聚合业务任务 |
 | [`/api/playbooks`](../src/app/api/playbooks/) | 6 | 编排配置、运行、演练、历史和取消运行 |
 | [`/api/preferences`](../src/app/api/preferences/) | 1 | 个人偏好 |
+| [`/api/public`](../src/app/api/public/) | 1 | 公开的平台品牌图标 |
 | [`/api/quick-services`](../src/app/api/quick-services/) | 4 | 应用目录、实例动作与端口检查 |
 | [`/api/scheduled-tasks`](../src/app/api/scheduled-tasks/) | 1 | 周期及一次性命令计划 |
 | [`/api/search`](../src/app/api/search/) | 1 | 全局动态资源搜索 |
@@ -2634,7 +2635,7 @@ CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用
 | [`/api/traffic`](../src/app/api/traffic/) | 3 | 各服务器流量、宿主机网卡与历史 |
 | [`/api/users`](../src/app/api/users/) | 2 | 用户及细粒度权限 |
 | [`/api/webdav`](../src/app/api/webdav/) | 1 | 对外 DAV 协议入口 |
-| **合计** | **237** | **所有 API 路由文件** |
+| **合计** | **238** | **所有 API 路由文件** |
 
 公开分享使用持链接及密码策略；Agent 使用服务器令牌；ITSM 入站使用签名；WebDAV 使用平台 API Token；浏览器会话和 Bearer Token 的支持范围由各接口守卫决定。路径出现在本表中不表示可以匿名调用或允许全部 Token 使用。
 
@@ -2843,6 +2844,7 @@ HTTP 方法列来自实际源码导出，包括转导出的下载及 OpenAPI 路
 | [`/api/playbooks/[id]/runs`](../src/app/api/playbooks/[id]/runs/route.ts) | GET | 查看编排运行历史及结果 | [审批、定时任务、Playbook 与任务中心](#automation) |
 | [`/api/playbooks/[id]/runs/[runId]/cancel`](../src/app/api/playbooks/[id]/runs/[runId]/cancel/route.ts) | POST | 停止排队中或运行中的编排：不再派发后续步骤，并取消当前步骤等待的命令 | [审批、定时任务、Playbook 与任务中心](#automation) |
 | [`/api/preferences`](../src/app/api/preferences/route.ts) | GET / PUT | 读取及保存当前用户偏好 | [全站交互与个人工作台](#workspace) |
+| [`/api/public/platform-logo`](../src/app/api/public/platform-logo/route.ts) | GET | 公开读取平台配置的外站 Logo，失败时跳转至默认图标 | [系统设置、配置导入导出与开放 API](#settings-api) |
 | [`/api/quick-services`](../src/app/api/quick-services/route.ts) | GET / POST | 应用目录／实例列表、安装及配置预览相关流程 | [快捷服务与应用目录](#quick-services) |
 | [`/api/quick-services/[slug]`](../src/app/api/quick-services/[slug]/route.ts) | PATCH / DELETE | 启动、停止、同步状态、更新及卸载实例 | [快捷服务与应用目录](#quick-services) |
 | [`/api/quick-services/check-port`](../src/app/api/quick-services/check-port/route.ts) | GET | 检查端口、推荐端口或列出目标已用端口 | [快捷服务与应用目录](#quick-services) |
@@ -2907,7 +2909,7 @@ HTTP 方法列来自实际源码导出，包括转导出的下载及 OpenAPI 路
 | [`/api/system/export`](../src/app/api/system/export/route.ts) | GET / POST | GET 导出当前客户／全平台的标准配置快照（不含密钥）；POST 导出完整配置快照（含密钥），仅限平台管理员，并须在请求体中再次提交当前账户密码确认 | [系统设置、配置导入导出与开放 API](#settings-api) |
 | [`/api/system/import`](../src/app/api/system/import/route.ts) | POST | 预览及执行配置导入，处理范围和对象关系 | [系统设置、配置导入导出与开放 API](#settings-api) |
 | [`/api/system/uptime/all`](../src/app/api/system/uptime/all/route.ts) | GET | 汇总当前可见服务器的历史可用率 | [监控、健康检查、流量与告警](#observability) |
-| [`/api/teams`](../src/app/api/teams/route.ts) | GET / POST | 客户列表（含资源计数和已删除客户）及新建客户 | [账号、客户与资源授权](#permissions) |
+| [`/api/teams`](../src/app/api/teams/route.ts) | GET / POST | 读取客户列表或新建客户。GET 可用 `view=directory` 读取选择器目录，或用 `view=management` 搜索、分页查看客户及资源计数 | [账号、客户与资源授权](#permissions) |
 | [`/api/teams/[id]`](../src/app/api/teams/[id]/route.ts) | PATCH / DELETE | 修改客户信息；标记删除客户 | [账号、客户与资源授权](#permissions) |
 | [`/api/teams/[id]/members`](../src/app/api/teams/[id]/members/route.ts) | GET / POST | 客户账号列表；把账号加入客户或调整其身份模板 | [账号、客户与资源授权](#permissions) |
 | [`/api/teams/[id]/members/[userId]`](../src/app/api/teams/[id]/members/[userId]/route.ts) | DELETE | 把账号移出客户并清除其逐台与路径授权 | [账号、客户与资源授权](#permissions) |

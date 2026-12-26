@@ -38,6 +38,7 @@ export const OPEN_METHODS: Readonly<Record<string, readonly string[]>> = {
   "/api/mcp": ["DELETE", "GET", "POST"],
   "/api/notifications": ["DELETE", "GET", "PATCH"],
   "/api/preferences": ["GET", "PUT"],
+  "/api/public/platform-logo": ["GET"],
   "/api/share/[token]/files": ["GET", "HEAD"],
   "/api/share/[token]": ["GET", "HEAD", "POST"],
   "/api/status/board": ["GET"],

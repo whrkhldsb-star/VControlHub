@@ -4,6 +4,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -36,15 +37,16 @@ const FAILED_STATES = new Set<QueuedUpload["state"]>(["error", "cancel-error", "
 
 export function useStorageUploads() {
   const shared = useContext(Context);
-  const [local] = useState(() => new StorageUploadQueue());
+  const queue = useMemo(() => shared ?? new StorageUploadQueue(), [shared]);
   const disposal = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => {
+    if (shared) return;
     clearTimeout(disposal.current);
     return () => {
-      disposal.current = setTimeout(() => local.dispose(), 0);
+      disposal.current = setTimeout(() => queue.dispose(), 0);
     };
-  }, [local]);
-  return shared ?? local;
+  }, [shared, queue]);
+  return queue;
 }
 
 /**
@@ -58,10 +60,10 @@ export function StorageUploadStatus() {
   const { t } = useI18n();
   const items = useSyncExternalStore(queue.subscribe, queue.getSnapshot, serverSnapshot);
   const [collapsed, setCollapsed] = useState(false);
-  const { rows, remove } = useInterruptedUploads(queue, items);
   // Cut-off uploads wait where files are; the panel does not follow the person to every page for them alone.
-  const onFiles = usePathname()?.startsWith("/files") ?? false;
-  const interrupted = onFiles || items.length ? rows : [];
+  const path = usePathname();
+  const visible = path === "/files" || path?.startsWith("/files/") || items.length > 0;
+  const { rows: interrupted, remove } = useInterruptedUploads(queue, items, visible);
   if (!items.length && !interrupted.length) return null;
   const active = items.filter((item) => ACTIVE_STATES.has(item.state));
   const failed = items.filter((item) => FAILED_STATES.has(item.state)).length;
@@ -234,7 +236,7 @@ export function StorageUploadProvider({
   const disposal = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => {
     clearTimeout(disposal.current);
-    // StorageUploadProvider is keyed by `userId:currentTeamId` in layout.tsx:
+    // StorageUploadProvider is keyed by `userId:currentTeamId` in the workspace:
     // mounting a new instance means the incoming customer scope is live, so
     // re-arm unload/navigation guards immediately rather than waiting for the timer.
     if (isScopeSwitchReleasing()) {

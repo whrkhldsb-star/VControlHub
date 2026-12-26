@@ -19,6 +19,7 @@ import { normalizeRuntimeSettingValue } from "./runtime-values";
 import { smtpTestFailureCode } from "./runtime-channel-test";
 import { rememberRuntimeSettingNumber } from "./runtime-cache";
 import { getPlatformName, invalidatePlatformDefaults } from "@/lib/settings/platform-defaults";
+import { readPublicLogo } from "./platform-logo";
 import { invalidateCachedFlags } from "@/lib/settings/cached-flags";
 import { invalidateSettingCaches } from "./cache-invalidation";
 import { isTruthySetting, NOTIFICATION_TEST_KEYS, parseChannelTargets, parseWeChatService, pushKeyFrom, type NotificationTestChannel } from "./channel-values";
@@ -173,6 +174,9 @@ export function rememberSaved(entries: Array<{ key: string; value: string }>) {
     if (isRuntimeSettingKey(key)) rememberRuntimeSettingNumber(key, Number(value));
   }
   if (entries.some(({ key }) => key.startsWith("platform.") || key === "navigation.hiddenPages")) invalidatePlatformDefaults();
+  // Start image conversion only after commit. Rendering the document and saving settings never wait on the image host.
+  const logo = entries.findLast(({ key }) => key === "platform.logo");
+  if (logo) void readPublicLogo(logo.value);
   if (entries.some(({ key }) => key === "security.sshEnforceHostKeyPin")) invalidateCachedFlags();
   invalidateSettingCaches(entries);
 }

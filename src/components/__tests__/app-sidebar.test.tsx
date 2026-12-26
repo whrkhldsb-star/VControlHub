@@ -1,5 +1,6 @@
 ﻿import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { act } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { AppSidebar } from "../app-sidebar";
@@ -88,6 +89,14 @@ describe("AppSidebar", () => {
     renderSidebar({ username: "admin" });
 
     expect(screen.getAllByRole("navigation")[0]).toHaveAttribute("data-i18n-skip");
+  });
+
+  it("keeps ordinary navigation available while running services are still being read", async () => {
+    const inventory = Promise.withResolvers<Array<{ slug: string; name: string; icon: string; path: string }>>();
+    await act(async () => { renderSidebar({ username: "admin", quickServices: inventory.promise }); });
+    expect(screen.getAllByRole("link", { name: /^Settings$/ }).length).toBeGreaterThan(0);
+    await act(async () => inventory.resolve([{ slug: "web", name: "Web service", icon: "☁", path: "/web" }]));
+    expect(await screen.findAllByRole("link", { name: "Web service" })).toHaveLength(2);
   });
 
   it("gives a drawer link and its visible favourite separate touch targets", () => {

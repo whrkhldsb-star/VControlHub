@@ -22,10 +22,13 @@ vi.mock("next/headers", () => ({
 }));
 
 vi.mock("@/components/pwa-register", () => ({ PwaRegister: () => <span data-testid="pwa-register" /> }));
+vi.mock("@/components/announcements/urgent-announcements", () => ({ UrgentAnnouncements: () => null }));
 
 vi.mock("@/components/sidebar-loader", () => ({
-  SidebarLoader: () => <aside data-testid="sidebar-loader" />,
+  loadSidebarServices: vi.fn(async () => []),
 }));
+
+vi.mock("@/components/app-sidebar", () => ({ AppSidebar: () => <aside data-testid="sidebar-loader" /> }));
 
 vi.mock("@/components/toast-provider", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/components/toast-provider")>();
@@ -80,7 +83,7 @@ vi.mock("@/lib/auth/session", () => ({
   getSessionCookieName: () => "vcontrolhub_session",
 }));
 
-async function renderLayoutBody(children: React.ReactNode) {
+async function layoutBody(children: React.ReactNode) {
   const root = await RootLayout({ children });
   if (!React.isValidElement(root)) throw new Error("RootLayout did not return a valid element");
   const rootProps = root.props as { children?: React.ReactNode };
@@ -89,7 +92,11 @@ async function renderLayoutBody(children: React.ReactNode) {
   );
   if (!React.isValidElement(body)) throw new Error("RootLayout did not include a body element");
   const bodyProps = body.props as { children?: React.ReactNode };
-  return render(<>{bodyProps.children}</>);
+  return <>{bodyProps.children}</>;
+}
+
+async function renderLayoutBody(children: React.ReactNode) {
+  return render(await layoutBody(children));
 }
 
 describe("RootLayout", () => {
@@ -143,7 +150,7 @@ describe("RootLayout", () => {
     await renderLayoutBody(<div>仪表盘</div>);
 
     expect(screen.getByTestId("locale")).toHaveAttribute("data-scope", "shell");
-    expect(screen.getByTestId("page-catalog")).toHaveTextContent("仪表盘");
+    expect(await screen.findByTestId("page-catalog")).toHaveTextContent("仪表盘");
     expect(screen.getByTestId("page-catalog")).not.toContainElement(screen.getByTestId("app-topbar"));
     expect(screen.getByTestId("sidebar-loader")).toBeInTheDocument();
     expect(screen.getByTestId("app-topbar")).toBeInTheDocument();
@@ -165,8 +172,35 @@ describe("RootLayout", () => {
 
     await renderLayoutBody(<Page />);
 
-    expect(screen.getByTestId("app-topbar")).toHaveAttribute("data-gate-roles", "admin");
+    expect(await screen.findByTestId("app-topbar")).toHaveAttribute("data-gate-roles", "admin");
     expect(screen.getByTestId("page-gate")).toHaveTextContent("admin");
+  });
+
+  it("keeps one terminal and upload queue across pages, resetting both when the customer changes", async () => {
+    const { useOptionalSshTerminal } = await import("@/components/ssh-terminal-context");
+    const { useStorageUploads } = await import("@/components/storage/storage-upload-provider");
+    let active!: { terminal: ReturnType<typeof useOptionalSshTerminal>; queue: ReturnType<typeof useStorageUploads> };
+    function Page({ name }: { name: string }) {
+      const terminal = useOptionalSshTerminal();
+      const queue = useStorageUploads();
+      React.useEffect(() => { active = { terminal, queue }; });
+      return <p>{name}</p>;
+    }
+
+    cookieGetMock.mockReturnValue({ value: "session-token" });
+    const view = await renderLayoutBody(<Page name="Files" />);
+    await screen.findByText("Files");
+    const first = active;
+    expect(first.terminal).not.toBeNull();
+    expect(first.queue.scope).toBe("u1:personal");
+    view.rerender(await layoutBody(<Page name="Servers" />));
+    expect(active.terminal).toBe(first.terminal);
+    expect(active.queue).toBe(first.queue);
+    vi.mocked(getCurrentSession).mockResolvedValueOnce({ userId: "u1", username: "admin", roles: ["admin"], currentTeamId: "other", mustChangePassword: false });
+    view.rerender(await layoutBody(<Page name="Other" />));
+    expect(active.terminal).not.toBe(first.terminal);
+    expect(active.queue).not.toBe(first.queue);
+    expect(active.queue.scope).toBe("u1:other");
   });
 
   it("hides authenticated chrome on public login pages even when a session cookie still exists", async () => {
@@ -175,7 +209,12 @@ describe("RootLayout", () => {
       name === "x-vcontrolhub-public-auth-page" ? "1" : null,
     );
 
-    await renderLayoutBody(<div>欢迎回来</div>);
+    const { useOptionalSshTerminal } = await import("@/components/ssh-terminal-context");
+    function PublicPage() {
+      return <div>{useOptionalSshTerminal() ? "SSH" : "欢迎回来"}</div>;
+    }
+    await renderLayoutBody(<PublicPage />);
+    expect(screen.getByText("欢迎回来")).toBeInTheDocument();
     expect(screen.getByTestId("pwa-register")).toBeInTheDocument();
 
     expect(screen.queryByTestId("sidebar-loader")).not.toBeInTheDocument();

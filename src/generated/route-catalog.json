@@ -1,11 +1,11 @@
 {
-  "generatedAt": "2026-12-26T00:04:44.342Z",
+  "generatedAt": "2026-12-26T03:42:09.977Z",
   "summary": {
     "sidebarMain": 28,
     "sidebarSystem": 11,
     "sidebarMobile": 4,
     "pages": 60,
-    "apiRoutes": 237,
+    "apiRoutes": 238,
     "permissionsDefined": 54
   },
   "sidebar": {
@@ -4875,6 +4875,21 @@
       "methodPermissionGroups": {
         "GET": [],
         "PUT": []
+      }
+    },
+    {
+      "path": "/api/public/platform-logo",
+      "file": "src/app/api/public/platform-logo/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "guardMode": "withApiRoute",
+      "declaredPermissions": [],
+      "methodPermissions": {
+        "GET": []
+      },
+      "methodPermissionGroups": {
+        "GET": []
       }
     },
     {

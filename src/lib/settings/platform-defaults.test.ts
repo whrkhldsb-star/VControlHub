@@ -64,11 +64,15 @@ describe("getPlatformDefaults", () => {
     let finish!: () => void;
     findMany.mockImplementationOnce(() => new Promise((resolve) => { finish = () => resolve([{ key: "platform.defaultLocale", value: "zh" }, { key: "platform.defaultTheme", value: "dark" }]); }) as never);
     const late = getPlatformDefaults();
+    const sameGeneration = getPlatformDefaults();
+    expect(findMany).toHaveBeenCalledOnce();
     rows.push({ key: "platform.defaultLocale", value: "en" }, { key: "platform.defaultTheme", value: "light" });
     invalidatePlatformDefaults();
-    finish();
-    await late;
     expect(await getPlatformDefaults()).toEqual({ locale: "en", theme: "light" });
+    finish();
+    expect(await sameGeneration).toBe(await late);
+    expect(await getPlatformDefaults()).toEqual({ locale: "en", theme: "light" });
+    expect(findMany).toHaveBeenCalledTimes(2);
   });
 
   it("survives a database failure", async () => {

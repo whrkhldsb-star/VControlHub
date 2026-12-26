@@ -2,7 +2,7 @@
  * src/lib/auth/server-session.ts
  *
  * Server-side `getCurrentSession()` helper used by Server Components (layout,
- * SidebarLoader, page guards). React's `cache()` deduplicates the verify
+ * page guards). React's `cache()` deduplicates the verify
  * within a single request so multiple components that need the session don't
  * pay the HMAC cost twice.
  *

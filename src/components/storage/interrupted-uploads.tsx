@@ -13,16 +13,19 @@ import type { QueuedUpload, StorageUploadQueue } from "./storage-upload-queue";
  * Uploads that a reload or a closed tab cut off. The page lost the files, so each one is chosen again; what had
  * arrived stays and only the rest is sent. An upload of the same place that is in the queue by now replaces its row.
  */
-export function useInterruptedUploads(queue: StorageUploadQueue, items: readonly QueuedUpload[]) {
+export function useInterruptedUploads(queue: StorageUploadQueue, items: readonly QueuedUpload[], visible: boolean) {
   const [uploads, setUploads] = useState<InterruptedUpload[]>([]);
   useEffect(() => {
+    if (!visible) return;
     const controller = new AbortController();
     listInterruptedUploads(queue.scope, controller.signal)
-      .then((found) => { if (!controller.signal.aborted) setUploads(found); })
+      .then((found) => {
+        if (!controller.signal.aborted) setUploads((previous) => previous.length || found.length ? found : previous);
+      })
       .catch(() => undefined);
     return () => controller.abort();
-  }, [queue]);
-  const rows = uploads.filter((upload) => !items.some((item) => item.nodeId === upload.nodeId && item.path === upload.path));
+  }, [queue, visible]);
+  const rows = visible ? uploads.filter((upload) => !items.some((item) => item.nodeId === upload.nodeId && item.path === upload.path)) : [];
   return { rows, remove: (upload: InterruptedUpload) => setUploads((current) => current.filter((row) => row.key !== upload.key)) };
 }
 
