@@ -73,6 +73,25 @@ describe("CustomersClient", () => {
     await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/teams/team_old/restore"));
   });
 
+  it("locks draft fields and cancel while the create request is pending", async () => {
+    const user = userEvent.setup();
+    const pending = Promise.withResolvers<unknown>();
+    vi.mocked(api.post).mockReturnValueOnce(pending.promise);
+    render();
+    await screen.findByText("Acme");
+    await user.click(screen.getByRole("button", { name: "新建客户" }));
+    await user.type(screen.getByLabelText("客户名称"), "First customer");
+    await user.click(screen.getByRole("button", { name: "新建客户" }));
+    expect(api.post).toHaveBeenCalledWith("/api/teams", expect.objectContaining({ name: "First customer" }));
+    expect(screen.getByLabelText("客户名称")).toBeDisabled();
+    expect(document.querySelector("#customer-slug")).toBeDisabled();
+    expect(document.querySelector("#customer-description")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "取消" })).toBeDisabled();
+    await act(async () => { pending.resolve({ success: true }); });
+    await user.click(screen.getByRole("button", { name: "新建客户" }));
+    expect(screen.getByLabelText("客户名称")).toHaveValue("");
+  });
+
   it("points a new customer to its next step, the account form with that customer chosen", async () => {
     const user = userEvent.setup();
     vi.mocked(api.post).mockResolvedValueOnce({ success: true, team: { id: "team_new", name: "Beta" } });
