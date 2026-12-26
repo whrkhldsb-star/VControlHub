@@ -5,6 +5,10 @@ import { t } from "@/lib/i18n/translations";
 import CommandsPage from "../page";
 
 const mocks = vi.hoisted(() => ({ perms: new Set<string>(), detail: vi.fn(), servers: vi.fn() }));
+vi.mock("next/navigation", async original => ({
+  ...await original<typeof import("next/navigation")>(),
+  useRouter: () => ({ push: vi.fn() }),
+}));
 vi.mock("@/lib/auth/page-guard", () => ({ requirePagePermission: () => ({ userId: "me" }) }));
 vi.mock("@/lib/auth/authorization", () => ({ sessionHasPermission: (_: unknown, permission: string) => mocks.perms.has(permission) }));
 vi.mock("@/lib/db", () => ({ prisma: { server: { findMany: mocks.servers } } }));
