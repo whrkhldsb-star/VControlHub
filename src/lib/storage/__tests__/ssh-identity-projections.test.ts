@@ -115,7 +115,7 @@ describe("storage node loaders keep the SSH identity fields resolveStorageSshCre
       "src/lib/storage/sftp-sync.ts",
       "src/lib/storage/sftp-stale-inventory.ts",
       "src/lib/storage/node-health.ts",
-      "src/lib/storage/service-entries.ts",
+      "src/lib/storage/restore-measurement.ts",
       "src/lib/storage/file-versions.ts",
       "src/lib/media/service.ts",
       "src/lib/files/thumbnail.ts",

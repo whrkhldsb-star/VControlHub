@@ -1,6 +1,7 @@
 import { lstatSync, realpathSync } from "node:fs";
 import path from "node:path";
 
+import { ValidationError } from "@/lib/errors";
 import { config } from "@/lib/config/env";
 import { t } from "@/lib/i18n/service-translations";
 import { findStorageDriverCapabilities } from "./drivers/capabilities";
@@ -268,6 +269,14 @@ export function resolveStoragePathWithinBase(basePath: string, relativePath: str
   }
 
   return { ok: true, path: absolutePath };
+}
+
+export function resolveLocalAbsolutePath(basePath: string, relativePath: string) {
+  const resolved = resolveStoragePathWithinBase(basePath, relativePath);
+  if (!resolved.ok) {
+    throw new ValidationError(t("backend.storage.invalidPath"));
+  }
+  return resolved.path;
 }
 
 export function isSafeArchiveEntryPath(value: string | null | undefined): boolean {

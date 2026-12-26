@@ -39,7 +39,7 @@ export { scheduleStorageNodeHealthProbe } from "./health";
 export { revokeInheritedSftpShares, revokeNodeShares, sameStorageRoot, storageRootSelect, type StorageRoot } from "./node-root";
 export { buildDirectAccessStrategy } from "./service-direct-access";
 export { getLocalEditableFileDraft, saveLocalEditableFileDraft } from "./service-editable";
-export { createFileEntry, listDeletedFileEntries, listFileEntries, resolveLocalAbsolutePath, restoreFileEntry } from "./service-entries";
+export { createFileEntry, listDeletedFileEntries, listFileEntries, restoreFileEntry } from "./service-entries";
 export { serializeEntrySize } from "./serialize-bigint";
 export { getStorageOverview, summarizeStorageNodes } from "./service-overview";
 export { getFileIndexStatistics, getFileIndexStatisticsCached, queryFolderCounts, queryListingCounts } from "./service-statistics";
@@ -158,6 +158,7 @@ export {
   normalizeStorageEntryName,
   normalizeStorageRelativePath,
   normalizeStorageTargetDirectory,
+  resolveLocalAbsolutePath,
   resolveStoragePathWithinBase,
   sanitizeArchiveEntries,
   tenantStorageBasePath,

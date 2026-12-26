@@ -18,10 +18,10 @@ Outside this domain, import server operations from `@/lib/storage` and browser-s
 | `fs-backend.ts`, `file-content.ts` | Backing-object and content entry points, including node loading and download routes |
 | `access-control.ts`, `quota-policy.ts`, `readable-scope.ts` | The authorization gate, path grants, quota, listing scope |
 | `mutation-lock.ts`, `operation-lock.ts`, `file-overwrite-lock.ts` | Advisory-lock rules |
-| `archive-access.ts`, `recycled-backing.ts`, `recycled-parking.ts`, `file-versions.ts` | Recycle bin, a recycled object stepping aside, permanent purge; version snapshots, restore, retention |
+| `archive-access.ts`, `recycled-backing.ts`, `recycled-parking.ts`, `file-versions.ts`, `version-blobs.ts` | Recycle bin, a recycled object stepping aside, permanent purge; version snapshots, restore, retention |
 | `resumable-upload.ts`, `upload-target.ts`, `file-write-index.ts`, `reconcile-buffer-write.ts` | Upload finalization; index-first writes with rollback; `indexPublishedFile`, the row every writer writes after publishing a file, which records a checksum only with the version it was taken of |
 | `sync-reconcile.ts`, `local-sync.ts`, `sftp-sync.ts`, `webdav-sync.ts` | Directory sync into the index |
-| `service-nodes.ts`, `service-entries.ts` | Node CRUD, re-root and unmount; index entries |
+| `service-nodes.ts`, `service-entries.ts`, `restore-measurement.ts` | Node CRUD, re-root and unmount, index entries and backing-object checks before restore |
 
 ## StorageDriver contract
 
@@ -104,4 +104,3 @@ Outside this domain, import server operations from `@/lib/storage` and browser-s
 ## Known debt (do not copy)
 
 - **Misleading name.** `src/app/api/storage/local/route.ts` serves all four drivers.
-- **Files over 500 lines** are capped by `size.oversizedFiles` in `scripts/arch-check-baseline.json`.

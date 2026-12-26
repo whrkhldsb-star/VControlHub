@@ -22,15 +22,12 @@ import {
 } from "@/lib/storage/access-control";
 import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
 import { MAX_EDITABLE_FILE_SIZE_BYTES } from "./mime-constants";
-import {
-  isEditableTextFile,
-  resolveLocalAbsolutePath,
-} from "./service-entries";
+import { isEditableTextFile } from "./service-entries";
 import { snapshotFileVersionBeforeOverwrite } from "./file-versions";
 import { validateStorageFileIndex } from "./schema";
 import { assertNotRecycled } from "./archive-access";
 import { openManagedLocalFile } from "./open-local-file";
-import { normalizeStorageRelativePath } from "./path-utils";
+import { normalizeStorageRelativePath, resolveLocalAbsolutePath } from "./path-utils";
 import { storageDriverCapabilities } from "./drivers/capabilities";
 
 async function resolveLocalEditableFileEntry(input: {
