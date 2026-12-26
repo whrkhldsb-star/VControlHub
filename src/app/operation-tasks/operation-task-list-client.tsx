@@ -52,25 +52,7 @@ function cancelCopyOf(task: OperationTask | null) {
     : { title: "operationTasksPage.task.stopCommandTitle", description: "operationTasksPage.task.stopCommandDesc", confirm: "operationTasksPage.task.stopCommand" };
 }
 
-export function OperationTaskListClient({
-  canCreateCommands = false,
-  canReadCommands = false,
-  canReadDeployments = false,
-  canReadBackups = false,
-  canReadDownloads = false,
-  canReadAudit = false,
-  startableTaskKinds = [],
-  ...initial
-}: InitialTaskList & {
-  canCreateCommands?: boolean;
-  canReadCommands?: boolean;
-  canReadDeployments?: boolean;
-  canReadBackups?: boolean;
-  canReadDownloads?: boolean;
-  canReadAudit?: boolean;
-  /** What this account can start itself: the empty list names only these; none means it can only look tasks up. */
-  startableTaskKinds?: readonly StartableTaskKind[];
-}) {
+function useTaskFilters(initial: InitialTaskList) {
   const { t, locale } = useI18n();
   const sourceLabels = useMemo(() => getSourceLabels(t), [t]);
   const statusFilters = [
@@ -116,11 +98,6 @@ export function OperationTaskListClient({
     filterKey, exportPath, wsConnected, refresh, refreshing, error,
   } = useOperationTaskList(initial, { statusFilter, taskTypeFilter, sourceFilter, sort, awaitingApprovalOnly, needle });
 
-  const [inspectedCommand, setInspectedCommand] = useState<{ id: string; canCancel: boolean } | null>(null);
-  const [auditChainCommandId, setAuditChainCommandId] = useState<string | null>(null);
-  const [cancelTarget, setCancelTarget] = useState<OperationTask | null>(null);
-  const cancelCopy = cancelCopyOf(cancelTarget);
-
   const eventsJobId = urlState.task ? urlState.task.replace(/^job:/, "") : null;
   const closeEventsDialog = useCallback(() => {
     setUrlField("task", "");
@@ -128,16 +105,6 @@ export function OperationTaskListClient({
   const handleViewEvents = useCallback((sourceId: string) => {
     setUrlField("task", `job:${sourceId}`);
   }, [setUrlField]);
-  const handleInspectCommand = useCallback((task: OperationTask) => {
-    const id = task.commandRequestId ?? task.sourceId;
-    setInspectedCommand({ id, canCancel: Boolean(task.canCancelCommand) });
-  }, []);
-  const handleInspectAuditChain = useCallback((commandRequestId: string) => {
-    setAuditChainCommandId(commandRequestId);
-  }, []);
-  const handleRequestCancel = useCallback((task: OperationTask) => {
-    setCancelTarget(task);
-  }, []);
 
   const needleNorm = needle.trim().toLowerCase();
   const visibleTasks = useMemo(
@@ -160,18 +127,6 @@ export function OperationTaskListClient({
       }),
     [tasks, needleNorm, awaitingApprovalOnly, sourceLabels, t],
   );
-
-  /** A refusal is said in the dialog that asked: on the page the next refresh wiped it away. */
-  const handleConfirmCancel = async () => {
-    if (!cancelTarget) return;
-    const playbookRun = cancelTarget.playbookRun;
-    if (playbookRun) {
-      // Stops the chain and the command its current step is waiting on.
-      await api.post(`/api/playbooks/${encodeURIComponent(playbookRun.playbookId)}/runs/${encodeURIComponent(playbookRun.id)}/cancel`);
-    } else await api.patch("/api/commands", { action: "cancel", commandRequestId: cancelTarget.commandRequestId ?? cancelTarget.sourceId });
-    setCancelTarget(null);
-    void refresh();
-  };
 
   const quickPills = [
     {
@@ -211,10 +166,23 @@ export function OperationTaskListClient({
     },
   ];
 
-  return (
-    <div className="flex flex-col gap-5">
-      {error && <Notice tone="danger">{error}</Notice>}
+  return {
+    t, locale, sourceLabels, statusFilters, sortOptions, statusFilter, setStatusFilter,
+    taskTypeFilter, setTaskTypeFilter, sort, setSort, needle, setNeedle, sourceFilter,
+    setSourceFilter, tasks, sourceSummary, failureSummary, taskTypeOptions, filterKey, exportPath,
+    wsConnected, refresh, refreshing, error, eventsJobId, closeEventsDialog, handleViewEvents,
+    needleNorm, visibleTasks, quickPills,
+  };
+}
 
+function TaskFilters({ filters }: { filters: ReturnType<typeof useTaskFilters> }) {
+  const {
+    t, statusFilters, sortOptions, statusFilter, setStatusFilter, taskTypeFilter, setTaskTypeFilter,
+    sort, setSort, needle, setNeedle, sourceFilter, setSourceFilter, taskTypeOptions, exportPath,
+    wsConnected, refresh, refreshing, quickPills,
+  } = filters;
+  return (
+    <>
       {/* Compact clickable status pills keep the runs list immediately above the fold */}
       <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t("operationTasksPage.recentTasks")}>
         {quickPills.map((pill) => (
@@ -323,6 +291,67 @@ export function OperationTaskListClient({
           </a>
         </div>
       </Toolbar>
+    </>
+  );
+}
+
+export function OperationTaskListClient({
+  canCreateCommands = false,
+  canReadCommands = false,
+  canReadDeployments = false,
+  canReadBackups = false,
+  canReadDownloads = false,
+  canReadAudit = false,
+  startableTaskKinds = [],
+  ...initial
+}: InitialTaskList & {
+  canCreateCommands?: boolean;
+  canReadCommands?: boolean;
+  canReadDeployments?: boolean;
+  canReadBackups?: boolean;
+  canReadDownloads?: boolean;
+  canReadAudit?: boolean;
+  /** What this account can start itself: the empty list names only these; none means it can only look tasks up. */
+  startableTaskKinds?: readonly StartableTaskKind[];
+}) {
+  const filters = useTaskFilters(initial);
+  const {
+    t, locale, sourceLabels, setNeedle, tasks, sourceSummary, failureSummary, filterKey, refresh,
+    error, eventsJobId, closeEventsDialog, handleViewEvents, needleNorm, visibleTasks,
+  } = filters;
+  const [inspectedCommand, setInspectedCommand] = useState<{ id: string; canCancel: boolean } | null>(null);
+  const [auditChainCommandId, setAuditChainCommandId] = useState<string | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<OperationTask | null>(null);
+  const cancelCopy = cancelCopyOf(cancelTarget);
+
+  const handleInspectCommand = useCallback((task: OperationTask) => {
+    const id = task.commandRequestId ?? task.sourceId;
+    setInspectedCommand({ id, canCancel: Boolean(task.canCancelCommand) });
+  }, []);
+  const handleInspectAuditChain = useCallback((commandRequestId: string) => {
+    setAuditChainCommandId(commandRequestId);
+  }, []);
+  const handleRequestCancel = useCallback((task: OperationTask) => {
+    setCancelTarget(task);
+  }, []);
+
+  /** A refusal is said in the dialog that asked: on the page the next refresh wiped it away. */
+  const handleConfirmCancel = async () => {
+    if (!cancelTarget) return;
+    const playbookRun = cancelTarget.playbookRun;
+    if (playbookRun) {
+      // Stops the chain and the command its current step is waiting on.
+      await api.post(`/api/playbooks/${encodeURIComponent(playbookRun.playbookId)}/runs/${encodeURIComponent(playbookRun.id)}/cancel`);
+    } else await api.patch("/api/commands", { action: "cancel", commandRequestId: cancelTarget.commandRequestId ?? cancelTarget.sourceId });
+    setCancelTarget(null);
+    void refresh();
+  };
+
+  return (
+    <div className="flex flex-col gap-5">
+      {error && <Notice tone="danger">{error}</Notice>}
+
+      <TaskFilters filters={filters} />
 
       <ListPanel
         title={t("operationTasksPage.recentTasks")}
