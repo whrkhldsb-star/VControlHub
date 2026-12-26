@@ -46,8 +46,7 @@ async function synchronizeDirectory(
   return (await directory.sync(path)).errors[0] ?? null;
 }
 
-/** SSR and the refresh API must share normalization, synchronization and serialization. */
-export async function getFilesListing(
+async function loadListingPage(
   session: SessionPayload,
   query: ListFilesQuery,
 ) {
@@ -88,7 +87,6 @@ export async function getFilesListing(
     syncWarning = await synchronizeDirectory(selectedNode, currentPath, session);
   }
   const scopedNodes = selectedNode ? [selectedNode] : nodes;
-  const nodeMap = new Map(nodes.map((node) => [node.id, node]));
   const searchQuery = query.q ?? "";
   const recursive = query.scope === "all" && Boolean(searchQuery);
   const directoryGone = Boolean(currentPath) && syncWarning !== null && DIRECTORY_IS_GONE.test(syncWarning);
@@ -142,6 +140,22 @@ export async function getFilesListing(
         directory: true,
       }));
   }
+  return {
+    nodes, selectedNode, scopedNodes, nodeId, currentPath, searchQuery, locale, canManageNodes,
+    readable, syncWarning, indexStats, rows, total, currentPage,
+  };
+}
+
+/** SSR and the refresh API must share normalization, synchronization and serialization. */
+export async function getFilesListing(
+  session: SessionPayload,
+  query: ListFilesQuery,
+) {
+  const {
+    nodes, selectedNode, scopedNodes, nodeId, currentPath, searchQuery, locale, canManageNodes,
+    readable, syncWarning, indexStats, rows, total, currentPage,
+  } = await loadListingPage(session, query);
+  const nodeMap = new Map(nodes.map((node) => [node.id, node]));
   const folderRows = rows.filter((row) => row.directory);
   const ancestorFolders =
     selectedNode && currentPath
