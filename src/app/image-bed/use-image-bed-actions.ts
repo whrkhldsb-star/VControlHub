@@ -12,6 +12,44 @@ import { type ImageItem, type ImageStats, type PendingDelete } from "./image-bed
 
 type TFn = (key: string, vars?: Record<string, string | number>) => string;
 
+function useBatchSelection(images: ImageItem[], page: number, search: string, showAll: boolean) {
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  // Clear batch selection when page/filter changes so counts stay page-scoped.
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- a selection belongs to the page it was made on
+    setSelectedIds(new Set());
+  }, [page, search, showAll]);
+  const [batchMode, setBatchMode] = useState(false);
+  const toggleSelect = useCallback((id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
+  const selectAll = useCallback(() => {
+    if (images.length === 0) return;
+    setSelectedIds((prev) =>
+      prev.size === images.length ? new Set() : new Set(images.map((i) => i.id)),
+    );
+  }, [images]);
+
+  // Entering or leaving batch mode starts from an empty selection. (Both branches of the updater cleared it,
+  // from inside the updater: one plain update says the same.)
+  const toggleBatchMode = useCallback(() => {
+    setBatchMode((prev) => !prev);
+    setSelectedIds(new Set());
+  }, []);
+
+  const finishBatch = useCallback((failedIds: string[] = []) => {
+    setSelectedIds(new Set(failedIds));
+    if (failedIds.length === 0) setBatchMode(false);
+  }, []);
+  return { selectedIds, batchMode, toggleSelect, selectAll, toggleBatchMode, finishBatch };
+}
+
 /**
  * Business actions for the image-bed page.
  * Keeps network + selection/upload state out of the page shell so the
@@ -33,15 +71,10 @@ export function useImageBedActions({
   fetchImages: (p?: number) => Promise<void> | void;
 }) {
   const [previewImage, setPreviewImage] = useState<ImageItem | null>(null);
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  // Clear batch selection when page/filter changes so counts stay page-scoped.
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- a selection belongs to the page it was made on
-    setSelectedIds(new Set());
-  }, [page, search, showAll]);
+  const { selectedIds, batchMode, toggleSelect, selectAll, toggleBatchMode, finishBatch } =
+    useBatchSelection(images, page, search, showAll);
   const [showStats, setShowStats] = useState(false);
   const [stats, setStats] = useState<ImageStats | null>(null);
-  const [batchMode, setBatchMode] = useState(false);
   const [batchAlbum, setBatchAlbum] = useState("");
   const [batchBusy, setBatchBusy] = useState(false);
   const [pendingPublic, setPendingPublic] = useState<{ images: ImageItem[]; copy: boolean } | null>(null);
@@ -109,7 +142,7 @@ export function useImageBedActions({
         const failedIds: string[] = Array.isArray(data.failedFileIds) ? data.failedFileIds : [];
         if (action === "delete" && !data.cleanupPending && failedIds.length > 0) {
           showToast(t("imageBed.toast.batchPartial", { deleted: data.deleted ?? 0, failed: failedIds.length }), "alert");
-          setSelectedIds(new Set(failedIds));
+          finishBatch(failedIds);
           void fetchImages(page);
           return true;
         }
@@ -128,8 +161,7 @@ export function useImageBedActions({
         } else {
           showToast(t("imageBedPage.batchSuccess", { count: data.deleted || data.updated || 0 }));
         }
-        setSelectedIds(new Set());
-        setBatchMode(false);
+        finishBatch();
         void fetchImages(page);
         return true;
       } catch (error) {
@@ -140,7 +172,7 @@ export function useImageBedActions({
         setBatchBusy(false);
       }
     },
-    [batchAlbum, copyLink, fetchImages, page, pendingPublic, selectedIds, showToast, t],
+    [batchAlbum, copyLink, fetchImages, finishBatch, page, pendingPublic, selectedIds, showToast, t],
   );
 
   // The dialog that asks stays busy until this settles, takes no second press, and says a refusal itself.
@@ -158,29 +190,6 @@ export function useImageBedActions({
     setPendingDelete(null);
     void fetchImages(page);
   }, [fetchImages, page, pendingDelete, runBatchAction, showToast, t]);
-
-  const toggleSelect = useCallback((id: string) => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }, []);
-
-  const selectAll = useCallback(() => {
-    if (images.length === 0) return;
-    setSelectedIds((prev) =>
-      prev.size === images.length ? new Set() : new Set(images.map((i) => i.id)),
-    );
-  }, [images]);
-
-  // Entering or leaving batch mode starts from an empty selection. (Both branches of the updater cleared it,
-  // from inside the updater: one plain update says the same.)
-  const toggleBatchMode = useCallback(() => {
-    setBatchMode((prev) => !prev);
-    setSelectedIds(new Set());
-  }, []);
 
   const copyMarkdown = useCallback(
     (img: ImageItem) => {

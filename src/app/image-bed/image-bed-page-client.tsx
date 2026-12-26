@@ -21,11 +21,51 @@ import { Pagination } from "@/components/pagination";
 import { InlineLoading, Notice } from "@/components/ui-primitives";
 import { ImageUploadPanel } from "@/components/upload/image-upload-panel";
 
+function ImageBedToolbar({ canWrite, canListAll, list, actions }: {
+  canWrite: boolean;
+  canListAll: boolean;
+  list: ReturnType<typeof useImageBedList>;
+  actions: ReturnType<typeof useImageBedActions>;
+}) {
+  const { t } = useI18n();
+  const { showAll, setShowAll } = list;
+  const { fetchStats, batchMode, toggleBatchMode } = actions;
+  return (
+    <div className="mb-5">
+      <div className="min-w-0 border-b border-[var(--border)] py-4">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h2 className="ui-title-section">{t("imageBedPage.manage.title")}</h2>
+          </div>
+          <ActionButton size="sm" variant="outline" onClick={fetchStats}><LayoutDashboard size={16} aria-hidden />{t("imageBedPage.manage.stats")}</ActionButton>
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2 text-xs">
+          {canListAll && <ToggleChip active={showAll} onClick={() => { setShowAll(!showAll); }} ariaLabel={t("imageBedPage.toggle.toggleScope")}>
+            <User size={14} aria-hidden />{t("imageBedPage.toggle.allUsers")}
+          </ToggleChip>}
+          {canWrite && (
+            <ToggleChip
+              active={batchMode}
+              tone="warn"
+              onClick={toggleBatchMode}
+              ariaLabel={t("imageBedPage.toggle.toggleBatch")}
+            >
+              {batchMode ? <Check size={14} aria-hidden /> : <ClipboardList size={14} aria-hidden />}{t("imageBedPage.toggle.batchOff")}
+            </ToggleChip>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function ImageBedPage({ canWrite, canUpload = canWrite, canDelete, canListAll = false, canReadStorage = true }: { canWrite: boolean; canUpload?: boolean; canDelete: boolean; canListAll?: boolean; canReadStorage?: boolean }) {
-  const { images, total, page, loading, error: listError, search, setSearch, showAll, setShowAll, showPage } = useImageBedList();
+  const list = useImageBedList();
+  const { images, total, page, loading, error: listError, search, setSearch, showAll, showPage } = list;
   const { t } = useI18n();
   const [showUpload, setShowUpload] = useState(false);
   const [showPublishModal, setShowPublishModal] = useState(false);
+  const actions = useImageBedActions({ t, search, page, showAll, images, fetchImages: showPage });
   const {
     previewImage,
     setPreviewImage,
@@ -38,7 +78,6 @@ export default function ImageBedPage({ canWrite, canUpload = canWrite, canDelete
     setBatchAlbum,
     pendingDelete,
     setPendingDelete,
-    fetchStats,
     requestDelete,
     requestBatchDelete,
     confirmDelete,
@@ -47,11 +86,10 @@ export default function ImageBedPage({ canWrite, canUpload = canWrite, canDelete
     pendingPublic, setPendingPublic, selectedPrivate,
     toggleSelect,
     selectAll,
-    toggleBatchMode,
     copyLink,
     copyMarkdown,
     copyHTML,
-  } = useImageBedActions({ t, search, page, showAll, images, fetchImages: showPage });
+  } = actions;
 
   const openPublishModal = () => setShowPublishModal(true);
   const publishAndCopy = canWrite ? (image: ImageItem) => setPendingPublic({ images: [image], copy: true }) : undefined;
@@ -69,31 +107,7 @@ export default function ImageBedPage({ canWrite, canUpload = canWrite, canDelete
         <StatCard label={t("imageBedPage.stat.publicOnPage")} value={images.filter((img) => img.isPublic).length} />
       </StatGrid>
 
-      <div className="mb-5">
-        <div className="min-w-0 border-b border-[var(--border)] py-4">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <h2 className="ui-title-section">{t("imageBedPage.manage.title")}</h2>
-            </div>
-            <ActionButton size="sm" variant="outline" onClick={fetchStats}><LayoutDashboard size={16} aria-hidden />{t("imageBedPage.manage.stats")}</ActionButton>
-          </div>
-          <div className="mt-3 flex flex-wrap gap-2 text-xs">
-            {canListAll && <ToggleChip active={showAll} onClick={() => { setShowAll(!showAll); }} ariaLabel={t("imageBedPage.toggle.toggleScope")}>
-              <User size={14} aria-hidden />{t("imageBedPage.toggle.allUsers")}
-            </ToggleChip>}
-            {canWrite && (
-              <ToggleChip
-                active={batchMode}
-                tone="warn"
-                onClick={toggleBatchMode}
-                ariaLabel={t("imageBedPage.toggle.toggleBatch")}
-              >
-                {batchMode ? <Check size={14} aria-hidden /> : <ClipboardList size={14} aria-hidden />}{t("imageBedPage.toggle.batchOff")}
-              </ToggleChip>
-            )}
-          </div>
-        </div>
-      </div>
+      <ImageBedToolbar canWrite={canWrite} canListAll={canListAll} list={list} actions={actions} />
 
       {/* Batch Operations Bar */}
       {batchMode && canWrite && (
