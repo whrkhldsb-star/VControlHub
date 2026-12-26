@@ -41,11 +41,10 @@ async function announcePending(request: { id: string; title: string; teamId: str
     owner !== null && mayReviewCommandRequest(owner, request.requesterId, null, selfReview));
 }
 
-export async function createCommandRequest(
+async function prepareSubmission(
   input: CreateCommandInput,
   session?: CommandSessionScope | null,
   source?: "api",
-  recordCreation?: (tx: Prisma.TransactionClient, commandRequestId: string) => Promise<void>,
   internalOptions?: CreateCommandInternalOptions,
 ) {
   const payload = createCommandSchema.parse(input);
@@ -119,12 +118,16 @@ export async function createCommandRequest(
       requiresApproval: existing.status === "PENDING_APPROVAL",
     };
   }
+  return { payload, teamId, canaryFirst, maxConcurrency, stopOnFailure, reviewedCommand, storedKey, visibleTargets, replay };
+}
 
-  if (storedKey) {
-    const existing = await replay(storedKey);
-    if (existing) return existing;
-  }
-
+async function resolveSubmissionPolicy(
+  { payload, teamId, reviewedCommand }: Awaited<ReturnType<typeof prepareSubmission>>,
+  hasCreationGuard: boolean,
+  session?: CommandSessionScope | null,
+  source?: "api",
+  internalOptions?: CreateCommandInternalOptions,
+) {
   // Scope servers by serverTeamWhere, or by stamped teamId on system paths
   // (playbook executor never has a session but always passes teamId).
   const targetServers = await assertCommandTargetServersInScope(payload.serverIds, session, teamId);
@@ -132,7 +135,7 @@ export async function createCommandRequest(
   if (refusal) throw new ValidationError(refusal);
 
   const origin = deriveCommandOrigin({ source, explicitOrigin: internalOptions?.origin, viaToken: internalOptions?.viaToken });
-  let assessment = classifyCommandRiskForTargets(
+  const assessment = classifyCommandRiskForTargets(
     payload.command,
     targetServers.map((server) => server.operatingSystem),
   );
@@ -160,9 +163,9 @@ export async function createCommandRequest(
   });
   const scheduledTaskApproval = (requested?: boolean) =>
     standingApproval(policies.commandApprovalPolicy === "always" ? "policy_always" : requested ? "schedule" : null);
-  const aiStandingApproval = (requested: boolean, submitterMayExecute: boolean, canSelfApprove: boolean) => {
-    const decision = decideCommandApproval({ policies, origin: "AI_AUTOMATION", riskLevel: assessment.level,
-      denylisted: assessment.denylisted, submitterMayExecute, requestedReview: requested });
+  const aiStandingApproval = (risk: typeof assessment, requested: boolean, submitterMayExecute: boolean, canSelfApprove: boolean) => {
+    const decision = decideCommandApproval({ policies, origin: "AI_AUTOMATION", riskLevel: risk.level,
+      denylisted: risk.denylisted, submitterMayExecute, requestedReview: requested });
     if (requested) return standingApproval("schedule");
     if (decision.effectivePolicy === "always") return standingApproval("policy_always");
     return standingApproval(!submitterMayExecute || (decision.requiresApproval && !canSelfApprove) ? decision.reason : null);
@@ -194,7 +197,7 @@ export async function createCommandRequest(
         ? internalOptions.submitterMayExecute
         : !session || sessionHasPermission(session, "command:execute");
     const canSelfApprove = !session || maySelfReviewCommands(session, policies.commandSelfReview);
-    ({ requiresApproval, decisionSource, approvalReason } = aiStandingApproval(false, submitterMayExecute, canSelfApprove));
+    ({ requiresApproval, decisionSource, approvalReason } = aiStandingApproval(assessment, false, submitterMayExecute, canSelfApprove));
   } else if (
     origin === "AI_CHAT" &&
     (internalOptions?.decisionSource === "AI_MODE_FULL_AUTO" ||
@@ -220,7 +223,7 @@ export async function createCommandRequest(
       ? assessment.level !== "critical" || policies.aiFullAutoAllowCritical
       : !isHighOrCriticalRisk(assessment.level);
     if (
-      Boolean(recordCreation) &&
+      hasCreationGuard &&
       payload.approvalRequired !== true &&
       submitterMayExecute &&
       hasModePermission &&
@@ -272,6 +275,28 @@ export async function createCommandRequest(
       decisionSource = internalOptions?.decisionSource ?? "POLICY_DIRECT";
     }
   }
+
+  return { origin, assessment, policies, policyEvidence, requiresApproval, decisionSource, approvalReason, scheduledTaskApproval, aiStandingApproval };
+}
+
+export async function createCommandRequest(
+  input: CreateCommandInput,
+  session?: CommandSessionScope | null,
+  source?: "api",
+  recordCreation?: (tx: Prisma.TransactionClient, commandRequestId: string) => Promise<void>,
+  internalOptions?: CreateCommandInternalOptions,
+) {
+  const submission = await prepareSubmission(input, session, source, internalOptions);
+  const { payload, teamId, canaryFirst, maxConcurrency, stopOnFailure, reviewedCommand, storedKey, visibleTargets, replay } = submission;
+
+  if (storedKey) {
+    const existing = await replay(storedKey);
+    if (existing) return existing;
+  }
+
+  const policy = await resolveSubmissionPolicy(submission, Boolean(recordCreation), session, source, internalOptions);
+  const { origin, policies, policyEvidence, scheduledTaskApproval, aiStandingApproval } = policy;
+  let { assessment, requiresApproval, decisionSource, approvalReason } = policy;
 
   const approveOnCreate = !requiresApproval ? internalOptions?.approveOnCreate : undefined;
   const scheduledTaskGuard = internalOptions?.scheduledTaskGuard;
@@ -327,7 +352,10 @@ export async function createCommandRequest(
         if (origin === "SCHEDULED_TASK") {
           if (live.aiSchedule) {
             const creator = live.approvalRequired ? null : await loadJobOwnerSession(payload.requesterId, teamId, tx);
-            ({ requiresApproval, decisionSource, approvalReason } = aiStandingApproval(live.approvalRequired, !!creator && sessionHasPermission(creator, "command:execute"), maySelfReviewCommands(creator, policies.commandSelfReview)));
+            ({ requiresApproval, decisionSource, approvalReason } = aiStandingApproval(
+              assessment, live.approvalRequired, !!creator && sessionHasPermission(creator, "command:execute"),
+              maySelfReviewCommands(creator, policies.commandSelfReview),
+            ));
             policyEvidence.effectivePolicy = resolveEffectivePolicyForOrigin(policies, "AI_AUTOMATION");
           } else {
             ({ requiresApproval, decisionSource, approvalReason } = scheduledTaskApproval(live.approvalRequired));
