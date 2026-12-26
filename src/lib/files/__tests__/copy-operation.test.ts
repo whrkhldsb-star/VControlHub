@@ -83,6 +83,7 @@ vi.mock("@/lib/concurrency/advisory-lock", () => ({
   acquireAdvisoryLock: async () => async () => {},
 }));
 import { copyFileEntry, copyCandidateName } from "../copy-operation";
+import { copyItems } from "../copy-items";
 import { copyWorkspace } from "../copy-workspace";
 let root: string;
 const session = { userId: "user", currentTeamId: "team" } as SessionPayload;
@@ -214,6 +215,17 @@ const copy = (policy: "rename" | "skip" | "overwrite" = "rename") =>
     targetDir: "destination",
     policy,
   });
+
+it("refuses two source names that would overwrite each other on a case-insensitive target before writing either", async () => {
+  const { storageNode } = await mocks.first();
+  const writeFile = vi.fn(async () => undefined);
+  const items = ["docs/Notes", "docs/notes"].map(path => ({ path, directory: false }));
+  await expect(copyItems({
+    session, node: storageNode, sourcePath: "docs", caseInsensitive: true, keyOf: name => name.toLowerCase(), policy: "overwrite",
+  }, { root: "inbox", local: true, physicalExists: async () => false }, items, { copied: 0 }, writeFile))
+    .rejects.toThrow(apiCopy("apiCopy.files.op.repeated"));
+  expect(writeFile).not.toHaveBeenCalled();
+});
 
 it("fences Agent copy handoff while allowing private stage cleanup after cancellation", async () => {
   const controller = new AbortController();

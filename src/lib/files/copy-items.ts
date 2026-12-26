@@ -2,6 +2,7 @@
 import path from "node:path";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import { ValidationError } from "@/lib/errors";
 import type { SessionPayload } from "@/lib/auth/session";
 import type { Claim } from "@/lib/job/claim-context";
 import { lockJobAttempt } from "@/lib/job/checkpoint";
@@ -370,10 +371,14 @@ export async function copyItems(
   const { node, sourcePath, caseInsensitive, keyOf } = context;
   const { root } = destinationRoot;
   const destinations = items.map((item) => root + item.path.slice(sourcePath.length));
+  // Two distinct names on the source may refer to a single file on the destination.
+  if (caseInsensitive && new Set(destinations.map(keyOf)).size !== destinations.length) {
+    throw new ValidationError(apiCopy("apiCopy.files.op.repeated"));
+  }
   const occupantsByPath = await prefetchOccupants(context, destinations);
-  for (const item of items) {
+  for (const [index, item] of items.entries()) {
     context.signal?.throwIfAborted();
-    const destination = root + item.path.slice(sourcePath.length);
+    const destination = destinations[index]!;
     let occupant = occupantsByPath.get(keyOf(destination));
     // The same for a stale row on something inside the copied folder.
     if (occupant?.isDeleted && await releaseStaleRecycleHold(node.id, destination, caseInsensitive)) {
