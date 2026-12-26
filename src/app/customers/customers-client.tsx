@@ -2,7 +2,7 @@
 
 import { Pagination } from "@/components/pagination";
 
-import { useCallback, useState, useSyncExternalStore, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 
 import { ActionButton, ButtonLink } from "@/components/action-button";
@@ -27,7 +27,7 @@ import {
 } from "@/lib/forms/active-work-guard";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { announceCustomerScope } from "@/lib/hooks/customer-scope";
-import { notifyCustomersChanged } from "@/lib/team/customers-changed";
+import { notifyCustomersChanged, type CustomerChange } from "@/lib/team/customers-changed";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { formatDate } from "@/lib/datetime/format";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -72,8 +72,9 @@ function changedFields(before: CustomerFields, after: CustomerFields): { name?: 
   return changes;
 }
 
-function useCustomerChanges(afterChange: () => Promise<void>) {
+function useCustomerChanges(afterChange: (change?: CustomerChange, created?: boolean) => Promise<void>) {
   const { t } = useI18n();
+  const router = useRouter();
   const { addToast } = useToast();
   const { currentTeamId } = useSessionGate();
   const formAction = useAsyncAction();
@@ -116,14 +117,14 @@ function useCustomerChanges(afterChange: () => Promise<void>) {
     const name = fields.name.trim();
     setFormError(null);
     await formAction.run("create", async () => {
-      const data = await api.post<{ team?: { id?: string } }>(
+      const data = await api.post<{ team: { id: string; name: string } }>(
         "/api/teams",
         { name: fields.name, slug: fields.slug.trim() || undefined, description: fields.description || null },
       );
       addToast("success", t("customersPage.created", { name }));
       setJustCreated({ name, teamId: data?.team?.id ?? null });
       closeForm();
-      await afterChange();
+      await afterChange(data?.team, true);
     }, { fallback: t("customersPage.error.create"), onError: setFormError });
   }
 
@@ -136,10 +137,10 @@ function useCustomerChanges(afterChange: () => Promise<void>) {
     }
     setFormError(null);
     await formAction.run("update", async () => {
-      await api.patch(`/api/teams/${encodeURIComponent(customer.id)}`, changes);
+      const data = await api.patch<{ team: { id: string; name: string } }>(`/api/teams/${encodeURIComponent(customer.id)}`, changes);
       addToast("success", t("customersPage.updated", { name: changes.name ?? customer.name }));
       closeForm();
-      await afterChange();
+      await afterChange(data?.team);
     }, { fallback: t("customersPage.error.update"), onError: setFormError });
   }
 
@@ -175,11 +176,13 @@ function useCustomerChanges(afterChange: () => Promise<void>) {
       await api.delete(`/api/teams/${encodeURIComponent(deleting.id)}`);
       addToast("success", t("customersPage.deleted", { name: deleting.name }));
       setDeleting(null);
-      await afterChange();
+      const refreshed = afterChange({ id: deleting.id, name: null });
       if (leavesScope) {
         finishScopeSwitchRelease();
         announceCustomerScope(null, null);
+        router.refresh();
       }
+      await refreshed;
     } catch (error) {
       if (leavesScope) endScopeSwitchRelease();
       // Said in the dialog that asked, which stays open.
@@ -194,7 +197,7 @@ function useCustomerChanges(afterChange: () => Promise<void>) {
     try {
       await api.post(`/api/teams/${encodeURIComponent(customer.id)}/restore`);
       addToast("success", t("customersPage.restored", { name: customer.name }));
-      await afterChange();
+      await afterChange({ id: customer.id, name: customer.name });
     } catch (error) {
       addToast("error", getErrorMessage(error, t("customersPage.error.restore")));
     } finally {
@@ -255,38 +258,64 @@ function CustomerDeleteDialog({ deletion }: { deletion: ReturnType<typeof useCus
   );
 }
 
-export function CustomersClient() {
-  const { t, locale } = useI18n();
-  const router = useRouter();
-  const { can } = useGateRoute();
-  // The next step after a new customer is an account for it, made on the users page by those who may.
-  const canManageUsers = can("user:manage");
-  // A failed load is not an empty list: the last directory stays on screen with a retry.
-  const directory = useApiResource({
-    key: "teams",
-    fetcher: (signal) => api.get<{ teams: Customer[]; deletedTeams: Customer[] }>("/api/teams", { signal }),
-    errorFallback: t("customersPage.error.load"),
-  });
-  const customers = directory.data?.teams ?? null;
-  const deletedCustomers = directory.data?.deletedTeams ?? [];
-  const loadError = directory.error;
-  const load = directory.reload;
+type CustomerPages = {
+  teams: Customer[];
+  deletedTeams: Customer[];
+  pageSize: number;
+  page: number;
+  deletedPage: number;
+  total: number;
+  deletedTotal: number;
+};
+
+function useCustomerPages() {
+  const { t } = useI18n();
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const [search, setSearch] = useState("");
-  const [membershipRevision, setMembershipRevision] = useState(0);
   const [page, setPage] = useState(1);
   const [deletedPage, setDeletedPage] = useState(1);
-  const matches = (customer: Customer) => [customer.name, customer.slug].some(text => text.toLowerCase().includes(search.trim().toLowerCase()));
-  const matching = (customers ?? []).filter(matches), matchingDeleted = deletedCustomers.filter(matches);
-  const size = 16;
-  const clamp = (n: number, length: number) => Math.min(n, Math.max(1, Math.ceil(length / size)));
-  const current = clamp(page, matching.length), currentDeleted = clamp(deletedPage, matchingDeleted.length);
-  const [membersOf, setMembersOf] = useState<Customer | null>(null);
+  const query = new URLSearchParams({ view: "management", page: String(page), deletedPage: String(deletedPage) });
+  if (search.trim()) query.set("q", search.trim());
+  const url = "/api/teams?" + query;
+  const directory = useApiResource({
+    key: url,
+    fetcher: (signal) => api.get<CustomerPages>(url, { signal }),
+    debounceMs: search.trim() && page === 1 && deletedPage === 1 ? 250 : 0,
+    keepPreviousData: true,
+    errorFallback: t("customersPage.error.load"),
+  });
 
-  async function afterChange() {
-    await load();
-    notifyCustomersChanged();
-    router.refresh();
+  function find(value: string) {
+    setSearch(value);
+    setPage(1);
+    setDeletedPage(1);
   }
+
+  async function afterChange(change?: CustomerChange, created = false) {
+    // A save can finish after leaving the page or switching accounts. Only the originating workspace may apply it.
+    if (!mounted.current) return notifyCustomersChanged();
+    notifyCustomersChanged(change);
+    if (created) find("");
+    else if (change?.name === null) setDeletedPage(1);
+    else setPage(1);
+    await directory.reload();
+  }
+
+  return { directory, search, find, setPage, setDeletedPage, afterChange };
+}
+
+export function CustomersClient() {
+  const { t, locale } = useI18n();
+  const { can } = useGateRoute();
+  const canManageUsers = can("user:manage");
+  const { directory, search, find, setPage, setDeletedPage, afterChange } = useCustomerPages();
+  const { data, error: loadError, reload: load, loading } = directory;
+  const [membershipRevision, setMembershipRevision] = useState(0);
+  const [membersOf, setMembersOf] = useState<Customer | null>(null);
 
   const {
     editor: {
@@ -361,12 +390,12 @@ export function CustomersClient() {
 
       {loadError && <Notice tone="danger" action={{ label: t("common.retry"), onClick: () => void load() }}>{loadError}</Notice>}
       <label id="customer-directory" className="ui-label grid scroll-mt-24 gap-1">{t("ux.findCustomers")}
-        <input type="search" className={UI_INPUT} value={search} onChange={e => { setSearch(e.target.value); setPage(1); setDeletedPage(1); }} /></label>
+        <input type="search" className={UI_INPUT} maxLength={100} value={search} onChange={e => find(e.target.value)} /></label>
 
       <ListPanel
         title={t("customersPage.listTitle")}
-        count={customers === null ? "…" : customers.length}
-        empty={customers !== null && customers.length === 0 ? (
+        count={data?.total ?? "…"}
+        empty={data?.total === 0 && !search.trim() ? (
           <EmptyState
             title={t("customersPage.empty")}
             text={t("customersPage.emptyHint")}
@@ -378,8 +407,8 @@ export function CustomersClient() {
           />
         ) : undefined}
       >
-        {customers && customers.length > 0 && !matching.length && <EmptyState title={t("ux.noMatches")} action={<ActionButton onClick={() => setSearch("")}>{t("common.clear")}</ActionButton>} />}
-        {matching.slice((current - 1) * size, current * size).map((customer) => (
+        {data?.total === 0 && search.trim() && !loading && <EmptyState title={t("ux.noMatches")} action={<ActionButton onClick={() => find("")}>{t("common.clear")}</ActionButton>} />}
+        {data?.teams.map((customer) => (
           <ListRow key={customer.id} className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
@@ -405,13 +434,13 @@ export function CustomersClient() {
             />
           </ListRow>
         ))}
-        <Pagination page={current} pageSize={size} totalItems={matching.length} onPageChange={setPage} />
+        {data && <Pagination page={data.page} pageSize={data.pageSize} totalItems={data.total} loading={loading} onPageChange={setPage} />}
       </ListPanel>
 
-      {deletedCustomers.length > 0 && (
-        <Disclosure title={t("customersPage.deletedTitle")} count={deletedCustomers.length} description={t("customersPage.deletedHint")}>
+      {data && data.deletedTotal > 0 && (
+        <Disclosure title={t("customersPage.deletedTitle")} count={data.deletedTotal} description={t("customersPage.deletedHint")}>
           <ul className="divide-y divide-[var(--border-subtle)]">
-            {matchingDeleted.slice((currentDeleted - 1) * size, currentDeleted * size).map((customer) => (
+            {data.deletedTeams.map((customer) => (
               <li key={customer.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
                 <div className="min-w-0 text-sm">
                   <span className="whitespace-pre-wrap break-words font-medium text-[var(--text-primary)]">{customer.name}</span>
@@ -423,8 +452,7 @@ export function CustomersClient() {
               </li>
             ))}
           </ul>
-          {!matchingDeleted.length && <p>{t("ux.noMatches")}</p>}
-          <Pagination page={currentDeleted} pageSize={size} totalItems={matchingDeleted.length} onPageChange={setDeletedPage} />
+          <Pagination page={data.deletedPage} pageSize={data.pageSize} totalItems={data.deletedTotal} loading={loading} onPageChange={setDeletedPage} />
         </Disclosure>
       )}
 

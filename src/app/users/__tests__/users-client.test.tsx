@@ -220,7 +220,7 @@ describe("UserManagementClient", () => {
     // The request failed in silence: an empty list of customers and a button that stayed disabled.
     const actor = userEvent.setup();
     vi.mocked(api.get).mockImplementation(async (url) => {
-      if (url === "/api/teams") throw new Error("缺少权限: team:read");
+      if (url === "/api/teams?view=directory") throw new Error("缺少权限: team:read");
       if (url === "/api/identity-templates") return { templates: [] };
       return { users: [user] };
     });
@@ -232,7 +232,7 @@ describe("UserManagementClient", () => {
   it("says a customer is needed first, and links to customers, when there are none", async () => {
     const actor = userEvent.setup();
     vi.mocked(api.get).mockImplementation(async (url) => {
-      if (url === "/api/teams") return { teams: [] };
+      if (url === "/api/teams?view=directory") return { teams: [] };
       if (url === "/api/identity-templates") return { templates: [] };
       return { users: [user] };
     });

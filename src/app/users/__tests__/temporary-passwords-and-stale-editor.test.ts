@@ -51,7 +51,7 @@ describe("S2-P2-11: a temporary password is generated, shown and copied, not typ
     api.patch.mockResolvedValue({ success: true });
     api.post.mockResolvedValue({ success: true, userId: "user_new" });
     api.get.mockImplementation(async (url: string) => {
-      if (url === "/api/teams") return { teams: [{ id: "team_1", name: "Acme" }] };
+      if (url === "/api/teams?view=directory") return { teams: [{ id: "team_1", name: "Acme" }] };
       if (url === "/api/identity-templates") return { templates: [{ id: "identity:viewer", name: "viewer", isBuiltin: true }] };
       return { users, total: users.length };
     });

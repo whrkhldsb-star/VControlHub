@@ -1,4 +1,15 @@
 import { z } from "zod";
+import { paginationQuerySchema } from "@/lib/http/parse-search-params";
+
+/** The original unqualified GET remains the complete customer list. */
+export const teamListQuerySchema = z.object({
+  view: z.enum(["directory", "management"]).optional(),
+  page: paginationQuerySchema.shape.page,
+  deletedPage: paginationQuerySchema.shape.page,
+  q: z.string().trim().max(100).optional(),
+});
+
+export type TeamListQuery = z.infer<typeof teamListQuerySchema>;
 
 export const createTeamSchema = z.object({
   name: z.string().trim().min(1, "Customer name is required").max(80),

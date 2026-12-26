@@ -9,10 +9,9 @@ import { FormField, Notice } from "@/components/ui-primitives";
 import { api } from "@/lib/http/api-client";
 import { ApiError } from "@/lib/http/api-client-error";
 import { getErrorMessage } from "@/lib/http/error-message";
+import { readTeamDirectory, type TeamDirectoryEntry } from "@/lib/hooks/use-team-directory";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { UI_INPUT } from "@/lib/ui/classes";
-
-type CustomerOption = { id: string; name: string };
 
 /** What the dry run of `GET /api/servers/:id/transfer` says would block the move. */
 export type TransferPreview = {
@@ -55,7 +54,7 @@ export function ServerCardTransferForm({ ref, serverId, serverName, currentTeamI
   const { t } = useI18n();
   const router = useRouter();
   const { addToast } = useToast();
-  const [customers, setCustomers] = useState<CustomerOption[] | null>(null);
+  const [customers, setCustomers] = useState<TeamDirectoryEntry[] | null>(null);
   const [targetId, setTargetId] = useState("");
   const [fileAgentStopped, setFileAgentStopped] = useState(false);
   const [credentialsRotated, setCredentialsRotated] = useState(false);
@@ -90,7 +89,7 @@ export function ServerCardTransferForm({ ref, serverId, serverName, currentTeamI
     setStale(false);
     setBusy(true);
     try {
-      const [data] = await Promise.all([api.get<{ teams: CustomerOption[] }>("/api/teams"), check()]);
+      const [data] = await Promise.all([readTeamDirectory(), check()]);
       setCustomers(data.teams.filter((customer) => customer.id !== currentTeamId));
     } catch (error) {
       addToast("error", getErrorMessage(error, t("serverCardActions.transfer.loadFailed")));

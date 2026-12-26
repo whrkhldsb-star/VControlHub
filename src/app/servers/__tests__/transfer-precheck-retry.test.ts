@@ -33,7 +33,7 @@ describe("minor · a failed transfer pre-check is not a dead end", () => {
   it("offers Retry pre-check, and the pre-check that then succeeds takes over", async () => {
     let previewWorks = false;
     mocks.get.mockImplementation(async (url: string) => {
-      if (url === "/api/teams") return teams;
+      if (url === "/api/teams?view=directory") return teams;
       if (!previewWorks) throw new Error("gateway timeout");
       return { serverId: "srv_1", teamId: "team_a", blockers: [], sshKeyBound: false, gatewayActive: false, lostFileReceipts: 0 };
     });
@@ -56,7 +56,7 @@ describe("minor · a failed transfer pre-check is not a dead end", () => {
 
   it("sends the old file Agent confirmation when the operator ticked it without a pre-check, and only then", async () => {
     mocks.get.mockImplementation(async (url: string) => {
-      if (url === "/api/teams") return teams;
+      if (url === "/api/teams?view=directory") return teams;
       throw new Error("gateway timeout");
     });
     const first = await openPanel();
@@ -82,7 +82,7 @@ describe("minor · a failed transfer pre-check is not a dead end", () => {
   });
 
   it("still requires the confirmation where the pre-check found a lost receipt", async () => {
-    mocks.get.mockImplementation(async (url: string) => (url === "/api/teams" ? teams
+    mocks.get.mockImplementation(async (url: string) => (url === "/api/teams?view=directory" ? teams
       : { serverId: "srv_1", teamId: "team_a", blockers: [], sshKeyBound: false, gatewayActive: false, lostFileReceipts: 2 }));
     await openPanel();
     const agent = await screen.findByLabelText(/old file Agent has stopped/);

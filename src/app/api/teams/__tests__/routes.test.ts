@@ -8,6 +8,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { serviceMock, guardCalls, teamSessionResponseMock } = vi.hoisted(() => ({
   serviceMock: {
     listTeamsForSession: vi.fn(),
+    listTeamDirectory: vi.fn(),
+    listCustomerPages: vi.fn(),
     listCustomerMembers: vi.fn(),
     createTeam: vi.fn(),
     updateTeam: vi.fn(),
@@ -34,7 +36,9 @@ vi.mock("@/lib/auth/api-guard", () => ({
       if (!parsed.success) return new Response(JSON.stringify({ error: "输入参数无效" }), { status: 400 });
       body = parsed.data;
     }
-    return handler({ session, body });
+    const query = options.querySchema?.safeParse(Object.fromEntries(new URL(request.url).searchParams));
+    if (query && !query.success) return new Response(null, { status: 400 });
+    return handler({ session, body, query: query?.data });
   }),
 }));
 
@@ -86,6 +90,19 @@ describe("customer API routes", () => {
 
     expect(guardCalls).toHaveLength(9);
     for (const options of guardCalls) expect(options).toMatchObject({ permission: "team:manage" });
+  });
+
+  it("selects and validates the lightweight directory or customer pages without reading the complete list", async () => {
+    serviceMock.listTeamDirectory.mockResolvedValue({ teams: [], currentTeamId: null });
+    serviceMock.listCustomerPages.mockResolvedValue({ teams: [], deletedTeams: [] });
+    expect((await GET(new Request("https://app.test/api/teams?view=directory"))).status).toBe(200);
+    expect(serviceMock.listTeamDirectory).toHaveBeenCalledWith(session);
+    expect((await GET(new Request("https://app.test/api/teams?view=management&deletedPage=3&q=%20Acme%20"))).status).toBe(200);
+    expect(serviceMock.listCustomerPages).toHaveBeenCalledWith(session, { view: "management", page: 1, deletedPage: 3, q: "Acme" });
+    expect((await GET(new Request("https://app.test/api/teams?view=management&page=0"))).status).toBe(400);
+    expect(serviceMock.listCustomerPages).toHaveBeenCalledOnce();
+    expect(serviceMock.listTeamsForSession).not.toHaveBeenCalled();
+    for (const options of guardCalls) expect(options).toMatchObject({ permission: "team:read" });
   });
 
   it("passes route ids and bodies through to the service", async () => {

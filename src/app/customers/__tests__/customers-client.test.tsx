@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
-import type { ReactNode } from "react";
+import { act, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "@/lib/http/api-client";
@@ -10,6 +10,7 @@ import { isScopeSwitchReleasing, registerActiveWork, resetActiveWorkRegistryForT
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 import { CustomersClient, type Customer } from "../customers-client";
 import { MORE_ACTIONS } from "@/test/row-actions";
+import { CustomerSwitcher } from "@/components/customer-switcher";
 
 /** A platform administrator working in Acme: may manage customers and users. */
 const adminGate = gateFromRoles(["admin"], undefined, "team_a");
@@ -30,6 +31,7 @@ const acme: Customer = {
   _count: { members: 2, servers: 3, storageNodes: 1 },
 };
 const gone: Customer = { ...acme, id: "team_old", slug: "old", name: "Old Co", deletedAt: "2026-10-05T00:00:00.000Z" };
+const firstPage = { teams: [acme], deletedTeams: [gone], page: 1, deletedPage: 1, pageSize: 16, total: 1, deletedTotal: 1 };
 
 /** An item of the page's only row menu, once the list has loaded. */
 async function rowAction(user: UserEvent, name: string | RegExp) {
@@ -40,9 +42,9 @@ async function rowAction(user: UserEvent, name: string | RegExp) {
 describe("CustomersClient", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(api.get).mockResolvedValue({ teams: [acme], deletedTeams: [gone] });
+    vi.mocked(api.get).mockResolvedValue(firstPage);
   });
-  afterEach(() => resetActiveWorkRegistryForTests());
+  afterEach(() => { act(() => resetActiveWorkRegistryForTests()); });
 
   it("lists customers with their resource counts and the deleted ones", async () => {
     render();
@@ -83,6 +85,57 @@ describe("CustomersClient", () => {
     expect(await screen.findByRole("link", { name: "下一步：为“Beta”创建账号" })).toHaveAttribute("href", "/users?create=1&teamId=team_new");
   });
 
+  it("shows a creation from a later page at the top and updates the picker without asking for it again", async () => {
+    const user = userEvent.setup();
+    const created = { ...acme, id: "new", name: "Brand New", slug: "new" };
+    let saved = false;
+    vi.mocked(api.post).mockImplementationOnce(async () => {
+      saved = true;
+      return { success: true, team: created };
+    });
+    vi.mocked(api.get).mockImplementation(async (url) => {
+      if (url === "/api/teams?view=directory") return { teams: [acme], currentTeamId: acme.id };
+      const params = new URL(url, "https://hub.example").searchParams;
+      const page = Number(params.get("page"));
+      return { ...firstPage, page, total: 30, teams: saved && page === 1 ? [created] : [acme] };
+    });
+    renderWithI18n(<SessionGateProvider value={adminGate}><CustomerSwitcher /><CustomersClient /></SessionGateProvider>);
+    await user.click(await screen.findByRole("button", { name: "下一页" }));
+    await waitFor(() => expect(api.get).toHaveBeenLastCalledWith("/api/teams?view=management&page=2&deletedPage=1", expect.anything()));
+    await user.click(screen.getByRole("button", { name: "新建客户" }));
+    await user.type(screen.getByLabelText("客户名称"), "Brand New{Enter}");
+    expect(await screen.findByRole("option", { name: created.name })).toBeInTheDocument();
+    expect(await screen.findByText(created.name, { selector: "span" })).toBeInTheDocument();
+    expect(vi.mocked(api.get).mock.calls.map(([url]) => url)).toEqual([
+      "/api/teams?view=directory", "/api/teams?view=management&page=1&deletedPage=1",
+      "/api/teams?view=management&page=2&deletedPage=1", "/api/teams?view=management&page=1&deletedPage=1",
+    ]);
+  });
+
+  it("moves the selected customer to the archive and back even when refreshing the router preserves the page", async () => {
+    const user = userEvent.setup();
+    let archived = false;
+    vi.mocked(api.delete).mockImplementationOnce(async () => { archived = true; });
+    vi.mocked(api.post).mockImplementationOnce(async () => { archived = false; });
+    vi.mocked(api.get).mockImplementation(async (url) => {
+      if (url === "/api/teams?view=directory") return { teams: [acme], currentTeamId: acme.id };
+      return archived
+        ? { ...firstPage, total: 0, teams: [], deletedTeams: [{ ...acme, deletedAt: gone.deletedAt }] }
+        : { ...firstPage, deletedTotal: 0, deletedTeams: [] };
+    });
+    renderWithI18n(<SessionGateProvider value={adminGate}><CustomerSwitcher /><CustomersClient /></SessionGateProvider>);
+    await user.click(await rowAction(user, "删除客户"));
+    await user.type(screen.getByLabelText("输入客户名称“Acme”以确认"), "Acme{Enter}");
+    await user.click(await screen.findByText("已删除的客户"));
+    expect(screen.getByRole("combobox")).toHaveValue("");
+    expect(screen.queryByRole("option", { name: "Acme" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "恢复" }));
+    expect(await screen.findByRole("option", { name: "Acme" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: MORE_ACTIONS })).toBeInTheDocument();
+    expect(screen.queryByText("已删除的客户")).not.toBeInTheDocument();
+    expect(api.get).toHaveBeenCalledTimes(4);
+  });
+
   it("leaves out the next step for someone who may not create accounts", async () => {
     const user = userEvent.setup();
     render(gateFromRoles([], ["team:read", "team:manage"], null));
@@ -96,7 +149,6 @@ describe("CustomersClient", () => {
 
   it("says a refused customer in its form, which keeps what was typed", async () => {
     const user = userEvent.setup();
-    vi.mocked(api.get).mockResolvedValue({ teams: [acme], deletedTeams: [] });
     vi.mocked(api.post).mockRejectedValueOnce(new Error("标识已被使用"));
     render();
     await screen.findByText("Acme");
@@ -152,7 +204,6 @@ describe("CustomersClient", () => {
 
   it("says a refused delete in the dialog, which stays open", async () => {
     const user = userEvent.setup();
-    vi.mocked(api.get).mockResolvedValue({ teams: [acme], deletedTeams: [] });
     vi.mocked(api.delete).mockRejectedValueOnce(new Error("客户仍有运行中的任务"));
     render();
     await user.click(await rowAction(user, "删除客户"));
@@ -167,7 +218,6 @@ describe("CustomersClient", () => {
     const user = userEvent.setup();
     const upload = registerActiveWork("upload", 2);
     let releasingDuringDelete = false;
-    vi.mocked(api.get).mockResolvedValue({ teams: [acme], deletedTeams: [] });
     vi.mocked(api.delete).mockImplementationOnce(async () => {
       releasingDuringDelete = isScopeSwitchReleasing();
     });
@@ -181,7 +231,7 @@ describe("CustomersClient", () => {
     await user.click(within(dialog).getByRole("button", { name: "删除客户" }));
     await waitFor(() => expect(api.delete).toHaveBeenCalledWith("/api/teams/team_a"));
     expect(releasingDuringDelete).toBe(true);
-    upload();
+    act(() => upload());
   });
 
   it("does not warn about active work when another customer is deleted", async () => {
@@ -190,7 +240,7 @@ describe("CustomersClient", () => {
     render(gateFromRoles(["admin"], undefined, "team_other"));
     await user.click(await rowAction(user, "删除客户"));
     expect(within(await screen.findByRole("dialog")).queryByText("这是你当前所在的客户")).not.toBeInTheDocument();
-    upload();
+    act(() => upload());
   });
 
   it("offers a retry instead of an empty list when customers cannot load", async () => {
@@ -208,16 +258,26 @@ describe("CustomersClient", () => {
       slug: `cust-${i}`,
       name: `Customer ${i}`,
     }));
-    vi.mocked(api.get).mockResolvedValue({ teams: many, deletedTeams: [gone] });
+    vi.mocked(api.get).mockImplementation(async (url) => {
+      const params = new URL(url, "https://hub.example").searchParams;
+      const page = Number(params.get("page"));
+      const matching = many.filter((customer) => customer.slug.includes(params.get("q") ?? ""));
+      return { ...firstPage, teams: matching.slice((page - 1) * 16, page * 16), total: matching.length, page };
+    });
     render();
 
     expect(await screen.findByText("Customer 0")).toBeInTheDocument();
     expect(screen.queryByText("Customer 19")).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "身份模板" })).toHaveAttribute("href", "#customer-identity-templates");
 
+    await user.click(screen.getByRole("button", { name: "下一页" }));
+    expect(await screen.findByText("Customer 19")).toBeInTheDocument();
+    expect(api.get).toHaveBeenLastCalledWith("/api/teams?view=management&page=2&deletedPage=1", expect.anything());
     const finder = screen.getByLabelText("按名称或标识查找客户");
     await user.type(finder, "cust-19");
+    await waitFor(() => expect(api.get).toHaveBeenLastCalledWith("/api/teams?view=management&page=1&deletedPage=1&q=cust-19", expect.anything()));
     expect(screen.getByText("Customer 19")).toBeInTheDocument();
     expect(screen.queryByText("Customer 0")).not.toBeInTheDocument();
+    expect(screen.queryByText("Customer 18")).not.toBeInTheDocument();
   });
 });

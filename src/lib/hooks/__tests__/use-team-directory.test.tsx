@@ -28,6 +28,24 @@ describe("useTeamDirectory", () => {
     expect(result.current[1].data).toBe(result.current[0].data);
     expect(result.current[2].data).toBe(result.current[0].data);
     expect(api.get).toHaveBeenCalledOnce();
+    expect(api.get).toHaveBeenCalledWith("/api/teams?view=directory", expect.objectContaining({ signal: expect.any(AbortSignal) }));
+  });
+
+  it("publishes a confirmed customer change to every reader and ignores a stale response without fetching again", async () => {
+    const pending = Promise.withResolvers<{ teams: typeof acme[]; currentTeamId: string }>();
+    vi.mocked(api.get).mockResolvedValueOnce({ teams: [acme], currentTeamId: "a" }).mockReturnValueOnce(pending.promise);
+    const { result } = renderShellReaders();
+    await waitFor(() => expect(result.current[0].data?.teams).toEqual([acme]));
+    act(() => notifyCustomersChanged());
+    act(() => notifyCustomersChanged({ id: "a", name: "New name" }));
+    act(() => notifyCustomersChanged(beta));
+    await act(async () => pending.resolve({ teams: [acme], currentTeamId: "a" }));
+    for (const reader of result.current) {
+      expect(reader.data).toEqual({ teams: [{ id: "a", name: "New name" }, beta], currentTeamId: "a" });
+    }
+    act(() => notifyCustomersChanged({ id: "a", name: null }));
+    expect(result.current[0].data).toEqual({ teams: [beta], currentTeamId: null });
+    expect(api.get).toHaveBeenCalledTimes(2);
   });
 
   it("reads nothing without the permission", () => {

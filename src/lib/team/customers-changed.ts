@@ -1,10 +1,11 @@
 /**
- * Browser event fired after the customer list changes (create, delete,
- * restore). The sidebar switcher loads the list once on mount and keeps it
- * across `router.refresh()`, so it listens for this to stay current.
+ * A confirmed name updates the picker; null removes the customer. A caller
+ * with no confirmed result can still invalidate the entire directory.
  */
 export const CUSTOMERS_CHANGED_EVENT = "vch:customers-changed";
 
-export function notifyCustomersChanged() {
-  window.dispatchEvent(new Event(CUSTOMERS_CHANGED_EVENT));
+export type CustomerChange = { id: string; name: string | null };
+
+export function notifyCustomersChanged(change?: CustomerChange) {
+  window.dispatchEvent(new CustomEvent(CUSTOMERS_CHANGED_EVENT, { detail: change }));
 }

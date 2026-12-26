@@ -13,6 +13,9 @@
 import { Prisma } from "@prisma/client";
 
 import { prisma, isUniqueViolation } from "@/lib/db";
+import { escapeLikeLiteral } from "@/lib/db/like-pattern";
+import { pageCount } from "@/lib/http/pagination";
+import { paginationOffset } from "@/lib/http/parse-search-params";
 import { NotFoundError, ValidationError } from "@/lib/errors";
 import type { SessionPayload } from "@/lib/auth/session";
 import { assertPlatformAdmin } from "@/lib/auth/platform-admin-guard";
@@ -22,13 +25,14 @@ import { t } from "@/lib/i18n/service-translations";
 import { tenantStorageBasePath } from "@/lib/storage";
 import {
   applyCustomerMembership,
+  listLiveCustomerOptions,
   lockManagedAccount,
   resolveCustomerMembershipTarget,
   revokeDepartingCreatorShareLinks,
   withAccountTransaction,
 } from "@/lib/user";
 
-import type { CreateTeamInput, UpdateTeamInput } from "./schema";
+import type { CreateTeamInput, TeamListQuery, UpdateTeamInput } from "./schema";
 
 async function findLiveCustomer(teamId: string, db: Prisma.TransactionClient = prisma) {
   const team = await db.team.findUnique({ where: { id: teamId }, select: { id: true, slug: true, name: true, deletedAt: true } });
@@ -51,14 +55,54 @@ const CUSTOMER_SUMMARY_SELECT = {
   _count: { select: { members: true, servers: true, storageNodes: true } },
 } as const;
 
+/** The switcher and account forms only need the names of live customers. */
+export async function listTeamDirectory(session: SessionPayload) {
+  const currentTeamId = session.currentTeamId ?? null;
+  if (isGlobalTeamManager(session)) return { teams: await listLiveCustomerOptions(), currentTeamId };
+  const teams = currentTeamId
+    ? await prisma.team.findMany({ where: { id: currentTeamId, deletedAt: null }, select: { id: true, name: true } })
+    : [];
+  return { teams, currentTeamId };
+}
+
+/** Keep the two lists and their counts in one snapshot, including when the last row on a page moves between them. */
+export async function listCustomerPages(session: SessionPayload, { q, page, deletedPage }: TeamListQuery) {
+  assertPlatformAdmin(session);
+  const pageSize = 16;
+  const contains = { contains: escapeLikeLiteral(q ?? ""), mode: "insensitive" as const };
+  const filter = q ? { OR: [{ name: contains }, { slug: contains }] } : {};
+  return prisma.$transaction(async (tx) => {
+    async function readPage(deleted: boolean, requested: number) {
+      const where = { ...filter, deletedAt: deleted ? { not: null } : null };
+      const total = await tx.team.count({ where });
+      const current = Math.min(requested, Number(pageCount(total, pageSize)));
+      const rows = total ? await tx.team.findMany({
+        where,
+        select: CUSTOMER_SUMMARY_SELECT,
+        // A new, edited, deleted or restored customer belongs on the first page of its destination list.
+        orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+        skip: paginationOffset(current, pageSize),
+        take: pageSize,
+      }) : [];
+      return { rows, total, current };
+    }
+    const live = await readPage(false, page);
+    const archived = await readPage(true, deletedPage);
+    return {
+      pageSize,
+      teams: live.rows, total: live.total, page: live.current,
+      deletedTeams: archived.rows, deletedTotal: archived.total, deletedPage: archived.current,
+    };
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+}
+
 /**
  * Administrators: every customer with resource counts, deleted ones listed
  * separately. Customer accounts: their own customer only.
  */
 export async function listTeamsForSession(session: SessionPayload) {
   if (isGlobalTeamManager(session)) {
-    // Keep the existing complete-list API for both the manager and switcher,
-    // but read bounded pages instead of silently returning only the first 500.
+    // Complete-list callers must still receive customers beyond the first 500.
     const all: Array<Prisma.TeamGetPayload<{ select: typeof CUSTOMER_SUMMARY_SELECT }>> = [];
     let cursor: string | undefined;
     for (;;) {

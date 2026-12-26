@@ -4,7 +4,7 @@ import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@
 
 const { prismaMock, auditUserActionMock, writeAuditLog } = vi.hoisted(() => ({
   prismaMock: {
-    team: { findMany: vi.fn(), findUnique: vi.fn(), create: vi.fn(), update: vi.fn(), updateManyAndReturn: vi.fn() },
+    team: { count: vi.fn(), findMany: vi.fn(), findUnique: vi.fn(), create: vi.fn(), update: vi.fn(), updateManyAndReturn: vi.fn() },
     teamMember: { findMany: vi.fn(), findUnique: vi.fn(), upsert: vi.fn(), updateMany: vi.fn(), delete: vi.fn(), deleteMany: vi.fn() },
     user: { findUnique: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
     identityTemplate: { findUnique: vi.fn() },
@@ -30,6 +30,8 @@ vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: auditUserActionMock, w
 const {
   createTeam,
   deleteTeam,
+  listCustomerPages,
+  listTeamDirectory,
   listTeamsForSession,
   removeTeamMember,
   restoreTeam,
@@ -68,6 +70,7 @@ describe("customer service", () => {
   describe("platform-only operations", () => {
     it.each([
       ["createTeam", () => createTeam({ name: "Acme" }, customerAccount)],
+      ["listCustomerPages", () => listCustomerPages(customerAccount, { page: 1, deletedPage: 1 })],
       ["updateTeam", () => updateTeam("team_a", { name: "X" }, customerAccount)],
       ["deleteTeam", () => deleteTeam("team_a", customerAccount)],
       ["restoreTeam", () => restoreTeam("team_a", customerAccount)],
@@ -94,6 +97,39 @@ describe("customer service", () => {
   });
 
   describe("listTeamsForSession", () => {
+    it("keeps counts, metadata and archived customers out of the shell's directory", async () => {
+      prismaMock.team.findMany.mockResolvedValueOnce([{ ...live(), createdAt: new Date() }]);
+      expect(await listTeamDirectory(admin)).toEqual({ teams: [{ id: "team_a", name: "TEAM_A" }], currentTeamId: null });
+      expect(prismaMock.team.findMany).toHaveBeenLastCalledWith(expect.objectContaining({
+        where: { deletedAt: null }, select: { id: true, name: true, createdAt: true },
+      }));
+      prismaMock.team.findMany.mockResolvedValueOnce([{ id: "team_a", name: "Acme" }]);
+      expect((await listTeamDirectory(customerAccount)).teams).toEqual([{ id: "team_a", name: "Acme" }]);
+      expect(prismaMock.team.findMany).toHaveBeenLastCalledWith({
+        where: { id: "team_a", deletedAt: null }, select: { id: true, name: true },
+      });
+      expect(await listTeamDirectory({ ...customerAccount, currentTeamId: null })).toEqual({ teams: [], currentTeamId: null });
+      expect(prismaMock.team.findMany).toHaveBeenCalledTimes(2);
+    });
+
+    it("searches names and slugs literally and clamps each page against its own count", async () => {
+      prismaMock.team.count.mockResolvedValueOnce(17).mockResolvedValueOnce(33);
+      prismaMock.team.findMany.mockResolvedValueOnce([live("a")]).mockResolvedValueOnce([{ ...live("b"), deletedAt: new Date() }]);
+      const result = await listCustomerPages(admin, { page: 3, deletedPage: 2, q: "Acme_%" });
+      expect(result).toMatchObject({
+        page: 2, pageSize: 16, total: 17, teams: [{ id: "a" }],
+        deletedPage: 2, deletedTotal: 33, deletedTeams: [{ id: "b" }],
+      });
+      const match = { contains: "Acme\\_\\%", mode: "insensitive" };
+      for (const [index, deletedAt] of [null, { not: null }].entries()) {
+        const where = { deletedAt, OR: [{ name: match }, { slug: match }] };
+        expect(prismaMock.team.count).toHaveBeenNthCalledWith(index + 1, { where });
+        expect(prismaMock.team.findMany).toHaveBeenNthCalledWith(index + 1, expect.objectContaining({
+          where, skip: 16, take: 16, orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+        }));
+      }
+    });
+
     it("keeps customers beyond the first page even when older customers are deleted", async () => {
       prismaMock.team.findMany.mockResolvedValueOnce(Array.from({ length: 500 }, (_, i) => ({ ...live(`deleted-${i}`), deletedAt: new Date() }))).mockResolvedValueOnce([live("active-later")]);
       const result = await listTeamsForSession(admin);

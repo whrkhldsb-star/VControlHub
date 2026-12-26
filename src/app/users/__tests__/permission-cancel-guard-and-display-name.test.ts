@@ -139,7 +139,7 @@ describe("S2-9: editing a user's display name", () => {
     api.patch.mockResolvedValue({ success: true });
     api.get.mockImplementation(async (url: string) => {
       if (String(url).startsWith("/api/users")) return { users: [row], total: 1 };
-      if (url === "/api/teams") return { teams: [] };
+      if (url === "/api/teams?view=directory") return { teams: [] };
       if (url === "/api/identity-templates") return { templates: [] };
       return {};
     });

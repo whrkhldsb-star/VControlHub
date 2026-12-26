@@ -139,7 +139,7 @@ describe("S2-P2-7 · a transfer lists what blocks it before anything is confirme
     const { ServerCardTransferForm, TRANSFER_BLOCKER_HREF } = await import("@/app/servers/server-card-transfer-form");
     expect(TRANSFER_BLOCKER_HREF.shares).toBe("/shares");
     const preview = { serverId: "srv_1", teamId: "team_a", blockers: [{ kind: "shares", count: 2 }], sshKeyBound: false, gatewayActive: false, lostFileReceipts: 0 };
-    mocks.csrf.mockImplementation(async (url: string) => (url === "/api/teams" ? { teams: [{ id: "team_a", name: "Acme" }, { id: "team_b", name: "Beta" }] } : preview));
+    mocks.csrf.mockImplementation(async (url: string) => (url === "/api/teams?view=directory" ? { teams: [{ id: "team_a", name: "Acme" }, { id: "team_b", name: "Beta" }] } : preview));
     const form = createRef<TransferFormHandle>();
     const { unmount } = renderWithI18n(createElement(ServerCardTransferForm, { ref: form, serverId: "srv_1", serverName: "web", currentTeamId: "team_a" }), { locale: "en" });
     act(() => form.current!.open());
@@ -150,7 +150,7 @@ describe("S2-P2-7 · a transfer lists what blocks it before anything is confirme
     expect(screen.getByRole("button", { name: browserT("serverCardActions.transfer.confirm", "en") })).toBeDisabled();
     unmount();
 
-    mocks.csrf.mockImplementation(async (url: string) => (url === "/api/teams" ? { teams: [] } : { ...preview, blockers: [], lostFileReceipts: 1, teamId: "team_z" }));
+    mocks.csrf.mockImplementation(async (url: string) => (url === "/api/teams?view=directory" ? { teams: [] } : { ...preview, blockers: [], lostFileReceipts: 1, teamId: "team_z" }));
     renderWithI18n(createElement(ServerCardTransferForm, { ref: form, serverId: "srv_1", serverName: "web", currentTeamId: "team_a" }), { locale: "en" });
     act(() => form.current!.open());
     expect(await screen.findByLabelText(/old file Agent has stopped/)).toBeInTheDocument();
