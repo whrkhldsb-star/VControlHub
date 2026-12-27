@@ -288,7 +288,7 @@ export const en: Record<string, string> = {
   // Repair: directories
   "healthPage.repair.directories.label": "Check write access to data directories",
   "healthPage.repair.directories.description": "Verify each path listed below is a directory on a writable disk. For missing directories, check the parent folder’s permissions.",
-  "healthPage.repair.directories.action": "Give the service account {user} write and search permissions on the listed directories.",
+  "healthPage.repair.directories.action": "Allow the service account {user} to write to and search the listed directories.",
   "healthPage.repair.directories.win32": "In Properties → Security for the listed directories, grant Modify to the service account {user}.",
   "healthPage.repair.directories.compose": "Check that the volumes for the listed paths are writable and verify the UID and GID of {user} inside the container.",
 
