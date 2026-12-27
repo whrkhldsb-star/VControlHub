@@ -4,6 +4,14 @@ All notable changes to VControlHub are documented here. Versions follow Semantic
 
 ## [Unreleased]
 
+## [0.4.0] - Release candidate
+
+- **Recovery drills can import real backups.** Configure a separate PostgreSQL maintenance login on the worker to restore into a temporary database, apply the current migrations and verify administrator relationships and file history. Reports show which checks ran. Offline recovery also preserves service ownership of new uploads.
+- **Operators can see what is waiting.** The task center reports queue age, scheduled work, expired leases and hourly outcomes. A server’s recent activity links its commands, incidents and backups within the viewer’s permissions. Batch actions let operators review selections across pages.
+- **Customers can share capacity with limits.** Optional per-customer settings bound concurrent jobs, upload reservations and download rates. Alert evaluation batches channel grants and indexes targets once per sample.
+- **Installation and upgrades share a release channel.** Linux installations use stable release tags by default. Set `UPGRADE_REF=main` to follow development or specify an exact tag. Platform administrators can see the built version and revision in Settings.
+- **Upgrade notes.** Take a full backup and retain its encryption key. Apply the migrations with the release installer. The release includes a new incident timeline index. The database drill and customer limits are optional.
+
 ## [0.3.0] - 2026-12-25
 
 - **A remote desktop is still there after the connection dropped.** A locked phone, another network, a page loaded again or a proxy that restarted ended the desktop, and coming back was a new sign-in to Windows, which Windows refuses while the account is locked. The hub now keeps the desktop for ten minutes, as it keeps the terminals' shells (`SSH_WS_DETACH_TTL_MS`), and a returning browser is in it again within a second, without a sign-in. The last picture stays, dimmed, meanwhile; keys that were down are let go of. Waking the phone or getting the network back reconnects at once.
