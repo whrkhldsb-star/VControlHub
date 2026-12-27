@@ -2,7 +2,7 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -29,7 +29,7 @@ server.serve()
 
 afterEach(() => { vi.unstubAllEnvs(); });
 
-async function roundTrip(origin: string, base: string, password: string) {
+function providerClient(origin: string, base: string, password: string) {
   // Rewrite only the test endpoint, including tagged URI and MOVE/COPY headers.
   const transport: WebDavTransport = (url, init) => {
     const headers = new Headers(init.headers);
@@ -40,12 +40,15 @@ async function roundTrip(origin: string, base: string, password: string) {
     return fetch(origin + url.pathname, { ...init, headers, redirect: "manual" });
   };
   vi.stubEnv("ENCRYPTION_KEY", "test-only-dav-key");
-  const dav = createWebDavClient({
+  return createWebDavClient({
     basePath: "/",
     webdavConfigEncrypted: encryptWebDavConfig({
       endpoint: "https://dav.example.com" + base, authType: "basic", username: "tester", password,
     }),
   }, { transport });
+}
+
+async function roundTrip(dav: ReturnType<typeof createWebDavClient>) {
   const folder = "vch-" + randomUUID();
   await dav.mkdir(folder);
   const name = folder + "/文 档#1.txt";
@@ -57,14 +60,19 @@ async function roundTrip(origin: string, base: string, password: string) {
   expect(await new Response(partial).text()).toBe("bcd");
   const copy = folder + "/copy.txt";
   await dav.copy(name, copy);
-  await expect(dav.rename(name, copy)).rejects.toThrow();
   expect((await dav.read(copy)).toString()).toBe("abcdef");
+  await dav.write(copy, "other contents");
+  await expect(dav.rename(name, copy)).rejects.toMatchObject({ status: 412 });
+  await expect(dav.delete(name, '"stale"')).rejects.toMatchObject({ status: 412 });
+  expect((await dav.read(name)).toString()).toBe("abcdef");
+  expect((await dav.read(copy)).toString()).toBe("other contents");
   await dav.rename(copy, folder + "/moved.txt");
   expect(await dav.stat(copy)).toBeNull();
   await dav.delete(folder + "/moved.txt");
   await dav.delete(name, file?.etag);
   expect(await dav.list(folder)).toEqual([]);
   await dav.delete(folder);
+  return file?.etag;
 }
 
 it.skipIf(!process.env.VCH_TEST_WEBDAV_PYTHON)("round trips files and conditional moves through WsgiDAV", async () => {
@@ -81,11 +89,15 @@ it.skipIf(!process.env.VCH_TEST_WEBDAV_PYTHON)("round trips files and conditiona
       child.once("error", reject);
       child.once("exit", () => reject(new Error("WebDAV provider exited before listening")));
     });
-    await roundTrip(await ready, "/dav", "fixture");
+    const etag = await roundTrip(providerClient(await ready, "/dav", "fixture"));
+    // WsgiDAV 4.3.3 ignores an absolute destination tag on MOVE. Its unquoted
+    // getetag must never qualify the file for a version-pinned replacement.
+    expect(etag).toBeUndefined();
   } finally {
     lines.close();
     child.kill();
     await closed;
+    await rm(folder, { recursive: true, force: true });
   }
 });
 
@@ -93,5 +105,24 @@ it.skipIf(!process.env.VCH_TEST_NEXTCLOUD_PORT)("round trips files and condition
   const port = Number(process.env.VCH_TEST_NEXTCLOUD_PORT);
   const password = process.env.NEXTCLOUD_ADMIN_PASSWORD;
   if (!password || !Number.isInteger(port) || port < 1 || port > 65_535) throw new Error("Invalid Nextcloud fixture");
-  await roundTrip("http://127.0.0.1:" + port, "/remote.php/dav/files/tester", password);
+  const dav = providerClient("http://127.0.0.1:" + port, "/remote.php/dav/files/tester", password);
+  await roundTrip(dav);
+
+  // Nextcloud supplies a strong ETag and checks the destination URI tagged in the MOVE's If header.
+  const folder = "vch-" + randomUUID();
+  const destination = folder + "/target.txt";
+  const stage = folder + "/stage.txt";
+  await dav.mkdir(folder);
+  await dav.write(destination, "original");
+  await dav.write(stage, "replacement");
+  const etag = (await dav.stat(destination))?.etag;
+  expect(etag).toMatch(/^".+"$/);
+  await expect(dav.rename(stage, destination, true, '"stale"')).rejects.toMatchObject({ status: 412 });
+  expect((await dav.read(destination)).toString()).toBe("original");
+  expect((await dav.read(stage)).toString()).toBe("replacement");
+  await dav.rename(stage, destination, true, etag);
+  expect(await dav.stat(stage)).toBeNull();
+  expect((await dav.read(destination)).toString()).toBe("replacement");
+  await dav.delete(destination);
+  await dav.delete(folder);
 });

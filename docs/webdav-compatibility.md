@@ -33,8 +33,14 @@ This checks actual OPTIONS and raw PROPFIND/MKCOL/MOVE/COPY dispatch and Basic c
 
 ## Evidence and external acceptance
 
-Vitest includes a real local HTTP provider fixture for mkdir/upload/list/stat/read/stream/move/delete plus injected transport security/error tests. Mocks test application permissions, index consistency and share routing separately. These do not establish vendor certification.
+Vitest includes a local HTTP provider fixture and injected transport security and error tests. Mocks test application permissions, index consistency and share routing separately.
+
+Full CI runs the external storage client against disposable WsgiDAV 4.3.3 and Nextcloud 33 instances on loopback. Each test writes a filename with Chinese characters, a space and `#`, lists the directory, reads metadata and a byte range, then copies, moves and deletes files. A move onto an existing file with `Overwrite: F` and a delete with a mismatched `If-Match` must return 412 and preserve both files.
+
+The Nextcloud test also checks a replacement using the destination's strong ETag in the WebDAV `If` header. A mismatched tag must leave both files intact. A matching tag must publish the staged bytes and remove the stage.
+
+WsgiDAV 4.3.3's filesystem provider returns an unquoted `getetag` in `PROPFIND` and ignores a destination condition tagged with an absolute URI. VControlHub requires a quoted strong ETag for conditional replacement. With this provider, an existing file therefore fails the resumable upload version check and a conditional WebDAV `PUT` returns 412.
 
 The exported endpoint was run against real clients on 2026-11-10 (LOCAL storage node, custom server): rclone (`mkdir`, `copy`, `check`, `moveto`, `sync`, `purge`) and cadaver (collection create, 15 MB `put`/`get` round trip with equal checksums) work; `PUT` bodies of 15 MB and 200 MB are stored byte for byte. litmus 0.13 passes `http` 4/4, `basic` 13/16, `copymove` 8/13, `props` 20/30 and `locks` 22/32. What it still reports are the boundaries listed above: parent collections are created on demand, a collection `COPY` is refused, dead properties are not stored, locks are not enforced, and a malformed `PROPFIND` body or a `MKCOL` body is not rejected.
 
-Nextcloud, Synology and Jianguoyun have not been tested with real accounts in this environment. Acceptance should use an isolated disposable directory and include Chinese/percent-encoded names, empty files, ranged media, revoked credentials, remote deletion/recreation and 401/403/423/507 responses. Do not use user files for destructive compatibility tests.
+For a particular installation, including Synology or Jianguoyun, use an isolated disposable directory to check Chinese and percent-encoded names, empty files, ranged media, revoked credentials, remote deletion and recreation, and 401/403/423/507 responses.
