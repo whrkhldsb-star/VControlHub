@@ -6,7 +6,8 @@ import { activeCustomerTeamWhere, isGlobalTeamManager } from "@/lib/auth/team-sc
 import { prisma } from "@/lib/db";
 import type { StorageMutationGuard, StorageMutationLockHandle } from "./mutation-lock";
 import { isCaseInsensitiveStorageNode } from "./path-utils";
-import { normalizeAccessPath, pathMatchesGrant, quotaGrantPolicy } from "./quota-policy";
+import { indexedAncestors } from "./indexed-path";
+import { normalizeAccessPath, quotaGrantPolicy } from "./quota-policy";
 
 export type StorageAccessOperation = "read" | "write" | "delete";
 export type WriteMember = { relativePath: string; size: number | bigint | null; indexedSize?: number | bigint | null };
@@ -179,6 +180,21 @@ export function getStorageAccessCapabilityKey(input: {
   return capabilityKey(input.storageNodeId, normalizedPath);
 }
 
+/** Index each grant once. The root and the exact ancestors of a normalized
+ * path are precisely the prefixes that pathMatchesGrant accepts. */
+function indexGrants(grants: StorageAccessGrantRow[], caseInsensitive: boolean) {
+  const spelling = (path: string) => caseInsensitive ? path.toLowerCase() : path;
+  const byPrefix = Map.groupBy(grants, grant => {
+    const prefix = normalizeAccessPath(grant.pathPrefix);
+    // An invalid grant still narrows access, but matches no path.
+    return prefix === null ? null : spelling(prefix);
+  });
+  return (normalizedPath: string) => {
+    const prefixes = normalizedPath ? ["", ...indexedAncestors(spelling(normalizedPath))] : [""];
+    return prefixes.flatMap(prefix => byPrefix.get(prefix) ?? []);
+  };
+}
+
 export async function getStorageAccessCapabilities(input: {
   session: SessionPayload;
   targets: Array<{ storageNodeId: string; relativePath?: string | null }>;
@@ -215,23 +231,25 @@ export async function getStorageAccessCapabilities(input: {
   const visibleNodeMap = new Map(visibleNodes.map((n) => [n.id, n]));
   const grants = bypassMemberGrants || !visibleNodeMap.size ? []
     : await loadStorageGrants(input.session.userId, { in: [...visibleNodeMap.keys()] });
-  const grantsByNode = Map.groupBy(grants, grant => grant.storageNodeId);
+  const grantsByNode = new Map<string, ReturnType<typeof indexGrants>>();
+  for (const [nodeId, rows] of Map.groupBy(grants, grant => grant.storageNodeId)) {
+    const node = visibleNodeMap.get(nodeId);
+    if (node) grantsByNode.set(nodeId, indexGrants(rows, isCaseInsensitiveStorageNode(node)));
+  }
 
   for (const [key, target] of uniqueTargets) {
     // Only a visible node can inherit the template's permissions when it has no grants.
-    const node = visibleNodeMap.get(target.storageNodeId);
-    if (!node) {
+    if (!visibleNodeMap.has(target.storageNodeId)) {
       result.set(key, { canRead: false, canWrite: false, canDelete: false });
       continue;
     }
-    const nodeGrants = grantsByNode.get(target.storageNodeId);
-    if (!nodeGrants) {
+    const matches = grantsByNode.get(target.storageNodeId);
+    if (!matches) {
       result.set(key, { canRead: canRoleRead, canWrite: canRoleWrite, canDelete: canRoleDelete });
       continue;
     }
 
-    const caseInsensitive = isCaseInsensitiveStorageNode(node);
-    const matchingGrants = nodeGrants.filter((grant) => pathMatchesGrant(target.relativePath, grant.pathPrefix, caseInsensitive));
+    const matchingGrants = matches(target.relativePath);
     result.set(key, {
       canRead: canRoleRead && matchingGrants.some((grant) => grant.canRead),
       canWrite: canRoleWrite && matchingGrants.some((grant) => grant.canWrite),

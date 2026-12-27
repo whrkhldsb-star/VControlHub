@@ -46,15 +46,32 @@ describe("access below a folder", () => {
       const capabilities = await getStorageAccessCapabilities({ session, targets: [folder, below].map(relativePath => ({ storageNodeId: "node-1", relativePath })) });
       for (const operation of operations) {
         const decide = (relativePath: string) => assertStorageAccess({ session, storageNodeId: "node-1", relativePath, operation }).then(decision => decision.allowed);
-        if (!await decide(folder)) continue;
-        implied++;
-        expect(await decide(below), `${operation} ${below} under ${JSON.stringify(grants)}`).toBe(true);
-        expect(capabilities.get(`node-1:${folder}`)?.[flag[operation]]).toBe(true);
-        expect(capabilities.get(`node-1:${below}`)?.[flag[operation]]).toBe(true);
+        const onFolder = await decide(folder);
+        const onFile = await decide(below);
+        expect(capabilities.get(`node-1:${folder}`)?.[flag[operation]]).toBe(onFolder);
+        expect(capabilities.get(`node-1:${below}`)?.[flag[operation]]).toBe(onFile);
+        if (onFolder) {
+          implied++;
+          expect(onFile, `${operation} ${below} under ${JSON.stringify(grants)}`).toBe(true);
+        }
       }
     }
     // The cases must reach the rule, not only folders nobody may use.
     expect(implied).toBeGreaterThan(500);
+  });
+
+  it("keeps malformed grants restrictive and combines equivalent Windows prefixes", async () => {
+    windows = true;
+    const grant = { storageNodeId: "node-1", canRead: true, canWrite: false, canDelete: false };
+    const targets = ["", "docs", "DOCS/a", "docs-other"].map(relativePath => ({ storageNodeId: "node-1", relativePath }));
+    grants.splice(0, grants.length, { ...grant, pathPrefix: "docs " });
+    const invalid = await getStorageAccessCapabilities({ session, targets });
+    expect([...invalid.values()].some(cap => cap.canRead)).toBe(false);
+    grants.push({ ...grant, pathPrefix: "Docs/" }, { ...grant, pathPrefix: "docs", canRead: false, canWrite: true });
+    const caps = await getStorageAccessCapabilities({ session, targets });
+    expect([...caps.values()].map(cap => [cap.canRead, cap.canWrite])).toEqual([
+      [false, false], [true, true], [true, true], [false, false],
+    ]);
   });
 
   it("still refuses a path below that is refused on its own", async () => {
