@@ -164,12 +164,19 @@ describe.skipIf(!enabled)("restore.mjs atomicity against PostgreSQL", () => {
     for (const dir of [source, target]) mkdirSync(join(dir, "uploads"), { recursive: true });
     writeFileSync(join(target, "uploads", "existing"), "preserve");
     writeFileSync(join(source, "uploads", "restored"), "restore");
+    mkdirSync(join(source, "uploads", "nested"));
+    mkdirSync(join(target, "uploads", "separate"));
+    chownSync(join(target, "uploads", "separate"), 23456, 23456);
+    mkdirSync(join(source, "uploads", "separate"));
+    writeFileSync(join(source, "uploads", "separate", "file"), "other owner");
     chownSync(target, 65534, 65534);
     expect(spawnSync("tar", ["-czf", archive, "-C", source, "uploads"]).status).toBe(0);
     const result = runRestore(["files", archive, target], work);
     expect(result.status, result.stderr).toBe(0);
     expect(statSync(join(target, "uploads", "restored")).uid).toBe(65534);
     expect(statSync(join(target, "uploads", "existing")).uid).toBe(0);
+    expect(statSync(join(target, "uploads", "nested")).uid).toBe(65534);
+    expect(statSync(join(target, "uploads", "separate", "file")).uid).toBe(23456);
   });
 
   it("locks the explicit destination even when invoked from a different installation", () => {

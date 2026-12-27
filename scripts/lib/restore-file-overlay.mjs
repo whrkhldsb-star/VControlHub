@@ -42,11 +42,14 @@ export async function recoverFileOverlays(appDir, { journalDir = restoreControlD
 }
 
 // Preserve the ownership of this installation. The archive never chooses a user or group.
-async function setMetadata(target, previous, directory, environment = false) {
+async function setMetadata(target, previous, directory, environment = false, installation) {
   if (typeof process.getuid !== "function") return;
-  const owner = previous ?? await fs.stat(path.dirname(target));
+  const parent = previous ?? await fs.stat(path.dirname(target));
+  // Old root-run installs can have root-owned uploads under a service-owned
+  // installation. Give new data to that service, preserving explicit owners.
+  const owner = !previous && !environment && parent.uid === 0 && installation?.uid ? installation : parent;
   const mode = previous ? Number(previous.mode) & (environment ? 0o640 : 0o777)
-    : directory ? owner.mode & 0o770 : environment ? 0o600 : null;
+    : directory ? parent.mode & 0o770 : environment ? 0o600 : null;
   const handle = await fs.open(target, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
   try {
     if (process.getuid() === 0) await handle.chown(Number(owner.uid), Number(owner.gid));
@@ -66,7 +69,7 @@ async function saveOriginal(target, saved, previous) {
   return identity(await existing(saved));
 }
 
-async function replaceFile(file, target, location, record) {
+async function replaceFile(file, target, location, record, installation) {
   const previous = await existing(target);
   if (previous && !previous.isFile()) throw new Error("Cannot overwrite a non-regular restore target: " + target);
   const token = randomUUID();
@@ -74,7 +77,7 @@ async function replaceFile(file, target, location, record) {
   const { staged, saved } = temporaryNames(target, token);
   await record({ ...location, token, before });
   await fs.copyFile(file, staged, fs.constants.COPYFILE_EXCL);
-  await setMetadata(staged, previous, false, ENV_MEMBERS.includes(path.basename(target)));
+  await setMetadata(staged, previous, false, ENV_MEMBERS.includes(path.basename(target)), installation);
   const backup = previous ? await saveOriginal(target, saved, previous) : null;
   const after = identity(await existing(staged));
   if (!after || identity(await existing(target)) !== before) throw new Error("Restore target changed: " + target);
@@ -83,7 +86,7 @@ async function replaceFile(file, target, location, record) {
   await fs.rename(staged, target);
 }
 
-async function copyDirectory(source, root, area, name, record) {
+async function copyDirectory(source, root, area, name, record, installation) {
   const destination = path.join(root, name);
   const info = await existing(destination);
   if (info && !info.isDirectory()) throw new Error("Restore target is not a directory: " + destination);
@@ -91,16 +94,16 @@ async function copyDirectory(source, root, area, name, record) {
     if (!name) await fs.mkdir(path.dirname(root), { recursive: true, mode: 0o700 });
     await fs.mkdir(destination, { mode: 0o700 });
     await record({ area, root, name, directory: identity(await existing(destination)) });
-    await setMetadata(destination, null, true);
+    await setMetadata(destination, null, true, false, installation);
   }
 
   for (const entry of await fs.readdir(source, { withFileTypes: true })) {
     const file = path.join(source, entry.name);
     const member = path.join(name, entry.name);
     if (entry.isDirectory()) {
-      await copyDirectory(file, root, area, member, record);
+      await copyDirectory(file, root, area, member, record, installation);
     } else if (entry.isFile()) {
-      await replaceFile(file, path.join(root, member), { area, root, name: member }, record);
+      await replaceFile(file, path.join(root, member), { area, root, name: member }, record, installation);
     } else {
       throw new Error("Cannot restore a non-regular file: " + file);
     }
@@ -119,11 +122,12 @@ export async function applyStagedFiles(staging, appDir, journalDir = restoreCont
   const journal = await fs.open(file, "wx", 0o600);
   const record = change => journal.writeFile(JSON.stringify(change) + "\n");
   try {
-    await copyDirectory(staging, roots.app, "app", "", record);
+    const installation = process.getuid?.() === 0 ? await fs.stat(roots.app) : undefined;
+    await copyDirectory(staging, roots.app, "app", "", record, installation);
     if (roots.install !== roots.app && await existing(path.join(rootEnvDir, ".env.local"))) {
       await copyDirectory(rootEnvDir, roots.install, "install", "", record);
     }
-    if (restoreHistory) await copyDirectory(versions, roots.history, "history", "", record);
+    if (restoreHistory) await copyDirectory(versions, roots.history, "history", "", record, installation);
     // The name is the commit point. Other installers can check it without reading private receipts.
     await journal.close();
     await fs.rename(file, cleanup);
