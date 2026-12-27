@@ -1477,7 +1477,7 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 <h3 id="section-8-1">8.1 远程下载</h3>
 <p>入口：<code>/downloads</code>。</p>
 <p>用户可以输入 HTTP／HTTPS URL 或单独的磁力链接，选择目标服务器、存储路径、分类和可选速度限制。链接可以带端口（例如 <code>:8080</code>、<code>:8443</code>），但不能是邮件、SSH、DNS 等其他协议的端口（Fetch 标准列出的“危险端口”），输入框下方写明了这条规则；内网、本机和保留地址无论端口一律拒绝。带端口的链接也不能指向平台自己，直连下载时不能指向执行下载的那台服务器自己（按服务器的地址和它的域名解析出的地址比较）：服务器从本机访问自己会绕过只拦外来流量的防火墙。创建任务时拒绝并说明原因，重定向到那里的在运行时同样拒绝。平台解析出的地址连同端口一起固定给下载程序使用，每一次重定向也按同样的规则检查。批量模式每行一个 HTTP／HTTPS 链接；磁力／BT 流程按单任务处理，不能与普通 URL 混入同一批量提交。</p>
-<p>任务列表显示等待、运行、完成、失败、取消等状态，提供进度、当前速度、活跃／排队任务数量和全局限速概况。根据任务类型和状态可暂停、继续、刷新、重试、取消或删除记录。</p>
+<p>任务列表显示等待、运行、完成、失败、取消等状态，提供进度、当前速度、活跃／排队任务数量和全局限速概况。根据任务类型和状态可暂停、继续、刷新、重试、取消或删除记录。普通账号看到的来源只显示站点或 <code>magnet:</code>，历史链接也会隐藏路径和参数。在下载页或任务中心重试时，平台按原任务 ID 重新核对权限，在服务端读取原链接和目标位置。</p>
 <p>列表支持加载更多，刷新时按当前筛选重新读取已经展开的页数。切换筛选会从第一页开始，已结束的任务不能再改成“已取消”；并发操作使状态改变时，接口提示刷新查看结果。后台派发任务会读取下载执行结果，执行器已记录的失败或取消不会被报告为派发成功；直连下载的派发完成仍不等于远端文件下载完成。</p>
 <p>直连下载启动前，平台会连接目标服务器检查保存目录。如果任务提示 SSH 连接超时或无法连接，请检查目标服务器是否在线、地址与 SSH 端口是否正确，以及防火墙是否允许管理端连接，然后在任务中点“重试”。</p>
 <p>磁力下载使用本机 aria2 RPC 中转，再将结果传到目标服务器并清理临时文件。经 Hub 中转的 HTTP／HTTPS 链接在每一次重定向时都重新校验目标地址，不会被跳转到内网、本机或云厂商元数据地址。因此需要 aria2、可用 RPC 配置、Hub 临时空间、目标文件访问权限及目标容量。</p>
@@ -1739,7 +1739,7 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 <h3 id="section-12-2">12.2 平台健康</h3>
 <p>“重要公告”列出紧急和警告级公告。点“查看未关闭告警”进入告警事件列表。自检列出站内通知和已配置的邮件、Telegram、微信和 QQ 渠道。Webhook 按告警规则配置。只使用站内通知时，需要打开控制台查看消息。</p>
 <p>只对平台管理员开放：它描述的是所有客户共用的控制台本身。客户账号查看自己服务器的状态与容量预测用服务器状态，查看告警事件用 告警规则 页。</p>
-<p>检查数据库连接、服务器／存储资产读取、数据目录能否写入、Web／Worker／SSH WebSocket／反向代理服务、关键环境配置和通知配置等项目。“已安装版本”只作说明：列出当前提交与 origin/main 的最新提交，版本较旧不算异常。</p>
+<p>检查数据库连接、服务器／存储资产读取、数据目录能否写入、Web／Worker／SSH WebSocket／反向代理服务、关键环境配置和通知配置等项目。“已安装版本”优先显示当前运行的构建版本及提交信息。缺少构建信息时才尝试比对本地提交和 <code>origin/main</code>，版本较旧不算异常。</p>
 <p>检查按正常、警告、严重等状态汇总。修复建议与具体检查项对应（数据库、核心服务、数据目录、资源纳管、通知渠道），只有相关检查项异常时才出现，严重项排在前面；全部正常时显示“无需处理”。页面可刷新、重试或跳转审计。服务检查依赖部署形态；原生 Windows、Docker 与 Linux systemd 的可读检查项不同。</p>
 <p>“整体警告”可能只是某个存储节点认证失败或配置未完善，并不自动意味着整个 Web 服务不可访问；应查看分项结果。</p>
 <h3 id="section-12-3">12.3 服务器资源与容量预测</h3>
@@ -1817,41 +1817,58 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 </table></div>
 <p>实际包含目录由备份配置和脚本决定，外部存储路径需明确纳入；平台完整备份不会自动备份所有远端服务器、外部 WebDAV 或所有 Docker 卷。</p>
 <p>手动创建后进入后台队列，记录创建者、类型、路径、大小、校验值、开始／完成时间和错误。按钮从第一次点击起就显示为执行中；同一账号（或它的 API 令牌）再次提交同类型、同备注的备份时，如果上一份还在排队、尚未开始，接口直接返回那一份，不会再排一份。“保留策略清理”同样如此。总览、空间和类型统计、失败原因与记录列表均覆盖平台及当前所选客户的全部分页。选择“全部客户”时覆盖平台及全部在用客户。失败记录可以重试，历史等待／失败记录可以作废。</p>
-<p>备份和恢复命令默认最长运行 120 分钟，数据量大的实例可用环境变量 <code>BACKUP_COMMAND_TIMEOUT_MINUTES</code> 调整（10–1440）。任务仍在续约时，运行中的记录不会被当作中断而标记失败。</p>
+<p>Worker 执行平台备份命令和隔离恢复演练的默认时限为 120 分钟，数据量大的实例可用环境变量 <code>BACKUP_COMMAND_TIMEOUT_MINUTES</code> 调整（10–1440）。任务仍在续约时，运行中的记录不会被当作中断而标记失败。</p>
 <h3 id="section-13-2">13.2 平台备份计划与保留</h3>
 <p>备份计划保存名称、类型、Cron、备注和保留天数。调度器每分钟检查到期计划，在 Hub 本地创建并执行备份任务，无需选择远程服务器。</p>
 <p>表单里的预览按调度器同一套规则读 Cron：不是有效的表达式（例如 <code>99 99 * * *</code>）时直接说明，计划也不能保存；改正后提示随即消失。计划可暂停／恢复、删除，查看上次／下次运行、次数及结果。计划卡片显示它最近排出的那份备份现在的状态：等待执行、正在执行、已完成（大小）或失败（一句话原因），点“查看这条备份”跳到下方那条记录。删除计划不删除已生成备份。设置保留天数后，每次执行成功只清理本计划生成的过期本地备份，每种类型至少保留最新 3 份已完成备份。手动备份需显式清理。</p>
 <p>“保留策略清理”只处理平台自有备份（含手动备份）。已完成备份须超过保留天数且排在每种类型最新保留份数之外。失败和作废记录按创建时间计算，超期即清理，不受保留份数保护；已开始的清理继续执行。先预览各状态候选数及估算空间，确认后由 <code>backup.retention</code> 任务重新核对并删除记录及本地文件。系统级备份定时器也可能独立存在，应避免将 Web 内计划和系统定时器重复安排成相同任务。</p>
 <h3 id="section-13-3">13.3 无损恢复演练的准确含义</h3>
-<p>备份记录显示最近一次演练的时间、结果和检查项，可直接打开任务报告查看详情。备份页的“无损恢复演练”检查产物是否存在且非空、SHA-256 是否一致、gzip 数据流是否完整；数据库备份检查 SQL 格式特征，文件备份检查归档目录，完整备份还验证内部数据库压缩流。</p>
-<p>默认演练适合日常发现文件损坏、缺失、摘要不符和归档结构问题。要验证真实导入，请按<a href="windows-development.md">演练库配置</a>在 Worker 设置 <code>BACKUP_DRILL_DATABASE_URL</code>，指定独立 PostgreSQL 实例的专用建库账号。</p>
-<p>数据库备份和完整备份通过文件检查后，Worker 会创建随机命名的临时数据库，在独立目录中恢复备份。它在运行当前版本迁移和初始化前后检查管理员关联、用户、服务器和存储数据。完整备份还会逐一核对恢复后的历史文件摘要。任务结束时清理临时数据库和文件。报告中的“隔离数据库导入”和“当前版本迁移”记录这两项结果。</p>
-<p>演练期间业务服务保持在线。验证应用启动、外部存储和实际业务流程时，仍需使用独立环境。</p>
+<p>在备份页选择“无损恢复演练”，可在线检查文件是否可读、SHA-256 是否与记录一致、gzip 流是否完整。文件包还会检查归档成员的路径和类型，数据库和完整备份会按恢复程序的规则逐条校验 SQL。打开最近一次演练的任务报告，即可看到实际执行的检查项。</p>
+<p>要验证真实导入，请按<a href="windows-development.md#%E5%9C%A8%E7%BA%BF%E6%BC%94%E7%BB%83">演练库配置</a>在 Worker 设置 <code>BACKUP_DRILL_DATABASE_URL</code>，指定独立 PostgreSQL 实例上的专用建库账号。数据库和完整备份通过文件检查后，Worker 会在独立目录和临时数据库中恢复，运行本安装的迁移及初始化，随后清理临时库和文件。</p>
+<p>报告中“隔离数据库导入”通过才表示实际导入过。演练会检查迁移前后的管理员关联，确认迁移后有可用的平台管理员，统计用户、服务器和存储节点，验证 SSH、两步验证和 WebDAV 等已封存凭据能否解密。完整备份还会逐一核对历史文件摘要。实际登录、外部存储和业务流程需另在独立环境验证。</p>
 <h3 id="section-13-4">13.4 实际恢复</h3>
-<p>恢复只能离线执行。运行中的平台无法安全替换自己的数据库和文件：Web 请求、Worker、Agent 回报、计划任务和终端会话都在写入。</p>
-<p><strong>在平台中准备</strong>：只有已完成、且具备校验信息的备份可以恢复。在备份页点击“恢复”，核对备份时间、文件名和备注，选择范围（完整备份可选全部／仅数据库／仅文件），然后点击“校验并生成步骤”。服务器会核对备份摘要并列出操作步骤。只有可执行的命令才提供“复制命令”；需手动完成的步骤在复制或下载的文本中以注释标出。</p>
+<p><strong>恢复只能离线执行。</strong> 在备份页选择已完成且有校验信息的记录，点击“恢复”，核对备份时间、文件名和备注。完整备份可选全部、仅数据库或仅文件。点击“校验并生成步骤”后，平台核对摘要并提供离线命令，手动步骤以注释标出。先将步骤保存到本机，停服后按顺序执行。</p>
 <ol>
-<li>停止平台服务；</li>
-<li>生成恢复前安全快照；</li>
-<li>执行恢复脚本；</li>
-<li>启动服务。</li>
+<li><strong>停服。</strong> 停止每台主机上的 Web、Worker、SSH WebSocket、备份定时器和备份任务，保持 PostgreSQL 运行，断开其他数据库客户端。防止计划任务或进程管理器自动重启服务。</li>
+<li><strong>保存恢复前状态。</strong> 先按生成的命令制作安全快照，确认成功后再调整配置。安全快照可能包含原始密钥和环境配置，须按密钥保管。</li>
+<li><strong>核对目标和密钥。</strong> 检查目标 <code>DATABASE_URL</code> 及其 <code>schema</code>（默认 <code>public</code>），源和目标的应用 schema 须一致。按下表准备备份时使用的 <code>ENCRYPTION_KEY</code>，轮换前的备份需保留旧密钥。</li>
+<li><strong>离线恢复。</strong> 确认 <code>CONFIRM_RESTORE=1</code>，运行生成的恢复命令。数据库导入在同一事务中检查其他连接、清理恢复账号在目标应用 schema 下拥有的表、视图、枚举等对象，再导入数据。请为应用使用独立的 schema 和账号。完整恢复在事务提交后再次检查停服和连接状态，再写入文件。最后由当前安装运行发布迁移和角色权限同步。</li>
+<li><strong>复核并启动。</strong> 确认恢复和迁移成功，补齐外部数据，启动原有服务并检查登录、Worker 心跳和文件访问。恢复记录写在备份文件旁的 <code>restore-history.jsonl</code>。</li>
 </ol>
-<p>平台内不会执行任何恢复动作。</p>
-<p>在原生安装（native）中，从完整备份选择“仅数据库”时，恢复脚本会保留目标机的环境文件。若备份含加密密钥或带随机盐的 scrypt 校验值，先把目标机 <code>ENV_FILE</code>（默认 <code>.env.local</code>）中的 <code>ENCRYPTION_KEY</code> 配置为源实例的原密钥，并同步检查服务使用的 <code>RUNTIME_ENV_FILE</code>（默认 <code>.env.runtime</code>）。缺少原密钥或运行配置中的密钥不一致时，脚本会在导入前停止。仅含校验值的完整包在恢复全部内容时也执行此检查。</p>
-<p>恢复脚本导入数据库之后，会接着对刚恢复的数据库执行本安装的发布迁移（<code>scripts/release-migrate.mjs --seed</code>：迁移预检、<code>prisma migrate deploy</code>、用 <code>ENCRYPTION_KEY</code> 加密旧版本留下的明文凭据，以及角色权限同步），与升级部署时相同。旧版本做的备份带着当时的表结构和迁移记录，不升级就启动，平台会在缺少的列上报错。如果这一步失败，脚本会以 <code>DATABASE RESTORED, NOT UPGRADED</code> 报错退出；若原因是备份里的凭据无法用当前 <code>ENCRYPTION_KEY</code> 解开，报错会列出对应的表、列和行 id，应先配置源实例的原密钥。此时请先在安装目录以服务账户手动执行 <code>node scripts/release-migrate.mjs --seed</code>，再启动服务。</p>
-<p><strong>前提：从停止服务到恢复完成，所有平台实例必须一直保持停止。</strong> 恢复脚本会检查这一前提，但无法强制它：</p>
-<ul>
-<li>平台的 systemd 服务（默认 <code>vcontrolhub-next</code>、<code>vcontrolhub-worker</code>、<code>vcontrolhub-ssh-ws</code>，可用 <code>VCONTROLHUB_SERVICE_UNITS</code> 指定）必须都被确认为已停止（<code>inactive</code> 或 <code>failed</code>）。以下情况一律拒绝执行：服务在运行或处于过渡状态、状态未知、systemd 不认识该服务名（多半是服务名不同）、<code>systemctl</code> 无法给出状态、主机上没有 <code>systemctl</code>。</li>
-<li>数据库导入是单个事务，其第一条语句检查是否还有其他客户端连接目标数据库，有则整体放弃；完整备份的文件在数据库提交后、复制之前会再检查一次。</li>
-<li>同一事务中，导入备份前会先删除恢复账号在 <code>public</code> 下拥有的表和枚举类型，使数据库与备份完全一致：备份之后才由新版本建立的表不会残留。否则只要新表引用了旧表，较早的备份就根本无法导入。</li>
-<li>同一安装同时只能有一个恢复（<code>.restore.lock</code>）。</li>
-<li>每次结果追加到备份目录的 <code>restore-history.jsonl</code>。</li>
-</ul>
-<p><strong>检查的边界</strong>：以上都是时间点检查。检查之后才启动或连接的实例不会被拦住，例如另一台主机上的实例、未列入 <code>VCONTROLHUB_SERVICE_UNITS</code> 的自定义服务、手工启动的进程。导入事务的表锁只覆盖它已经处理到的表，文件复制阶段没有任何隔离。多主机或自定义部署时，请先在每台主机上停止实例，再执行恢复。</p>
-<p>非 systemd 部署（Windows、容器、其他进程管理器）：自行停止全部实例后，以 <code>VCONTROLHUB_SERVICE_UNITS=none</code> 运行恢复脚本，表示由运维人员确认已停止；数据库连接检查仍然生效。Windows 上平台给出的恢复命令已带此设置。</p>
-<p>文件恢复只覆盖数据（<code>storage</code>、<code>uploads</code>、<code>downloads</code>、<code>logs</code>，以及包里的环境配置文件）。完整备份里附带的当时代码（<code>public</code>、<code>prisma</code>、<code>package.json</code>、<code>package-lock.json</code>）只作为版本记录，不会覆盖当前安装。通过 <code>BACKUP_EXTRA_PATHS_JSON</code> 纳入的项目外数据也不会被写进安装目录：日志会列出它们在包里的位置，请按 <code>external-data.json</code> 自行解压到目标目录。文件历史的正文（<code>FILE_VERSION_DIR</code>，默认 <code>/var/lib/vcontrolhub/file-versions</code>）会随完整备份一起打包，恢复时放回该目录。</p>
+<div class="table-scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>恢复方式</th>
+<th>密钥和配置</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>原生安装，完整包带原密钥，恢复全部</td>
+<td>脚本只合并 <code>ENCRYPTION_KEY</code>，保留目标数据库连接和其他配置。自定义环境文件中的冲突需在导入前解决。</td>
+</tr>
+<tr>
+<td>原生安装，从完整包仅恢复数据库，或包中只有密钥校验值</td>
+<td>先同步 <code>ENV_FILE</code>（默认 <code>.env.local</code>）及 <code>RUNTIME_ENV_FILE</code>（默认 <code>.env.runtime</code>）中使用的密钥。脚本会在导入前用归档中的密钥或校验值核对。</td>
+</tr>
+<tr>
+<td>Compose 恢复数据库</td>
+<td>在宿主机 <code>.env</code> 和覆盖它的环境变量中配置原密钥。恢复后用 <code>docker compose up -d --force-recreate app</code> 重新创建应用容器。</td>
+</tr>
+<tr>
+<td>独立 SQL 转储</td>
+<td>转储没有密钥校验信息，导入前须自行核对原密钥。</td>
+</tr>
+<tr>
+<td>仅恢复文件</td>
+<td>默认保留目标密钥。分步恢复时，仅在明确指定 <code>RESTORE_DATABASE_KEY_SHA256</code> 且与包内原密钥的 SHA-256 一致时才安装该密钥。</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>停服检查。</strong> systemd 默认检查 <code>vcontrolhub-next</code>、<code>vcontrolhub-worker</code>、<code>vcontrolhub-ssh-ws</code> 以及已安装的备份服务和定时器。服务名不同时可用 <code>VCONTROLHUB_SERVICE_UNITS</code> 列出需要检查的单元。在同一终端运行停止和启动命令，以便恢复定时器原状态。Windows 和 Compose 等非 systemd 部署，手动确认所有实例已停止后再用 <code>VCONTROLHUB_SERVICE_UNITS=none</code>。数据库连接检查仍然生效。原生安装通过 <code>.restore.lock</code> 互斥，Compose 通过共享备份卷的 <code>.restore.flock</code> 互斥。这些检查无法阻止其他主机随后启动进程，恢复完成前须一直保持停服。</p>
+<p><strong>文件范围。</strong> 脚本按归档覆盖 <code>storage</code>、<code>uploads</code>、<code>downloads</code>、<code>logs</code> 中的同名文件，保留其他文件和当前安装的程序。历史文件正文恢复到目标 <code>FILE_VERSION_DIR</code>。日志中标为 <code>External data retained in the archive</code> 的外部 <code>STORAGE_ROOT</code> 或 <code>BACKUP_EXTRA_PATHS_JSON</code> 路径，需按 <code>external-data.json</code> 手动提取到目标位置。</p>
 <p>如果旧版完整归档缺少 <code>file-versions.json</code>，而 <code>external-data.json</code> 的 <code>source</code> 列出了备份时的 <code>FILE_VERSION_DIR</code>，请按该条目的 <code>member</code> 提取历史目录，将其内容复制到目标实例的 <code>FILE_VERSION_DIR</code>，保留子目录结构。启动服务前，可用数据库 <code>file_versions</code> 表里的 <code>blobRelativePath</code> 和 <code>checksumSha256</code> 核对历史文件。</p>
-<p>恢复会改变实际数据库或文件。文件、配置、数据库和加密密钥需要配套；只有数据库而没有原密钥，可能无法解密原先保存的 SSH、RDP 或外部服务凭据。</p>
+<p><strong>失败时保持停服。</strong> 遇到 <code>PARTIAL RESTORE</code> 表示数据库已提交，文件尚未恢复完整。保留 <code>.restore-files.jsonl</code>、<code>.restore-cleanup.jsonl</code> 和临时文件，排除文件错误后重跑同一条完整恢复命令，以完成密钥安装和迁移，或恢复配套安全快照。遇到 <code>DATABASE RESTORED, NOT UPGRADED</code> 时，先按日志核对密钥并排除迁移错误，再在当前安装目录以服务账户加载恢复后的配置，运行 <code>node scripts/release-migrate.mjs --seed</code>，成功后才能启动。</p>
 <h3 id="section-13-5">13.5 跨环境迁移</h3>
 <p>迁移向导支持：选择完成备份 → 导出带 <code>manifest.json</code> 和 payload 的迁移包 → 将目录或归档复制到目标机器的备份目录 → 校验 SHA-256 → 导入登记为目标环境备份 → 演练／恢复。</p>
 <p>可列出本地迁移包、填写备注、查看校验结果。导入登记不会立即覆盖生产数据，实际恢复仍需独立确认。</p>
@@ -3280,7 +3297,7 @@ sudo npm run admin:reset-2fa -- 账号名
 </tr>
 <tr>
 <td><code>backup</code></td>
-<td>平台备份、恢复及保留等后台任务</td>
+<td>平台备份、恢复演练及保留等后台任务</td>
 </tr>
 <tr>
 <td><code>backup-schedule</code></td>
@@ -3480,7 +3497,7 @@ sudo npm run admin:reset-2fa -- 账号名
 <p>历史记录按表定期清理，由后台维护任务执行：审计日志默认保留 365 天（<code>AUDIT_RETENTION_DAYS</code>）；Agent 任务和已结束的上传会话保留 30 天，Playbook 运行、同步日志和 ITSM 事件保留 90 天，分享访问日志、云账单同步批次和早已恢复的告警保留 180 天。<code>LOG_RETENTION_DAYS</code> 可为这些表统一指定天数，设为 0 表示不清理。需要长期留存时，应先在外部归档再调短保留期。</p>
 <p><code>.next</code>、编译后的 <code>dist</code> 和 <code>node_modules</code> 属于运行产物；是否保留用于版本回滚可按部署方案决定，不能用它们代替业务数据备份。</p>
 <h3 id="section-21-4">21.4 升级与回滚设计</h3>
-<p>推荐通过生命周期入口或 <code>deploy/upgrade.sh</code> 升级。升级在独立暂存目录准备依赖、生成 Prisma 客户端、构建 Next 和运行时，然后停服务、执行数据库迁移、切换整个发布目录，并按新版本的模板重写 systemd 单元。</p>
+<p>Linux 安装菜单和 <code>deploy/upgrade.sh</code> 默认选择最高的 <code>vX.Y.Z</code> 正式标签。指定 <code>UPGRADE_REF=main</code> 可跟随开发分支。升级在独立暂存目录准备依赖、生成 Prisma 客户端、构建 Next 和运行时，然后停服务、执行数据库迁移、切换整个发布目录，并按新版本的模板更新 systemd 单元。</p>
 <p>它保留旧程序和被替换的单元文件，用于新版本启动或检查失败时恢复。构建阶段尽量不破坏正在服务的 <code>.next</code>；直接在生产运行目录执行普通构建会受到保护。</p>
 <p>运行产物回滚不等于数据库迁移自动反向执行。涉及数据库结构或业务数据的变更，需要确认旧程序兼容，或使用事先验证的数据库恢复方案。</p>
 <h3 id="section-21-5">21.5 部署后应该验证哪些链路</h3>
@@ -3542,7 +3559,7 @@ npm run api-copy:audit
 npm run docs:check
 </code></pre>
 <p>完整本地检查通过 <code>npm run ci:local:full</code>；部署相关检查涵盖 Next／运行时构建、部署资产与 smoke。浏览器测试覆盖 Chromium、Firefox、WebKit，产品工作流包含登录导航、文件、媒体、客户边界、权限撤销及服务器清单等。</p>
-<p>CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用专用隔离账号和临时数据库；不能将为隔离测试编写的初始化／清理流程直接指向生产库。</p>
+<p>CI 还包含 Windows 安装、登录、SSH 网关及 Worker 心跳检查，以及 Docker 全新安装验证。测试使用专用隔离账号和临时数据库，初始化和清理命令只应在隔离环境中执行。</p>
 <p>测试通过说明相应场景得到验证，不等于第三方云账单、每家 WebDAV 厂商、所有快捷服务和每种 Windows 安装环境都完成了实机认证。</p>
 <p>依据：<a href="../deploy/README.md">部署说明</a>、<a href="../deploy/upgrade.sh">升级脚本</a>、<a href="windows-development.md">Windows 开发运行</a>、<a href="ci-gates.md">CI 门禁</a>、<a href="../package.json">package scripts</a>。</p>
 <h2 id="workflows">22. 典型完整使用流程</h2>
@@ -5580,13 +5597,13 @@ npm run docs:check
 <tr>
 <td><a href="../src/app/api/backups/%5Bid%5D/drill/route.ts"><code>/api/backups/[id]/drill</code></a></td>
 <td>POST</td>
-<td>校验备份完整性和格式的无损演练</td>
+<td>提交备份校验及可选的隔离导入演练</td>
 <td><a href="#backup">平台备份、服务器备份、恢复与迁移</a></td>
 </tr>
 <tr>
 <td><a href="../src/app/api/backups/%5Bid%5D/restore/route.ts"><code>/api/backups/[id]/restore</code></a></td>
 <td>POST</td>
-<td>校验确认后提交真实恢复任务</td>
+<td>校验备份摘要并生成离线恢复步骤</td>
 <td><a href="#backup">平台备份、服务器备份、恢复与迁移</a></td>
 </tr>
 <tr>
