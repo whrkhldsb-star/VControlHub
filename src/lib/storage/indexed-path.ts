@@ -7,6 +7,12 @@ export function normalizeIndexedPath(relativePath: string): string {
 
 /** "a/b/c" -> ["a", "a/b", "a/b/c"]: the path and every folder above it. */
 export function indexedAncestors(relativePath: string) {
-  const parts = relativePath.split("/");
-  return parts.map((_, index) => parts.slice(0, index + 1).join("/"));
+  const ancestors = [];
+  let end = relativePath.indexOf("/");
+  while (end !== -1) {
+    ancestors.push(relativePath.slice(0, end));
+    end = relativePath.indexOf("/", end + 1);
+  }
+  ancestors.push(relativePath);
+  return ancestors;
 }
