@@ -1,6 +1,8 @@
 /** Only download business fields belong in task responses. */
-export function publicDownloadFields<T extends { jobId: string | null; transferManifest: unknown }>(task: T) {
-  const { jobId: _jobId, transferManifest: _transferManifest, ...fields } = task;
+export function publicDownloadFields<T extends {
+  jobId: string | null; transferManifest: unknown; agentRootIdentity?: string | null; batchUrls?: string | null;
+}>(task: T) {
+  const { jobId: _job, transferManifest: _manifest, agentRootIdentity: _root, batchUrls: _batch, ...fields } = task;
   return fields;
 }
 

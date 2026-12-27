@@ -8,6 +8,7 @@ import { ensureAria2Daemon, getGlobalStat } from "@/lib/aria2/service";
 import { prisma } from "@/lib/db";
 import type { Locale } from "@/lib/i18n/service-translations";
 import { logError } from "@/lib/logging";
+import { downloadSourceLabel } from "@/lib/text/download-source";
 import { resolveTaskDrive, downloadDriveSelect } from "./destination";
 import { publicDownloadFields, storedByteCount } from "./dto";
 import { toJsonDto } from "@/lib/format/bigint-json";
@@ -20,6 +21,8 @@ import { getDownloadTargetRelativePath } from "./target-path";
 const RECENT_DOWNLOADS_SHOWN = 8;
 const RECENT_DOWNLOADS_SCAN = 50;
 const DOWNLOAD_PAGE_SIZE = 100;
+// Older rows copied the entire batch, including links for other tasks.
+const listOmit = { batchUrls: true } as const;
 
 export async function listRecentDownloads(session: SessionPayload) {
   const page = (cursor?: string) => prisma.downloadTask.findMany({
@@ -67,7 +70,7 @@ export async function listRecentDownloads(session: SessionPayload) {
       const directoryPath = getDownloadTargetRelativePath(storageNode.basePath, task.targetPath);
       return [{
         id: task.id,
-        fileName: task.fileName || deriveDownloadFileNameFromUrl(task.url) || task.url,
+        fileName: task.fileName || deriveDownloadFileNameFromUrl(task.url) || downloadSourceLabel(task.url),
         path: directoryPath,
         completedAt: task.updatedAt.toISOString(),
         storageNode: {
@@ -110,6 +113,7 @@ export async function listDownloadTasks(session: SessionPayload, filters: z.infe
 
   const page = (after?: string) => prisma.downloadTask.findMany({
     where,
+    omit: listOmit,
     include: {
       server: { select: { id: true, name: true, host: true, storageNode: { select: downloadDriveSelect }, agentFileShares: { select: { node: { select: downloadDriveSelect } } } } },
       creator: { select: { id: true, username: true, displayName: true } },
@@ -154,7 +158,8 @@ export async function listDownloadTasks(session: SessionPayload, filters: z.infe
   };
   const aria2FieldByTaskId = new Map<string, Aria2LiveFields>();
   // Rows that changed while aria2 was asked (cancelled, say): shown as stored.
-  const storedTaskById = new Map<string, Awaited<ReturnType<typeof prisma.downloadTask.findUnique>>>();
+  const readStoredTask = (id: string) => prisma.downloadTask.findUnique({ where: { id }, omit: listOmit });
+  const storedTaskById = new Map<string, Awaited<ReturnType<typeof readStoredTask>>>();
   let aria2Available = false;
   if (activeGids.size > 0) {
     try {
@@ -182,7 +187,7 @@ export async function listDownloadTasks(session: SessionPayload, filters: z.infe
                   aria2FieldByTaskId.set(taskId, terminalUpdate);
                   return;
                 }
-                const stored = await prisma.downloadTask.findUnique({ where: { id: taskId } });
+                const stored = await readStoredTask(taskId);
                 if (stored) storedTaskById.set(taskId, stored);
               });
           }),
@@ -228,7 +233,7 @@ export async function listDownloadTasks(session: SessionPayload, filters: z.infe
       downloadSpeed: rest.downloadSpeed ?? null,
       fileSize: rest.fileSize ?? null,
       isBatch: rest.isBatch ?? false,
-      batchUrls: rest.batchUrls ?? null,
+      batchUrls: null,
       downloadAccess,
     };
   });

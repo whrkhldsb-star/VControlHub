@@ -57,7 +57,7 @@ export async function createDownloadTasks(
   { body, urls, hasMagnet }: NonNullable<ReturnType<typeof planDownloads>>,
   locale: Locale,
 ) {
-  const { serverId, targetPath, fileName, category, maxSpeedKb, isBatch, batchUrls } = body;
+  const { serverId, targetPath, fileName, category, maxSpeedKb, isBatch } = body;
   const isHttpBatch = urls.length > 1;
   const sourceResolutions = new Map<string, DownloadSourceResolution>();
   // A link stored differently from how it was pasted: a magnet with its unsafe trackers dropped.
@@ -166,6 +166,7 @@ export async function createDownloadTasks(
     try {
       task = await prisma.$transaction(async tx => {
         const row = await tx.downloadTask.create({
+          select: { id: true, jobId: true },
           data: {
             url: storedUrls.get(taskUrl) ?? taskUrl,
             serverId,
@@ -179,10 +180,6 @@ export async function createDownloadTasks(
             category: category || null,
             maxSpeedKb: maxSpeedKb || null,
             isBatch: isBatch ?? false,
-            batchUrls:
-              isBatch && batchUrls?.length
-                ? JSON.stringify(batchUrls)
-                : JSON.stringify([]),
             teamId: downloadTeamId,
           },
         });

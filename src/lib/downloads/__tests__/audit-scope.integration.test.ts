@@ -4,6 +4,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { SessionPayload } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
+import { listDownloadTasks } from "../service";
 import { cancelDownloadTask } from "../cancel";
 import { createDownloadTasks, planDownloads } from "../create";
 import * as worker from "../execution-worker";
@@ -39,6 +40,25 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("download au
       expect(record).toMatchObject({ teamId, detail: { serverId, taskId, url: origin } });
       expect(JSON.stringify(record.detail)).not.toContain("private-");
     }
+  });
+
+  it("does not copy sibling URLs into each task or reveal old batches and drive identities", async () => {
+    const sibling = origin + "/sibling?token=other-signature";
+    const batchUrls = [url, sibling];
+    const batch = planDownloads({ serverId, url, isBatch: true, batchUrls, targetPath: "/storage/test" })!;
+    const { taskIds } = await createDownloadTasks(admin, batch, "en");
+    const rows = await prisma.downloadTask.findMany({ where: { id: { in: taskIds } } });
+    expect(rows.map(row => row.url).sort()).toEqual([...batchUrls].sort());
+    expect(rows.every(row => row.isBatch && row.batchUrls === null)).toBe(true);
+
+    const taskId = taskIds[0]!;
+    await prisma.downloadTask.update({
+      where: { id: taskId }, data: { batchUrls: JSON.stringify(batchUrls), agentRootIdentity: "old-root" },
+    });
+    const { tasks } = await listDownloadTasks(admin, { taskId }, "en");
+    expect(tasks).toMatchObject([{ id: taskId, url, isBatch: true, batchUrls: null }]);
+    expect(tasks[0]).not.toHaveProperty("agentRootIdentity");
+    expect(JSON.stringify(tasks)).not.toContain("other-signature");
   });
 
   it("also scopes a failed dispatch and removes signed links quoted by the queue", async () => {

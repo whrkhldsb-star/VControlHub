@@ -64,6 +64,16 @@ describe("GET /api/downloads/recent", () => {
     });
   });
 
+  it("never uses a magnet tracker or signed request as an unnamed file's label", async () => {
+    const urls = ["magnet:?xt=urn:btih:abc&tr=https://tracker.invalid/key", "https://example.com/?token=secret"];
+    prismaMock.downloadTask.findMany.mockResolvedValueOnce(urls.map((url, index) => ({
+      id: String(index), url, fileName: null, targetPath: "/srv/cloud/releases", updatedAt: new Date(),
+      server: { storageNode: { id: "node", name: "Storage", driver: "SFTP", basePath: "/srv/cloud" } },
+    })));
+    const response = await GET(new Request("https://example.com/api/downloads/recent"));
+    expect(await response.json()).toMatchObject({ downloads: [{ fileName: "magnet:" }, { fileName: "https://example.com" }] });
+  });
+
   it("omits records whose target path cannot be mapped inside the storage node", async () => {
     prismaMock.downloadTask.findMany.mockResolvedValueOnce([
       {
