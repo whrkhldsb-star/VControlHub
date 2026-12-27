@@ -16,6 +16,10 @@ type RetryDownloadSource = {
   maxSpeedKb: number | null;
 };
 
+export function createDownloads(payload: Record<string, unknown>) {
+  return api.post<{ taskId: string; count: number }>("/api/downloads", payload);
+}
+
 export function cancelDownload(id: string) {
   return api.delete(`/api/downloads?taskId=${encodeURIComponent(id)}`);
 }
@@ -27,7 +31,7 @@ export async function retryDownload(source: RetryDownloadSource | string, unavai
       .tasks.find(row => row.id === source)
     : source;
   if (!task || (task.status !== "FAILED" && task.status !== "CANCELLED")) throw new Error(unavailable);
-  return api.post("/api/downloads", {
+  return createDownloads({
     url: task.url,
     serverId: task.serverId,
     storageNodeId: task.agentStorageNodeId ?? task.directStorageNodeId ?? task.server.storageNode?.id,

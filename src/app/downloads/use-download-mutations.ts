@@ -1,13 +1,13 @@
 import { useRef, useState, type MouseEvent } from "react";
 import { ApiError } from "@/lib/http/api-client-error";
 import { api } from "@/lib/http/api-client";
-import { cancelDownload, retryDownload } from "@/lib/downloads/client";
+import { cancelDownload, createDownloads, retryDownload } from "@/lib/downloads/client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { useToast } from "@/components/toast-provider";
 import { getErrorMessage, type DownloadTask, type ServerOption } from "./downloads-shared";
 import type { DownloadList } from "./use-download-list";
 
-export function useDownloadCreation(servers: ServerOption[], refresh: DownloadList["refresh"]) {
+export function useDownloadCreation(servers: ServerOption[], showCreated: DownloadList["showCreated"]) {
   const { t } = useI18n();
   const { addToast } = useToast();
   const [showForm, setShowForm] = useState(false);
@@ -75,11 +75,11 @@ export function useDownloadCreation(servers: ServerOption[], refresh: DownloadLi
         maxSpeedKb: form.maxSpeedKb ? Number(form.maxSpeedKb) : undefined,
         isBatch, batchUrls,
       };
-      const result = await api.post<{ count: number }>("/api/downloads", payload);
+      const result = await createDownloads(payload);
       addToast("success", isBatch ? t("downloadsPage.success.batchCreated", { count: result?.count ?? new Set(batchUrls).size }) : t("downloadsPage.success.taskCreated"));
       setForm(current => ({ ...current, url: "", fileName: "", category: "", maxSpeedKb: "", batchMode: false, batchText: "" }));
       setShowForm(false);
-      void refresh();
+      showCreated(isBatch && result?.count !== 1 ? undefined : result?.taskId);
     } catch (error) {
       setFormError(getErrorMessage(error, t("downloadsPage.error.taskCreate")));
       if (isBatch && error instanceof ApiError && error.body.code === "DOWNLOAD_DISPATCH_FAILED") {
@@ -89,7 +89,7 @@ export function useDownloadCreation(servers: ServerOption[], refresh: DownloadLi
           && Array.isArray(succeeded) && succeeded.length) {
           setForm((current) => ({ ...current, batchText: remaining.join("\n") }));
           addToast("success", t("downloadsPage.success.batchCreated", { count: succeeded.length }));
-          void refresh();
+          showCreated();
         }
       }
     }
@@ -105,7 +105,7 @@ export function useDownloadCreation(servers: ServerOption[], refresh: DownloadLi
   };
 }
 
-export function useDownloadActions({ tasks, refresh, updateTask }: DownloadList) {
+export function useDownloadActions({ tasks, refresh, showCreated, updateTask }: DownloadList) {
   const { t } = useI18n();
   const { addToast } = useToast();
   const [busyActions, setBusyActions] = useState<Record<string, string>>({});
@@ -134,9 +134,9 @@ export function useDownloadActions({ tasks, refresh, updateTask }: DownloadList)
           addToast("error", t("downloadsPage.error.notFound") );
           return;
         }
-        await retryDownload(task, t("downloadsPage.error.notFound"));
-        addToast("success", t("downloadsPage.success.recreated") );
-        void refresh();
+        const created = await retryDownload(task, t("downloadsPage.error.notFound"));
+        addToast("success", t("downloadsPage.success.recreated"));
+        showCreated(created?.taskId);
       } else if (action.startsWith("limit:")) {
         const maxSpeedKb = Number(action.slice(6));
         await api.patch("/api/downloads", { taskId, maxSpeedKb });

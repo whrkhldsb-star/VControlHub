@@ -170,6 +170,21 @@ describe("DownloadsClient", () => {
     expect(screen.getByText("resolved.iso")).toBeInTheDocument();
   });
 
+  it.each([false, true])("shows newly submitted downloads from a focused task (batch: %s)", async (batch) => {
+    window.history.replaceState({}, "", "/downloads?taskId=previous");
+    const actor = userEvent.setup();
+    vi.mocked(api.get).mockResolvedValueOnce({ tasks: [] }).mockResolvedValue({ tasks: [runningTask] });
+    vi.mocked(api.post).mockResolvedValueOnce({ count: batch ? 2 : 1, taskId: runningTask.id });
+    render(<DownloadsClient servers={servers} canManage canManageNode />);
+    await actor.click(await screen.findByRole("button", { name: "新建下载" }));
+    if (batch) await actor.click(screen.getByRole("button", { name: "批量模式" }));
+    const url = screen.getByRole("textbox", { name: batch ? "下载链接（每行一个）" : "下载链接" });
+    await actor.type(url, batch ? runningTask.url + "\nhttps://example.com/b.iso" : runningTask.url);
+    await actor.click(screen.getByRole("button", { name: "开始下载" }));
+    expect(await screen.findByText(runningTask.url)).toBeInTheDocument();
+    expect(window.location.search).toBe(batch ? "" : "?taskId=dl_1");
+  });
+
   it("surfaces download create failures with backend details and keeps the form open", async () => {
     const actor = userEvent.setup();
     vi.mocked(api.get).mockResolvedValueOnce({ tasks: [], globalStat: null });

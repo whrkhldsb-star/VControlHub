@@ -19,7 +19,7 @@ export function DownloadsClient({ servers, canManage, canManageNode }: { servers
   const { t } = useI18n();
   const list = useDownloadList();
   const { tasks, globalStat } = list;
-  const creation = useDownloadCreation(servers, list.refresh);
+  const creation = useDownloadCreation(servers, list.showCreated);
   const { form, showForm, setShowForm, submitting, batchModeError, formError, handleServerChange, handleSubmit } = creation;
   const actions = useDownloadActions(list);
   const runningCount = tasks.filter((t) => t.status === "RUNNING").length;

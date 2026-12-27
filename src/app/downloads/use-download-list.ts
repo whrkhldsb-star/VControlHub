@@ -8,7 +8,7 @@ import { getErrorMessage, type DownloadTask, type GlobalStat } from "./downloads
 const UNCATEGORIZED_FILTER = "__uncategorized";
 
 function useDownloadFilters() {
-  const { state: urlFilters, patch } = useUrlQueryState({
+  const { state: urlFilters, patch, setState } = useUrlQueryState({
     taskId: "",
     status: "ALL",
     // Default "all" means no category filter. Empty string is reserved for the
@@ -26,7 +26,11 @@ function useDownloadFilters() {
   const setFilter = (status: string) => patch({ status, taskId: "" });
   const setCategoryFilter = (value: string | null) =>
     patch({ category: value === null ? "all" : value || UNCATEGORIZED_FILTER, taskId: "" });
-  return { taskId: urlFilters.taskId, filter, categoryFilter, setFilter, setCategoryFilter };
+  function replaceFocus(taskId: string) {
+    // A late submit must not undo a filter change or a new task link.
+    setState(current => current === urlFilters ? { taskId, status: "ALL", category: "all" } : current);
+  }
+  return { taskId: urlFilters.taskId, filter, categoryFilter, setFilter, setCategoryFilter, replaceFocus };
 }
 
 type DownloadPage = { tasks: DownloadTask[]; globalStat: GlobalStat; nextCursor: string | null };
@@ -108,6 +112,11 @@ export function useDownloadList() {
     return list.refresh();
   }
 
+  function showCreated(taskId = "") {
+    if (filters.taskId) filters.replaceFocus(taskId);
+    else void refresh();
+  }
+
   function loadMore() {
     if (!current?.nextCursor || request.current.moreFor === query) return;
     request.current.moreFor = query;
@@ -116,6 +125,10 @@ export function useDownloadList() {
   }
 
   function updateTask(taskId: string, change: Partial<DownloadTask> | null, { reload = true } = {}) {
+    if (!change && filters.taskId === taskId) {
+      filters.replaceFocus("");
+      return;
+    }
     list.setData((snapshot) => snapshot && ({
       ...snapshot,
       tasks: change
@@ -134,7 +147,7 @@ export function useDownloadList() {
   return {
     filters, tasks, filteredTasks, globalStat: current?.globalStat ?? null, nextCursor: current?.nextCursor ?? null,
     loading: !current && !failed, loadFailed: failed?.message ?? "", loadingMore,
-    refresh, loadMore, retry: failed?.more ? loadMore : refresh, updateTask,
+    refresh, showCreated, loadMore, retry: failed?.more ? loadMore : refresh, updateTask,
   };
 }
 

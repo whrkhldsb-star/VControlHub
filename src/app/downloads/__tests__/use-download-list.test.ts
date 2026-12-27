@@ -5,7 +5,7 @@ import { renderHookWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 import { useDownloadList } from "../use-download-list";
 import { useDownloadActions } from "../use-download-mutations";
 
-vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn(), delete: vi.fn() } }));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn(), post: vi.fn(), delete: vi.fn() } }));
 
 const first = { id: "first", status: "COMPLETED" };
 const second = { id: "second", status: "COMPLETED" };
@@ -37,6 +37,48 @@ it("locates an older task by id and leaves the focused view when changing filter
   await waitFor(() => expect(result.current.list.filteredTasks).toEqual([first]));
   expect(window.location.search).toBe("?status=COMPLETED");
   expect(get.mock.calls[1]?.[0]).toBe("/api/downloads?status=COMPLETED");
+});
+
+const failedTask = { id: "old", status: "FAILED", category: "video", url: "https://example.com/file", server: {} };
+
+it("follows a single retry from a task link, clearing filters that would hide the new task", async () => {
+  window.history.replaceState({}, "", "/downloads?taskId=old&status=FAILED&category=video#history");
+  const pending = { id: "new+&id", status: "PENDING" };
+  vi.mocked(api.get).mockResolvedValueOnce({ tasks: [failedTask] }).mockResolvedValueOnce({ tasks: [pending] });
+  vi.mocked(api.post).mockResolvedValueOnce({ count: 1, taskId: pending.id });
+  const result = await renderList();
+  await act(async () => {
+    result.current.actions.onRowAction(failedTask.id, "retry");
+    result.current.actions.onRowAction(failedTask.id, "retry");
+  });
+  await waitFor(() => expect(result.current.list.filteredTasks).toEqual([pending]));
+  expect(api.post).toHaveBeenCalledOnce();
+  expect(window.location.search).toBe("?taskId=new%2B%26id");
+  expect(window.location.hash).toBe("#history");
+  expect(vi.mocked(api.get).mock.calls.at(-1)?.[0]).toBe("/api/downloads?taskId=new%2B%26id");
+});
+
+it("does not jump to a retry after the reader switches to a different filter", async () => {
+  window.history.replaceState({}, "", "/downloads?taskId=old");
+  const submission = Promise.withResolvers<unknown>();
+  vi.mocked(api.get).mockResolvedValueOnce({ tasks: [failedTask] }).mockResolvedValue({ tasks: [first] });
+  vi.mocked(api.post).mockReturnValueOnce(submission.promise);
+  const result = await renderList();
+  act(() => result.current.actions.onRowAction(failedTask.id, "retry"));
+  act(() => result.current.list.filters.setFilter("COMPLETED"));
+  await waitFor(() => expect(result.current.list.filteredTasks).toEqual([first]));
+  await act(async () => submission.resolve({ count: 1, taskId: "new" }));
+  expect(window.location.search).toBe("?status=COMPLETED");
+  expect(result.current.list.filteredTasks).toEqual([first]);
+});
+
+it("returns to the list after purging the focused task", async () => {
+  window.history.replaceState({}, "", "/downloads?taskId=first");
+  vi.mocked(api.get).mockResolvedValueOnce({ tasks: [first] }).mockResolvedValueOnce({ tasks: [second] });
+  const result = await renderList();
+  await act(async () => result.current.actions.onRowAction(first.id, "purge"));
+  await waitFor(() => expect(result.current.list.filteredTasks).toEqual([second]));
+  expect(window.location.search).toBe("");
 });
 
 it("keeps a purged task out when an older poll answers and its replacement fails", async () => {
