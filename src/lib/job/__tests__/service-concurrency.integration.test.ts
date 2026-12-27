@@ -122,6 +122,25 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("durable que
     expect((await claimNextJob({ workerId: "fair-worker", types: [prefix], now }))?.id).toBe(idle.id);
   });
 
+  it("keeps a customer's fair share separate from an unassigned creator with the same identifier", async () => {
+    const now = new Date();
+    await prisma.team.create({ data: { id: prefix, name: prefix, slug: prefix } });
+    await prisma.job.updateMany({ where: { type: prefix }, data: { availableAt: now, createdAt: new Date(0) } });
+    await claimNextJob({ workerId: "busy-user", types: [prefix], now });
+    const customer = await prisma.job.create({ data: { type: prefix, title: "idle customer", teamId: prefix, payload: {}, availableAt: now } });
+    expect((await claimNextJob({ workerId: "free", types: [prefix], now }))?.id).toBe(customer.id);
+  });
+
+  it("leaves named users and nodes eligible beside a running job with neither identifier", async () => {
+    vi.stubEnv("JOB_MAX_CONCURRENT_PER_USER", "1");
+    vi.stubEnv("JOB_MAX_CONCURRENT_PER_NODE", "1");
+    await prisma.job.create({ data: {
+      type: prefix, title: "platform", status: "RUNNING", payload: {}, leaseExpiresAt: new Date(Date.now() + 60_000),
+    } });
+    expect(await claim("same-worker")).toMatchObject({ createdBy: prefix, targetStorageNodeId: prefix });
+    expect(await claim("same-worker")).toBeNull();
+  });
+
   it.each(["GLOBAL", "PER_USER", "PER_NODE"])("enforces the %s cap across simultaneous executors", async (scope) => {
     const existing = scope === "GLOBAL" ? await prisma.job.count({ where: { status: "RUNNING" } }) : 0;
     vi.stubEnv(`JOB_MAX_CONCURRENT_${scope}`, String(existing + 1));
