@@ -54,19 +54,21 @@ const serverFindManyMock = vi.mocked(prisma.server.findMany);
 describe("DownloadsPage", () => {
   beforeEach(() => {
     serverFindManyMock.mockClear();
+    requirePagePermissionMock.mockClear();
   });
 
   it("[U5-16] describes the page to a reader by the downloads it can look up, not by a URL box it lacks", async () => {
     requirePagePermissionMock.mockResolvedValueOnce({
       userId: "u2", username: "viewer", roles: ["viewer"], permissions: ["storage:read"], currentTeamId: "team-a", mustChangePassword: false,
     });
-    render(await DownloadsPage());
+    render(await DownloadsPage({ searchParams: Promise.resolve({ taskId: ["one&two", "other"] }) }));
+    expect(requirePagePermissionMock).toHaveBeenCalledWith("storage:read", { redirectTo: "/downloads?taskId=one%26two" });
     expect(screen.getByText("查看本客户的远程下载任务：来源、目标服务器上的保存路径和进度")).toBeInTheDocument();
     expect(screen.queryByText(/输入 URL 或磁力链接/)).not.toBeInTheDocument();
   });
 
   it("hydrates only download-capable VPS targets within team scope", async () => {
-    render(await DownloadsPage());
+    render(await DownloadsPage({}));
 
     expect(requirePagePermissionMock).toHaveBeenCalledWith("storage:read", { redirectTo: "/downloads" });
     expect(screen.getByTestId("downloads-client")).toHaveTextContent("下载 VPS:当前：直连");

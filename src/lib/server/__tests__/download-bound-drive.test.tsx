@@ -13,7 +13,7 @@ it("only hydrates readable same-team drives and keeps remote connection details 
   mocks.servers.mockResolvedValue([{ id: "srv", teamId: "a", managementMode: "AGENT", name: "Server", host: "hidden-host", storageNode: node,
     agentFileShares: [{ teamId: "a", node: { ...node, id: "denied" } }, { teamId: "a", node: { ...node, id: "moved", teamId: "b" } }] }]);
   mocks.readable.mockResolvedValue(new Set(["readable", "moved"]));
-  render(await DownloadsPage());
+  render(await DownloadsPage({}));
   const targets = screen.getByTestId("targets").textContent;
   expect(JSON.parse(targets!)).toMatchObject([{ serverId: "srv", storageNodeId: "readable", storagePath: "/", host: "" }]);
   expect(targets).not.toMatch(/denied|moved|private-root|private-host|hidden-host|2022/);

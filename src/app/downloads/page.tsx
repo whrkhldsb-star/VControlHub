@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 
 export default async function DownloadsPage({ searchParams }: {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
-} = {}) {
+}) {
   const taskId = firstSearchParam((await searchParams)?.taskId);
   const session = await requirePagePermission("storage:read", { redirectTo: taskId ? downloadTaskHref(taskId) : "/downloads" });
   const locale = await getServerLocale();

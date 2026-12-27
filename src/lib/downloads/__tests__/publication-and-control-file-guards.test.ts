@@ -97,7 +97,7 @@ describe("AW2 · transfers, sharing, media, and sync", () => {
     m.readable.mockResolvedValue(new Set([node.id]));
     db.server.findMany.mockResolvedValueOnce(Array.from({ length: 200 }, (_, i) => ({ id: `hidden${i}`, teamId: "team", storageNode: { ...node, id: "hidden" } })))
       .mockResolvedValueOnce([{ ...server, name: "visible", agentFileShares: [] }]);
-    const page = await DownloadsPage();
+    const page = await DownloadsPage({});
     const client = page.props.children.find((c: ReactElement) => c.type === DownloadsClient);
     expect(client.props.servers.map((s: { id: string }) => s.id)).toEqual([server.id]);
     expect(db.server.findMany.mock.lastCall![0]).toMatchObject({ cursor: { id: "hidden199" }, skip: 1 });
