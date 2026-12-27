@@ -259,6 +259,24 @@ jobs:
           "$RUNNER_TEMP/webdav/bin/pip" install --disable-pip-version-check WsgiDAV==4.3.3 cheroot==10.0.1
           echo "VCH_TEST_WEBDAV_PYTHON=$RUNNER_TEMP/webdav/bin/python" >> "$GITHUB_ENV"
 
+      - name: Check WebDAV interoperability with Nextcloud
+        if: matrix.pg == 16 && needs.scope.outputs.full == 'true'
+        shell: bash
+        run: |
+          image=nextcloud:33-apache@sha256:f83a5793c5c79a96114730f31cf7f98ce4b5f6b4748ee3f321b29e59a89cbf85
+          NEXTCLOUD_ADMIN_PASSWORD=$(openssl rand -hex 24)
+          export NEXTCLOUD_ADMIN_PASSWORD
+          container=$(docker run -d --rm -p 127.0.0.1::80 -e NEXTCLOUD_ADMIN_USER=tester \
+            -e NEXTCLOUD_ADMIN_PASSWORD -e SQLITE_DATABASE=nextcloud -e NEXTCLOUD_TRUSTED_DOMAINS=127.0.0.1 "$image")
+          trap 'docker rm -fv "$container" >/dev/null' EXIT
+          address=$(docker port "$container" 80/tcp)
+          export VCH_TEST_NEXTCLOUD_PORT="${address##*:}"
+          # The HTTP listener comes up after installation. Wait for DAV itself to accept this account.
+          curl --retry 20 --retry-all-errors --retry-delay 3 --retry-max-time 150 --max-time 15 \
+            -fsS -X PROPFIND -H 'Depth: 0' -u "tester:$NEXTCLOUD_ADMIN_PASSWORD" \
+            "http://$address/remote.php/dav/files/tester/" -o /dev/null
+          npx vitest run src/lib/storage/__tests__/webdav-provider.integration.test.ts -t Nextcloud
+
       - name: Integration tests on the migrated schema
         if: matrix.pg == 16
         run: |
