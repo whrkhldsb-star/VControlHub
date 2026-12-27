@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { beforeAll, afterAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionPayload } from "@/lib/auth/session";
 vi.hoisted(() => { vi.stubEnv("DB_POOL_SIZE", "2"); });
 afterAll(() => vi.unstubAllEnvs());
@@ -21,18 +21,36 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("restore cap
   const actor=(u:string):SessionPayload=>({userId:u,username:u,roles:[],permissions:["storage:read","storage:write","storage:delete"],currentTeamId:id,mustChangePassword:false});
   beforeAll(async()=>{
     assertDisposableTestDatabase();
-    dir=await mkdtemp(join(tmpdir(),"vch-audit-r2-quota-"));
     await prisma.team.create({data:{id,name:id,slug:id}});
     await prisma.user.createMany({data:[id,`${id}-peer`].map(id=>({id,username:id,passwordHash:"not-a-login"}))});
-    await prisma.storageNode.create({data:{id,name:id,teamId:id,driver:"LOCAL",basePath:dir}});
     state.session=actor(id);
   });
-  afterAll(async()=>{await rm(dir,{recursive:true,force:true});
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "vch-audit-r2-quota-"));
+    await prisma.storageNode.create({ data: { id, name: id, teamId: id, driver: "LOCAL", basePath: dir } });
   });
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+    await prisma.storageNode.deleteMany({ where: { id } });
+  });
+
+  async function seedFile({ isDeleted = true, ...limits }: { quotaBytes: number; maxFileBytes?: number; isDeleted?: boolean }) {
+    const name = isDeleted ? "deleted.txt" : "existing.txt";
+    await writeFile(join(dir, name), "x".repeat(80));
+    await prisma.userStorageAccess.create({
+      data: { userId: id, storageNodeId: id, pathPrefix: "", canRead: true, canWrite: true, canDelete: true, ...limits },
+    });
+    return prisma.fileEntry.create({
+      data: {
+        storageNodeId: id, name, relativePath: name, entryType: "FILE", size: BigInt(80), isDeleted,
+        deletedAgentRoot: isDeleted ? await localRootIdentity(dir) : null,
+        storageVersion: await localPathVersion(dir, name),
+      },
+    });
+  }
+
   it("recycle restore refuses bytes above current quota and file-size cap",async()=>{
-    await writeFile(join(dir,"deleted.txt"),"x".repeat(80));
-    const entry=await prisma.fileEntry.create({data:{storageNodeId:id,name:"deleted.txt",relativePath:"deleted.txt",entryType:"FILE",size:BigInt(80),isDeleted:true,deletedAgentRoot:await localRootIdentity(dir),storageVersion:await localPathVersion(dir,"deleted.txt")}});
-    await prisma.userStorageAccess.create({data:{userId:id,storageNodeId:id,pathPrefix:"",canRead:true,canWrite:true,canDelete:true,quotaBytes:BigInt(5),maxFileBytes:BigInt(5)}});
+    const entry = await seedFile({ quotaBytes: 5, maxFileBytes: 5 });
     const admission=await assertStorageAccess({session:actor(id),storageNodeId:id,relativePath:"deleted.txt",operation:"write",writeBytes:80});
     expect(admission.allowed).toBe(false);await releaseStorageQuotaGuard(admission);
     const form={fileEntryId:entry.id,deletedAt:entry.updatedAt.toISOString()};
@@ -41,8 +59,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("restore cap
     expect(await getStorageAccessUsage({storageNodeId:id,pathPrefix:""})).toBe(BigInt(80));
   });
   it("applies quota alone and admits a restore once capacity is sufficient",async()=>{
-    await prisma.userStorageAccess.updateMany({where:{userId:id},data:{maxFileBytes:null,quotaBytes:BigInt(5)}});
-    const entry=await prisma.fileEntry.findFirstOrThrow({where:{storageNodeId:id,relativePath:"deleted.txt"}});
+    const entry = await seedFile({ quotaBytes: 5 });
     const form={fileEntryId:entry.id,deletedAt:entry.updatedAt.toISOString()};
     await expect(restoreRecycledEntry(state.session!,form,(k)=>k)).rejects.toMatchObject({status:422});
     await prisma.userStorageAccess.updateMany({where:{userId:id},data:{quotaBytes:BigInt(100)}});
@@ -50,6 +67,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("restore cap
     expect(await getStorageAccessUsage({storageNodeId:id,pathPrefix:""})).toBe(BigInt(80));
   });
   it("checks a deleted directory batch as a whole before reviving any child",async()=>{
+    await seedFile({ quotaBytes: 100, isDeleted: false });
     await mkdir(join(dir,"folder"));
     await writeFile(join(dir,"folder","a.txt"),"x".repeat(15));
     await writeFile(join(dir,"folder","b.txt"),"x".repeat(15));

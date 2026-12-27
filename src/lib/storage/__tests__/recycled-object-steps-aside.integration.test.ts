@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionPayload } from "@/lib/auth/session";
 vi.hoisted(async () => { process.env.FILE_VERSION_DIR = await (await import("node:fs/promises")).mkdtemp((await import("node:path")).join((await import("node:os")).tmpdir(), "vch-steps-aside-versions-")); });
 vi.hoisted(() => { vi.stubEnv("DB_POOL_SIZE", "3"); });
@@ -30,13 +30,18 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("a recycled 
 
   beforeAll(async () => {
     assertDisposableTestDatabase();
-    dir = await mkdtemp(join(tmpdir(), "vch-steps-aside-"));
     await prisma.team.create({ data: { id, name: id, slug: id } });
     await prisma.user.create({ data: { id, username: id, passwordHash: "not-a-login" } });
+  });
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "vch-steps-aside-"));
     await prisma.storageNode.create({ data: { id, name: id, teamId: id, driver: "LOCAL", basePath: dir } });
   });
-  afterAll(async () => {
+  afterEach(async () => {
     await rm(dir, { recursive: true, force: true });
+    await prisma.storageNode.deleteMany({ where: { id } });
+  });
+  afterAll(async () => {
     await rm(process.env.FILE_VERSION_DIR!, { recursive: true, force: true });
   });
 
