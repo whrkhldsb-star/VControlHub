@@ -1,5 +1,6 @@
 import { Children, isValidElement, type ReactNode } from "react";
 import { expect, it, vi } from "vitest";
+import { headers } from "next/headers";
 import { getAppMetadataTitle } from "@/lib/branding";
 import { getAppName } from "@/lib/settings/app-identity";
 import { Workspace } from "@/components/workspace-entry";
@@ -10,7 +11,7 @@ vi.mock("next/font/google", () => ({
   Geist: () => ({ variable: "sans" }), Geist_Mono: () => ({ variable: "mono" }),
 }));
 vi.mock("next/headers", () => ({
-  cookies: async () => ({ get: () => ({ value: "signed-in" }) }), headers: async () => ({ get: () => null }),
+  cookies: async () => ({ get: () => ({ value: "signed-in" }) }), headers: vi.fn(async () => ({ get: () => null })),
 }));
 vi.mock("@/lib/auth/server-session", () => ({
   getCurrentSession: async () => ({ userId: "user", username: "user", roles: ["admin"], currentTeamId: null }),
@@ -26,6 +27,13 @@ function findInLayout(node: ReactNode, type: unknown): Record<string, unknown> |
     if (result) return result;
   }
 }
+
+it("defers reading the settings table until metadata has a request", async () => {
+  const prerender = new Error("no request during prerender");
+  vi.mocked(headers).mockRejectedValueOnce(prerender);
+  await expect(generateMetadata()).rejects.toBe(prerender);
+  expect(getPlatformDefaults).not.toHaveBeenCalled();
+});
 
 it("feeds the saved navigation choice into the signed-in shell", async () => {
   vi.mocked(getPlatformDefaults).mockResolvedValue({ locale: "en", theme: "dark", hiddenPages: ["/ai"] });

@@ -42,8 +42,10 @@ const geistMono = Geist_Mono({
 });
 
 export async function generateMetadata(): Promise<Metadata> {
+  // Let Next defer metadata to the request before querying an installation that may still be migrating.
+  const host = (await headers()).get("host");
   const { name, logo: source } = await getPlatformDefaults();
-  const logo = source && resolvePlatformLogo(source, (await headers()).get("host"));
+  const logo = source && resolvePlatformLogo(source, host);
   return { title: name ?? getAppMetadataTitle(), description: getAppDescription(), ...(logo ? { icons: { icon: logo } } : {}) };
 }
 
