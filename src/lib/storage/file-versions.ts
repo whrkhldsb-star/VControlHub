@@ -15,7 +15,7 @@ import { createReadStream } from "node:fs";
 import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-import type { FileVersionReason } from "@prisma/client";
+import type { FileVersion, FileVersionReason } from "@prisma/client";
 import { activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import type { SessionPayload } from "@/lib/auth/session";
 import { prisma, isUniqueViolation } from "@/lib/db";
@@ -28,7 +28,13 @@ import {
   ValidationError,
 } from "@/lib/errors";
 import { logError } from "@/lib/logging";
-import { assertStorageAccess, lockStorageWriteAccess, releaseStorageQuotaGuard } from "@/lib/storage/access-control";
+import {
+  assertStorageAccess,
+  getStorageAccessCapabilities,
+  getStorageAccessCapabilityKey,
+  lockStorageWriteAccess,
+  releaseStorageQuotaGuard,
+} from "./access-control";
 import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
 import { statBackingObject } from "@/lib/storage/fs-backend";
 import { readStorageFileBuffer, writeStorageFileBuffer, type StorageFileNode } from "@/lib/storage/file-content";
@@ -54,20 +60,7 @@ export type FileVersionView = {
   createdAt: string;
 };
 
-function toView(row: {
-  id: string;
-  fileEntryId: string;
-  storageNodeId: string;
-  versionNumber: number;
-  name: string;
-  relativePath: string;
-  mimeType: string | null;
-  sizeBytes: bigint;
-  checksumSha256: string;
-  reason: FileVersionReason;
-  note: string | null;
-  createdByUserId: string | null;
-  createdAt: Date;
+function toView(row: FileVersion & {
   createdBy?: { username?: string | null; displayName?: string | null } | null;
 }): FileVersionView {
   return {
@@ -265,55 +258,76 @@ export async function snapshotFileVersionBeforeOverwrite(input: {
   return null;
 }
 
+type VersionLocation = Pick<FileVersion, "storageNodeId" | "relativePath">;
+type VersionRequest = { fileEntryId: string; versionId: string; session: SessionPayload };
+
+// A move keeps the entry id. Check both locations against the same set of current grants.
+async function readableVersions<T extends VersionLocation>(
+  session: SessionPayload, entry: VersionLocation, operation: "read" | "write", versions: T[],
+) {
+  // An empty directory path represents the node root, never a file snapshot.
+  const rows = versions.filter(row => row.storageNodeId && row.relativePath && row.relativePath !== ".");
+  if (!rows.length) return [];
+  // The current read was already authorized when the file was resolved.
+  if (operation === "read" && rows.every(row => row.storageNodeId === entry.storageNodeId && row.relativePath === entry.relativePath)) {
+    return rows;
+  }
+  const capabilities = await getStorageAccessCapabilities({ session, targets: [entry, ...rows] });
+  const access = (target: VersionLocation) => {
+    const key = getStorageAccessCapabilityKey(target);
+    return key === null ? undefined : capabilities.get(key);
+  };
+  const current = access(entry);
+  if (!(operation === "read" ? current?.canRead : current?.canWrite)) return [];
+  return rows.filter(row => access(row)?.canRead);
+}
+
+async function resolveAccessibleVersion(input: VersionRequest, operation: "read" | "write", assertHeld?: () => void) {
+  const entry = await resolveAccessibleFileEntry({ ...input, operation, assertHeld });
+  const row = await prisma.fileVersion.findFirst({
+    where: { id: input.versionId, fileEntryId: entry.id },
+  });
+  const [version] = await readableVersions(input.session, entry, operation, row ? [row] : []);
+  if (!version) throw new NotFoundError(t("backend.storage.versionNotFound"));
+  return { entry, version };
+}
+
 export async function listFileVersions(input: {
   fileEntryId: string;
   session: SessionPayload;
   limit?: number;
 }): Promise<FileVersionView[]> {
-  await resolveAccessibleFileEntry({
+  const entry = await resolveAccessibleFileEntry({
     fileEntryId: input.fileEntryId,
     session: input.session,
     operation: "read",
   });
-  const limit = Math.min(Math.max(input.limit ?? 200, 1), 200);
+  const maxVersions = 200;
+  const limit = Math.min(Math.max(input.limit ?? maxVersions, 1), maxVersions);
   const rows = await prisma.fileVersion.findMany({
     where: { fileEntryId: input.fileEntryId },
     orderBy: { versionNumber: "desc" },
-    take: limit,
+    take: maxVersions,
     include: {
       createdBy: { select: { username: true, displayName: true } },
     },
   });
-  return rows.map(toView);
+  const visible = await readableVersions(input.session, entry, "read", rows);
+  return visible.slice(0, limit).map(toView);
 }
 
-export async function getFileVersionForDownload(input: {
-  fileEntryId: string;
-  versionId: string;
-  session: SessionPayload;
-}) {
-  await resolveAccessibleFileEntry({
-    fileEntryId: input.fileEntryId,
-    session: input.session,
-    operation: "read",
-  });
-  const row = await prisma.fileVersion.findFirst({
-    where: { id: input.versionId, fileEntryId: input.fileEntryId },
-  });
-  if (!row) throw new NotFoundError(t("backend.storage.versionNotFound"));
-  const abs = blobAbsolutePath(row.blobRelativePath);
+export async function getFileVersionForDownload(input: VersionRequest) {
+  const { version } = await resolveAccessibleVersion(input, "read");
+  const abs = blobAbsolutePath(version.blobRelativePath);
   await access(abs);
   return {
-    version: toView({ ...row, createdBy: null }),
+    version: toView(version),
     absolutePath: abs,
     stream: createReadStream(abs),
   };
 }
 
-export async function restoreFileVersion(input: {
-  fileEntryId: string;
-  versionId: string;
-  session: SessionPayload;
+export async function restoreFileVersion(input: VersionRequest & {
   /**
    * Restore even when the current content could not be saved as a restore
    * point first (too large for a version, or unreadable); the caller has
@@ -321,16 +335,7 @@ export async function restoreFileVersion(input: {
    */
   allowWithoutRestorePoint?: boolean;
 }): Promise<{ restored: FileVersionView; newRestorePoint: FileVersionView | null }> {
-  const initial = await resolveAccessibleFileEntry({
-    fileEntryId: input.fileEntryId,
-    session: input.session,
-    operation: "write",
-  });
-
-  const version = await prisma.fileVersion.findFirst({
-    where: { id: input.versionId, fileEntryId: input.fileEntryId },
-  });
-  if (!version) throw new NotFoundError(t("backend.storage.versionNotFound"));
+  const { entry: initial, version } = await resolveAccessibleVersion(input, "write");
 
   const abs = blobAbsolutePath(version.blobRelativePath);
   let buffer: Buffer;
@@ -365,7 +370,7 @@ export async function restoreFileVersion(input: {
 
   let restorePoint: FileVersionView | null;
   try {
-    const entry = await resolveAccessibleFileEntry({ fileEntryId: input.fileEntryId, session: input.session, operation: "write", assertHeld: quota.assertHeld });
+    const { entry } = await resolveAccessibleVersion(input, "write", quota.assertHeld);
     if (entry.storageNodeId !== initial.storageNodeId || entry.relativePath !== initial.relativePath) {
       throw new ConflictError(t("apiCopy.files.op.changed"));
     }
@@ -425,7 +430,7 @@ export async function restoreFileVersion(input: {
   }
 
   return {
-    restored: toView({ ...version, createdBy: null }),
+    restored: toView(version),
     newRestorePoint: restorePoint,
   };
 }

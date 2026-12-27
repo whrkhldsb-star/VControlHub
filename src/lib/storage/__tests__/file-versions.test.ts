@@ -3,6 +3,12 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { SessionPayload } from "@/lib/auth/session";
+
+const session = {
+  userId: "u1", username: "u1", roles: [], permissions: ["storage:read", "storage:write"],
+  currentTeamId: "team", mustChangePassword: false,
+} satisfies SessionPayload;
 
 const store = {
   entries: new Map<string, any>(),
@@ -32,7 +38,8 @@ const {
   statMock: vi.fn(),
 }));
 
-vi.mock("@/lib/storage/access-control", () => ({
+vi.mock("@/lib/storage/access-control", async (original) => ({
+  ...await original<typeof import("@/lib/storage/access-control")>(),
   assertStorageAccess: assertAccessMock,
   lockStorageWriteAccess: vi.fn(async (input: { storageNodeId: string; relativePath: string }) => {
     const { lockStorageFileOverwrite } = await import("@/lib/storage/file-overwrite-lock");
@@ -74,6 +81,8 @@ vi.mock("@/lib/logging", () => ({
 vi.mock("@/lib/db", () => ({
   isUniqueViolation: (error: unknown) => (error as { code?: string })?.code === "P2002",
   prisma: {
+    storageNode: { findMany: vi.fn(async () => [store.entries.get("fe_1").storageNode]) },
+    userStorageAccess: { findMany: vi.fn(async () => []) },
     fileEntry: {
       findFirst: vi.fn(async ({ where }) => [...store.entries.values()].find(row =>
         row.storageNodeId === where.storageNodeId && row.isDeleted && where.relativePath.in.includes(row.relativePath)) ?? null),
@@ -175,8 +184,24 @@ describe("file-versions service", () => {
     entry.relativePath = "trash/child.txt";
     store.entries.set("parent", { storageNodeId: entry.storageNodeId, relativePath: "trash", isDeleted: true });
     const { listFileVersions } = await import("../file-versions");
-    await expect(listFileVersions({ fileEntryId: "fe_1", session: { userId: "u1" } as never })).rejects.toMatchObject({ status: 404 });
+    await expect(listFileVersions({ fileEntryId: "fe_1", session })).rejects.toMatchObject({ status: 404 });
   });
+
+  it.each([{ storageNodeId: "other" }, { relativePath: "" }, { relativePath: "." }, { relativePath: "../file" }])(
+    "excludes a snapshot outside the readable files before applying the list limit (%j)", async location => {
+      const mod = await import("../file-versions");
+      const first = await mod.snapshotFileVersionBeforeOverwrite({ fileEntryId: "fe_1", reason: "UPLOAD" });
+      const second = await mod.snapshotFileVersionBeforeOverwrite({ fileEntryId: "fe_1", reason: "EDIT" });
+      Object.assign(store.versions.get(second!.id), location);
+      const input = { fileEntryId: "fe_1", session, versionId: second!.id };
+      expect(await mod.listFileVersions({ ...input, limit: 1 })).toMatchObject([
+        { id: first!.id, note: null, createdByUserId: null },
+      ]);
+      await expect(mod.getFileVersionForDownload(input)).rejects.toMatchObject({ status: 404 });
+      await expect(mod.restoreFileVersion(input)).rejects.toMatchObject({ status: 404 });
+      expect(writeBufferMock).not.toHaveBeenCalled();
+    },
+  );
 
   it("snapshots current body before overwrite and retains only latest N", async () => {
     const mod = await import("@/lib/storage/file-versions");
@@ -189,7 +214,7 @@ describe("file-versions service", () => {
     expect(a?.checksumSha256).toHaveLength(64);
     const rows1 = await mod.listFileVersions({
       fileEntryId: "fe_1",
-      session: { userId: "u1" } as never,
+      session,
     });
     expect(rows1).toHaveLength(1);
     const { prisma } = await import("@/lib/db");
@@ -210,7 +235,7 @@ describe("file-versions service", () => {
 
     const rows = await mod.listFileVersions({
       fileEntryId: "fe_1",
-      session: { userId: "u1" } as never,
+      session,
     });
     // keep=2
     expect(rows).toHaveLength(2);
@@ -260,7 +285,7 @@ describe("file-versions service", () => {
     const result = await mod.restoreFileVersion({
       fileEntryId: "fe_1",
       versionId: snap!.id,
-      session: { userId: "u1" } as never,
+      session,
     });
     expect(result.restored.versionNumber).toBe(1);
     expect(writeBufferMock).toHaveBeenCalled();
@@ -300,7 +325,7 @@ describe("file-versions service", () => {
       if (when === "before") assertHeld();
     });
     vi.mocked(prisma.fileEntry.update).mockClear();
-    const restore = mod.restoreFileVersion({ fileEntryId: "fe_1", versionId: snap!.id, session: { userId: "u1" } as never });
+    const restore = mod.restoreFileVersion({ fileEntryId: "fe_1", versionId: snap!.id, session });
     if (when === "before") await expect(restore).rejects.toBe(refused);
     else await expect(restore).rejects.toMatchObject({ code: "UPLOAD_OUTCOME_UNKNOWN" });
     expect(prisma.fileEntry.update).not.toHaveBeenCalled();
@@ -317,11 +342,33 @@ describe("file-versions service", () => {
         store.entries.set("fe_1", { ...store.entries.get("fe_1"), ...change });
         return async () => {};
       });
-      await expect(mod.restoreFileVersion({ fileEntryId: "fe_1", versionId: snap!.id, session: { userId: "u1" } as never }))
+      await expect(mod.restoreFileVersion({ fileEntryId: "fe_1", versionId: snap!.id, session }))
         .rejects.toThrow();
       expect(writeBufferMock).not.toHaveBeenCalled();
     },
   );
+
+  it("rechecks a moved snapshot's read grant after waiting for the restore lock", async () => {
+    const mod = await import("../file-versions");
+    const { prisma } = await import("@/lib/db");
+    const { lockStorageFileOverwrite } = await import("@/lib/storage/file-overwrite-lock");
+    const snap = await mod.snapshotFileVersionBeforeOverwrite({ fileEntryId: "fe_1", reason: "EDIT" });
+    store.entries.get("fe_1").relativePath = "public/notes.txt";
+    const release = vi.fn(async () => {});
+    vi.mocked(lockStorageFileOverwrite).mockImplementationOnce(async () => {
+      vi.mocked(prisma.userStorageAccess.findMany).mockResolvedValueOnce([{
+        id: "grant", userId: session.userId, storageNodeId: "node_1", pathPrefix: "public",
+        canRead: true, canWrite: true, canDelete: false, quotaBytes: null, maxFileBytes: null,
+        createdAt: new Date(), updatedAt: new Date(),
+      }]);
+      return release;
+    });
+    await expect(mod.restoreFileVersion({ fileEntryId: "fe_1", versionId: snap!.id, session }))
+      .rejects.toMatchObject({ status: 404 });
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(writeBufferMock).not.toHaveBeenCalled();
+    expect(store.versions.size).toBe(1);
+  });
 
   it("skips oversize automatic snapshots BEFORE reading the body", async () => {
     process.env.FILE_VERSION_MAX_BYTES = "4";
@@ -372,14 +419,14 @@ describe("file-versions service", () => {
     // The current file is now larger than a version may be: no restore point.
     statMock.mockResolvedValue({ size: 10_000_000_000, lastModifiedMs: 2_000 });
     writeBufferMock.mockClear();
-    await expect(mod.restoreFileVersion({ fileEntryId: "fe_1", versionId: snap!.id, session: { userId: "u1" } as never }))
+    await expect(mod.restoreFileVersion({ fileEntryId: "fe_1", versionId: snap!.id, session }))
       .rejects.toMatchObject({ status: 409 });
     expect(writeBufferMock).not.toHaveBeenCalled();
 
     const forced = await mod.restoreFileVersion({
       fileEntryId: "fe_1",
       versionId: snap!.id,
-      session: { userId: "u1" } as never,
+      session,
       allowWithoutRestorePoint: true,
     });
     expect(forced.newRestorePoint).toBeNull();
@@ -390,7 +437,7 @@ describe("file-versions service", () => {
     const mod = await import("@/lib/storage/file-versions");
     const snap = await mod.snapshotFileVersionBeforeOverwrite({ fileEntryId: "fe_1", userId: "u1", reason: "MANUAL" });
     statMock.mockResolvedValue(null);
-    const result = await mod.restoreFileVersion({ fileEntryId: "fe_1", versionId: snap!.id, session: { userId: "u1" } as never });
+    const result = await mod.restoreFileVersion({ fileEntryId: "fe_1", versionId: snap!.id, session });
     expect(result.newRestorePoint).toBeNull();
     expect(writeBufferMock).toHaveBeenCalled();
   });

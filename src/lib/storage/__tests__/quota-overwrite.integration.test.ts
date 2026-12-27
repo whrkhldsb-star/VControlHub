@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { text } from "node:stream/consumers";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 // The common test setup clears deployment variables, including DB_POOL_SIZE.
@@ -11,10 +12,10 @@ afterAll(() => vi.unstubAllEnvs());
 
 import type { SessionPayload } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
-import { ForbiddenError } from "@/lib/errors";
+import { ForbiddenError, NotFoundError } from "@/lib/errors";
 
 import { assertStorageAccess, releaseStorageQuotaGuard } from "../access-control";
-import { restoreFileVersion, snapshotFileVersionBeforeOverwrite } from "../file-versions";
+import { getFileVersionForDownload, listFileVersions, restoreFileVersion, snapshotFileVersionBeforeOverwrite } from "../file-versions";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 /**
@@ -98,6 +99,40 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("storage gra
     await expect(restoreFileVersion({ fileEntryId: entry.id, versionId: big!.id, session })).rejects.toBeInstanceOf(ForbiddenError);
     expect(readFileSync(join(root, "r/report.txt"), "utf8")).toBe("x".repeat(10));
     expect((await prisma.fileEntry.findUniqueOrThrow({ where: { id: entry.id } })).size).toBe(BigInt(10));
+  });
+
+  it("requires read access to a snapshot's old path as well as access to the moved file", async () => {
+    const { executeMoveFile } = await import("@/lib/files/move-operation");
+    await grant("", {});
+    mkdirSync(join(root, "private"), { recursive: true });
+    const entry = await file("private/report.txt", 8);
+    const request = { session, fileEntryId: entry.id };
+    const old = await snapshotFileVersionBeforeOverwrite({ fileEntryId: entry.id, reason: "MANUAL", note: "private notes" });
+    const version = { ...request, versionId: old!.id };
+    await file("private/report.txt", 3);
+    expect(await executeMoveFile(session, { fileEntryId: entry.id, targetDir: "public" })).toHaveProperty("success");
+    const moved = await snapshotFileVersionBeforeOverwrite({ fileEntryId: entry.id, reason: "EDIT" });
+    await grant("public", {});
+
+    expect((await listFileVersions(request)).map(row => row.id)).toEqual([moved!.id]);
+    await expect(getFileVersionForDownload(version)).rejects.toBeInstanceOf(NotFoundError);
+    await expect(restoreFileVersion(version)).rejects.toBeInstanceOf(NotFoundError);
+    expect(readFileSync(join(root, "public/report.txt"), "utf8")).toBe("xxx");
+    expect(await prisma.fileVersion.count({ where: { fileEntryId: entry.id } })).toBe(2);
+
+    await grant("private", {});
+    await expect(listFileVersions(request)).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(getFileVersionForDownload(version)).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(restoreFileVersion(version)).rejects.toBeInstanceOf(ForbiddenError);
+
+    await grant("public", {});
+    await prisma.userStorageAccess.create({ data: {
+      storageNodeId: prefix, userId: prefix, pathPrefix: "private", canRead: true, canWrite: false,
+    } });
+    expect((await listFileVersions(request)).map(row => row.id)).toEqual([moved!.id, old!.id]);
+    expect(await text((await getFileVersionForDownload(version)).stream)).toBe("xxxxxxxx");
+    await restoreFileVersion(version);
+    expect(readFileSync(join(root, "public/report.txt"), "utf8")).toBe("xxxxxxxx");
   });
 
   it("restoring a version that would exceed the grant quota is refused; one that fits is applied", async () => {
