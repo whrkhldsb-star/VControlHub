@@ -1,3 +1,13 @@
+import type { Locale } from "@/lib/i18n/service-translations";
+import { localizeStoredText } from "@/lib/i18n/stored-sentences";
+import { withoutDownloadUrls } from "@/lib/text/download-source";
+
+/** Older workers and daemons sometimes included signed source URLs in their diagnostics. */
+export function publicDownloadText(value: string | null | undefined, locale: Locale) {
+  const text = localizeStoredText(value, locale);
+  return text && withoutDownloadUrls(text);
+}
+
 /** Only download business fields belong in task responses. */
 export function publicDownloadFields<T extends {
   jobId: string | null; transferManifest: unknown; agentRootIdentity?: string | null; batchUrls?: string | null;

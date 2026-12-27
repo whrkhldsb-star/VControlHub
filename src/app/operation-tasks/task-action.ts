@@ -33,7 +33,7 @@ export async function runTaskAction(task: OperationTask, t: TFn) {
         await cancelDownload(action.id);
         return t("operationTasksPage.task.downloadCancelled");
       case "retryDownload":
-        await retryDownload(action.id, t("operationTasksPage.task.downloadUnavailable"));
+        await retryDownload(action.id);
         return t("operationTasksPage.task.downloadQueued");
       case "retryBackup":
         await api.post(`/api/backups/${encodeURIComponent(action.id)}/retry`);

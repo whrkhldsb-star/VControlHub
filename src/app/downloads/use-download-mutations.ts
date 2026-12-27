@@ -129,12 +129,7 @@ export function useDownloadActions({ tasks, refresh, showCreated, updateTask }: 
         setPendingPurgeTaskId(null);
         addToast("success", t("downloadsPage.success.deleted") );
       } else if (action === "retry") {
-        const task = tasks.find((t) => t.id === taskId);
-        if (!task) {
-          addToast("error", t("downloadsPage.error.notFound") );
-          return;
-        }
-        const created = await retryDownload(task, t("downloadsPage.error.notFound"));
+        const created = await retryDownload(taskId);
         addToast("success", t("downloadsPage.success.recreated"));
         showCreated(created?.taskId);
       } else if (action.startsWith("limit:")) {
@@ -189,7 +184,7 @@ export function useDownloadActions({ tasks, refresh, showCreated, updateTask }: 
   };
 
   const pendingPurgeTask = pendingPurgeTaskId ? tasks.find((task) => task.id === pendingPurgeTaskId) : null;
-  const pendingPurgeName = pendingPurgeTask?.fileName || pendingPurgeTask?.url || pendingPurgeTaskId || "";
+  const pendingPurgeName = pendingPurgeTask?.fileName || pendingPurgeTask?.url || pendingPurgeTask?.sourceLabel || pendingPurgeTaskId || "";
   return {
     busyActions, downloadingIds, handleGlobalSpeedLimit, handleDownloadClick, onRowAction,
     pendingPurgeTaskId, pendingPurgeName, setPendingPurgeTaskId,

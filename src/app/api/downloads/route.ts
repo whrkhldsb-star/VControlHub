@@ -3,7 +3,7 @@ import { withApiRoute } from "@/lib/auth/api-guard";
 import { cancelDownloadTask } from "@/lib/downloads/cancel";
 import { controlDownloadTask, patchDownloadSchema } from "@/lib/downloads/control";
 import { createDownloadTasks, planDownloads, postDownloadSchema } from "@/lib/downloads/create";
-import { downloadFiltersSchema, listDownloadTasks } from "@/lib/downloads/service";
+import { downloadFiltersSchema, listDownloadTasks, readDownloadForRetry } from "@/lib/downloads/service";
 import { toJsonDto } from "@/lib/format/bigint-json";
 import { jsonResponse } from "@/lib/http/json-response";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
@@ -26,11 +26,11 @@ export async function POST(request: Request) {
       bodySchema: postDownloadSchema,
     },
     async ({ session, body }) => {
-      const plan = planDownloads(body);
+      const plan = planDownloads(body.retryTaskId === undefined ? body : await readDownloadForRetry(session, body.retryTaskId, locale));
       if (!plan) return jsonResponse({ error: t("apiDownloads.magnetMixedInBatch", locale) }, { status: 400 });
 
       // Settle connect access before spending up to fifty DNS lookups on the supplied links.
-      const teamAccess = await assertServerTeamAccess(session, body.serverId, "connect");
+      const teamAccess = await assertServerTeamAccess(session, plan.body.serverId, "connect");
       if (!teamAccess.ok) return teamAccess.response;
       try {
         return jsonResponse(toJsonDto(await createDownloadTasks(session, plan, locale)));

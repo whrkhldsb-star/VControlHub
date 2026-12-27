@@ -1,5 +1,4 @@
 import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
-import { localizeStoredText } from "@/lib/i18n/stored-sentences";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { changeGlobalOption, changeOption, ensureAria2Daemon, pauseDownload, unpauseDownload } from "@/lib/aria2/service";
@@ -11,6 +10,7 @@ import { AppError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/
 import { t, type Locale } from "@/lib/i18n/service-translations";
 import { logError } from "@/lib/logging";
 import { buildSshParamsFromServer } from "@/lib/ssh/client";
+import { publicDownloadText } from "./dto";
 import { directEndpointChanged, directLaunchReceipt } from "./direct-identity";
 import { changeRelaySpeed, DownloadBandwidthBusy } from "./bandwidth";
 import { DownloadOutcomeError } from "./outcome-error";
@@ -48,7 +48,7 @@ function relaySnapshot(task: DownloadTask) {
 async function currentOutcome(taskId: string, locale: Locale, conflict = false) {
   const row = await prisma.downloadTask.findUnique({ where: { id: taskId }, select: { status: true, progress: true } });
   if (!row) throw new NotFoundError(t("apiDownloads.taskNotFound", locale));
-  const outcome = { ...row, progress: localizeStoredText(row.progress, locale) };
+  const outcome = { ...row, progress: publicDownloadText(row.progress, locale) };
   if (conflict) throw new DownloadOutcomeError("CONFLICT", t("apiDownloads.taskNoLongerActive", locale), outcome);
   return outcome;
 }
@@ -199,7 +199,7 @@ async function refreshDownload(task: DownloadTask, locale: Locale, viewConnectio
   if ((task.aria2Gid || task.agentStorageNodeId) && !activeStatuses.includes(task.status)) {
     return {
       status: task.status,
-      progress: localizeStoredText(task.progress, locale),
+      progress: publicDownloadText(task.progress, locale),
       downloadAccess: taskDownloadAccess({ ...task, locale, viewConnection, status: task.status, fileName: task.fileName ?? null, relayMode: task.relayMode ?? null }),
     };
   }
@@ -239,7 +239,7 @@ async function refreshDownload(task: DownloadTask, locale: Locale, viewConnectio
       });
       return {
         status,
-        progress: localizeStoredText(progress, locale),
+        progress: publicDownloadText(progress, locale),
         completedBytes: st.completedLength,
         totalBytes: st.totalLength,
         downloadSpeed: st.downloadSpeed,
@@ -285,7 +285,7 @@ async function refreshDownload(task: DownloadTask, locale: Locale, viewConnectio
         });
         return {
           status: "COMPLETED",
-          progress: localizeStoredText(progress, locale),
+          progress: publicDownloadText(progress, locale),
           ...(resolvedFileName ? { fileName: resolvedFileName } : {}),
           ...(size
             ? { fileSize: size, totalBytes: size, completedBytes: size }
@@ -305,7 +305,7 @@ async function refreshDownload(task: DownloadTask, locale: Locale, viewConnectio
         const stored = await prisma.downloadTask.updateMany({
           where: { id: taskId, status: "RUNNING", updatedAt: task.updatedAt }, data: { progress },
         });
-        return stored.count ? { status: "RUNNING", progress: localizeStoredText(progress, locale) } : currentOutcome(taskId, locale);
+        return stored.count ? { status: "RUNNING", progress: publicDownloadText(progress, locale) } : currentOutcome(taskId, locale);
       }
       if (probe.state === "FAILED") {
         const data = {
@@ -315,7 +315,7 @@ async function refreshDownload(task: DownloadTask, locale: Locale, viewConnectio
         };
         const won = await prisma.downloadTask.updateMany({ where: whileActive(taskId), data });
         if (won.count === 0) return currentOutcome(taskId, locale);
-        return { status: data.status, progress: localizeStoredText(data.progress, locale) };
+        return { status: data.status, progress: publicDownloadText(data.progress, locale) };
       }
     } catch (err) {
       logError("[DownloadAPI] direct download refresh failed:", err);
@@ -323,6 +323,6 @@ async function refreshDownload(task: DownloadTask, locale: Locale, viewConnectio
   }
   return {
     status: task.status,
-    progress: localizeStoredText(task.progress, locale),
+    progress: publicDownloadText(task.progress, locale),
   };
 }

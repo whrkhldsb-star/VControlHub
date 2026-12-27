@@ -22,7 +22,7 @@ export type DownloadTask = {
   canControl: boolean; canDelete: boolean;
   destinationChanged?: boolean;
   agentStorageNodeId?: string | null; directStorageNodeId?: string | null;
-  id: string; url: string; serverId: string; targetPath: string; fileName: string | null;
+  id: string; url: string; sourceLabel?: string; serverId: string; targetPath: string; fileName: string | null;
   status: string; progress: string | null; pid: number | null; errorMessage: string | null;
   relayMode: boolean | null; createdAt: string; updatedAt: string;
   aria2Gid: string | null; category: string | null; maxSpeedKb: number | null;
@@ -65,7 +65,7 @@ export function formatSpeed(rate: string | number | null): string {
 
 /** What kind of link a download was started from. */
 export function urlTypeLabel(url: string, t: (k: string, vars?: Record<string, string | number>) => string) {
-  if (url.startsWith("magnet:?")) return t("downloadsPage.linkType.magnet");
+  if (url === "magnet:" || url.startsWith("magnet:?")) return t("downloadsPage.linkType.magnet");
   if (url.startsWith("https://")) return "HTTPS";
   if (url.startsWith("http://")) return "HTTP";
   return t("downloadsPage.linkType.unknown");

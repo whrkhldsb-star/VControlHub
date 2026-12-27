@@ -17,7 +17,9 @@ import {
   storageAccessDeniedCopy,
 } from "@/lib/storage";
 import { storageDriverCapabilities } from "@/lib/storage/client";
+import { directEndpointChanged } from "./direct-identity";
 import { enqueueDownloadExecutionJob } from "./execution-worker";
+import { lockDownloadRetry, type DownloadRetry } from "./retry";
 import { DownloadOutcomeError } from "./outcome-error";
 import { deriveDownloadFileNameFromUrl, isMagnetLink, normalizeDownloadFileName } from "./helpers";
 import { assertDownloadSourceUrlSafe, linkReachesServerItself, type DownloadSourceResolution } from "./source-url";
@@ -32,7 +34,7 @@ import { downloadWriteCapacity } from "./write-capacity";
  */
 const MAX_BATCH_URLS = 50;
 
-export const postDownloadSchema = z.object({
+const newDownloadSchema = z.object({
   url: z.string().url(t("apiDownloads.urlInvalid", "en")),
   storageNodeId: z.string().min(1).optional(),
   serverId: z.string().min(1, t("apiDownloads.missingServerId", "en")),
@@ -44,21 +46,20 @@ export const postDownloadSchema = z.object({
   batchUrls: z.array(z.string().trim().min(1).max(2048)).max(MAX_BATCH_URLS, "Too many URLs in one batch request").optional(),
 });
 
+// Reject ambiguous requests even when all the fields for an ordinary creation are present.
+export const postDownloadSchema = newDownloadSchema.extend({ retryTaskId: z.never().optional() })
+  .or(z.strictObject({ retryTaskId: z.string().trim().min(1) }));
+
 /** One job per distinct HTTP URL. A magnet can only run as a single relay task. */
-export function planDownloads(body: z.infer<typeof postDownloadSchema>) {
+export function planDownloads(source: z.infer<typeof newDownloadSchema> | DownloadRetry) {
+  const body: z.infer<typeof newDownloadSchema> = "body" in source ? source.body : source;
   const urls = body.isBatch && body.batchUrls?.length ? Array.from(new Set(body.batchUrls)) : [body.url];
   const hasMagnet = urls.some(isMagnetLink);
   if (urls.length > 1 && hasMagnet) return null;
-  return { body, urls, hasMagnet };
+  return { body, urls, hasMagnet, retry: "body" in source ? source : undefined };
 }
 
-export async function createDownloadTasks(
-  session: SessionPayload,
-  { body, urls, hasMagnet }: NonNullable<ReturnType<typeof planDownloads>>,
-  locale: Locale,
-) {
-  const { serverId, targetPath, fileName, category, maxSpeedKb, isBatch } = body;
-  const isHttpBatch = urls.length > 1;
+async function resolveDownloadSources(urls: string[]) {
   const sourceResolutions = new Map<string, DownloadSourceResolution>();
   // A link stored differently from how it was pasted: a magnet with its unsafe trackers dropped.
   const storedUrls = new Map<string, string>();
@@ -72,6 +73,17 @@ export async function createDownloadTasks(
     }
     if (validation.url && validation.url !== url) storedUrls.set(url, validation.url);
   }
+  return { sourceResolutions, storedUrls };
+}
+
+export async function createDownloadTasks(
+  session: SessionPayload,
+  { body, urls, hasMagnet, retry }: NonNullable<ReturnType<typeof planDownloads>>,
+  locale: Locale,
+) {
+  const { serverId, targetPath, fileName, category, maxSpeedKb, isBatch } = body;
+  const isHttpBatch = urls.length > 1;
+  const { sourceResolutions, storedUrls } = await resolveDownloadSources(urls);
 
   const server = await prisma.server.findUnique({
     where: { id: serverId },
@@ -89,6 +101,14 @@ export async function createDownloadTasks(
     throw new DownloadOutcomeError("INVALID_INPUT", t(agentDrives.length ? "apiDownloads.selectDrive" : "apiDownloads.serverMissingStorage", locale));
   }
   const isFileShare = storageDriverCapabilities[storageNode.driver].serverBinding === "file-share";
+  const agentRootIdentity = server.agentFileShares?.find(share => share.node.id === storageNode.id)?.rootIdentity;
+  if (retry) {
+    const rootChanged = (isFileShare ? agentRootIdentity : null) !== retry.agentRootIdentity;
+    const endpointChanged = directEndpointChanged({ server, transferManifest: retry.transferManifest });
+    if (rootChanged || endpointChanged || storageNode.basePath !== retry.basePath || server.teamId !== retry.teamId) {
+      throw new DownloadOutcomeError("CONFLICT", t("apiDownloads.retryUnavailable", locale));
+    }
+  }
   if (!isFileShare && !server.sshKey && !server.password && (server.managementMode !== "AGENT" || hasMagnet))
     throw new DownloadOutcomeError("INVALID_INPUT", t("apiDownloads.serverMissingCredentials", locale));
 
@@ -98,8 +118,8 @@ export async function createDownloadTasks(
     resolvedTargetPath = resolveDownloadTargetPath(
       storageNode.basePath,
       targetPath,
-      // Without storage:manage-node the page shows (and sends back) paths inside the node, e.g. "/movies".
-      { nodeRelative: !sessionHasPermission(session, "storage:manage-node") },
+      // A retry takes its absolute path from the stored task. Members enter paths inside the drive.
+      { nodeRelative: !retry && !sessionHasPermission(session, "storage:manage-node") },
     );
     targetRelativePath = getDownloadTargetRelativePath(
       storageNode.basePath,
@@ -152,7 +172,6 @@ export async function createDownloadTasks(
   // needs the choice (teamCreateData refuses).
   const downloadTeamId = session.currentTeamId ?? server.teamId ?? teamCreateData(session).teamId ?? null;
 
-  const agentRootIdentity = server.agentFileShares?.find(share => share.node.id === storageNode.id)?.rootIdentity;
   if (isFileShare && !agentRootIdentity?.startsWith("v2:")) {
     throw new DownloadOutcomeError("CONFLICT", t("backend.fileAgent.unavailable", locale));
   }
@@ -165,6 +184,7 @@ export async function createDownloadTasks(
     let task;
     try {
       task = await prisma.$transaction(async tx => {
+        if (retry) await lockDownloadRetry(tx, session, retry, targetRelativePath, locale);
         const row = await tx.downloadTask.create({
           select: { id: true, jobId: true },
           data: {
@@ -199,6 +219,7 @@ export async function createDownloadTasks(
         targetPath: targetRelativePath,
       });
     } catch (error) {
+      if (error instanceof DownloadOutcomeError) throw error;
       dispatchError = withoutDownloadUrls(getErrorMessage(error, t("apiDownloads.enqueueFailed", locale)));
       logError("[DownloadAPI] Download transaction failed", dispatchError);
       break;
@@ -209,6 +230,7 @@ export async function createDownloadTasks(
       serverId,
       targetPath: withoutDownloadUrls(resolvedTargetPath),
       taskId: task.id,
+      ...(retry && { retryTaskId: retry.taskId }),
       relayMode,
       category: withoutDownloadUrls(category ?? ""),
       isBatch: isBatch ?? false,
@@ -231,7 +253,7 @@ export async function createDownloadTasks(
       code: "DOWNLOAD_DISPATCH_FAILED",
       taskIds: [],
       succeededTaskIds: createdTaskIds,
-      remainingUrls: urls.slice(createdTaskIds.length),
+      ...(retry ? {} : { remainingUrls: urls.slice(createdTaskIds.length) }),
     });
   }
 

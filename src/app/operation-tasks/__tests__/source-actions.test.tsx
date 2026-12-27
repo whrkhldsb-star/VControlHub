@@ -43,22 +43,15 @@ it("submits a backup retry against the source record and refreshes the task list
   await waitFor(() => expect(screen.queryByText("Daily archive")).toBeNull());
 });
 
-it("reloads the authorized download on demand and retains the chosen drive", async () => {
-  vi.mocked(api.get).mockResolvedValueOnce({ tasks: [{
-    id: "src&more", status: "FAILED", url: "https://files.invalid/file", serverId: "target",
-    directStorageNodeId: "drive", targetPath: "/public", category: "software", maxSpeedKb: 128,
-  }] });
+it("submits only the selected download id without fetching its source address", async () => {
   await confirm("retryDownload", "重试下载");
-  expect(vi.mocked(api.get).mock.calls[0]?.[0]).toBe("/api/downloads?taskId=src%26more");
-  expect(api.post).toHaveBeenCalledWith("/api/downloads", {
-    url: "https://files.invalid/file", serverId: "target", storageNodeId: "drive",
-    targetPath: "/public", category: "software", maxSpeedKb: 128,
-  });
+  expect(api.post).toHaveBeenCalledWith("/api/downloads", { retryTaskId: "src&more" });
+  expect(vi.mocked(api.get).mock.calls.some(([url]) => String(url).startsWith("/api/downloads"))).toBe(false);
 });
 
 it("keeps the dialog open if the selected download no longer qualifies for retry", async () => {
-  vi.mocked(api.get).mockResolvedValueOnce({ tasks: [{ id: "src&more", status: "COMPLETED" }] });
+  vi.mocked(api.post).mockRejectedValueOnce(new Error("该下载已不可用或状态已改变，请刷新任务列表。"));
   await confirm("retryDownload", "重试下载");
   expect(await within(screen.getByRole("dialog")).findByText(/状态已改变/)).toBeVisible();
-  expect(api.post).not.toHaveBeenCalled();
+  expect(api.post).toHaveBeenCalledOnce();
 });

@@ -360,6 +360,7 @@ describe("DownloadsClient", () => {
     await actor.click(screen.getByRole("button", { name: "重试中…" }));
     expect(api.get).toHaveBeenCalledOnce();
     expect(api.post).toHaveBeenCalledOnce();
+    expect(api.post).toHaveBeenCalledWith("/api/downloads", { retryTaskId: failedTask.id });
     await act(async () => { resolveRetry({ success: true }); });
   });
 

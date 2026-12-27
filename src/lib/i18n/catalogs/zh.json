@@ -5411,7 +5411,6 @@
   "operationTasksPage.task.downloadCancelled": "下载已取消",
   "operationTasksPage.task.downloadQueued": "已创建新的下载任务",
   "operationTasksPage.task.backupQueued": "备份已加入队列",
-  "operationTasksPage.task.downloadUnavailable": "该下载已不可用或状态已改变，请刷新任务列表。",
   "operationTasksPage.task.rerun": "再次运行…",
   "operationTasksPage.task.openApproval": "在审批中心查看",
   "operationTasksPage.commandDialog.title": "命令执行详情",

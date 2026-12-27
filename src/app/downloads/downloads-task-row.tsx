@@ -47,6 +47,7 @@ export function DownloadTaskRow({
   onDownloadClick: (taskId: string) => (event: MouseEvent<HTMLAnchorElement>) => void;
   onPendingPurge: (id: string) => void;
 }) {
+  const source = task.url || task.sourceLabel || task.id;
   const canControl = canManage && task.canControl;
   const canDelete = canManage && task.canDelete;
   const downloadAccess = task.destinationChanged ? null : task.downloadAccess;
@@ -62,15 +63,17 @@ export function DownloadTaskRow({
         <StatusBadge tone={statusBadge[task.status] ?? "neutral"} className="text-xs">
           {getStatusLabel(t)[task.status] ?? task.status}
         </StatusBadge>
-        <span className="text-xs text-[var(--text-muted)]">{urlTypeLabel(task.url, t)}</span>
+        <span className="text-xs text-[var(--text-muted)]">{urlTypeLabel(source, t)}</span>
         {task.relayMode && <Badge tone="warning">{t("downloadsPage.badge.relay")}</Badge>}
         {task.status === "PENDING" && task.aria2Gid && <Badge tone="neutral">{t("downloadsPage.badge.paused")}</Badge>}
         {categoryLabel && <span className="inline-flex items-center gap-1 text-xs text-[var(--text-muted)]"><CategoryIcon size={14} aria-hidden />{categoryLabel}</span>}
         {task.isBatch && <Badge tone="accent">{t("downloadsPage.badge.batch")}</Badge>}
       </div>
 
-      {/* URL */}
-      <div className="text-sm text-[var(--text-primary)] font-mono break-all leading-relaxed">{task.url.length > 120 ? task.url.slice(0, 117) + "…" : task.url}</div>
+      <div className="text-sm text-[var(--text-primary)] font-mono break-all leading-relaxed">
+        {source.length > 120 ? source.slice(0, 117) + "…" : source}
+        {!task.url && !task.fileName && task.sourceLabel && <span className="text-[var(--text-muted)]"> · {task.id.slice(-8)}</span>}
+      </div>
       {task.fileName && <div className="mt-0.5 text-xs text-[var(--text-secondary)] break-all">{task.fileName}</div>}
       {/* Stage text: "transferring to the target", "paused", aria2's own line… */}
       {task.progress && (task.status === "RUNNING" || task.status === "PENDING") && (
@@ -84,7 +87,7 @@ export function DownloadTaskRow({
             <span>{formatBytes(task.completedBytes)}{hasTotal && ` / ${formatBytes(task.totalBytes)}`}</span>
             <span>{hasTotal && ` ${pct}% · `}{formatSpeed(task.downloadSpeed)}</span>
           </div>
-          {hasTotal && <ProgressBar value={pct} height="sm" label={task.url} />}
+          {hasTotal && <ProgressBar value={pct} height="sm" label={task.fileName || source} />}
         </div>
       )}
 

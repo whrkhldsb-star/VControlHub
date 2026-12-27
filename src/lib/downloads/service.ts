@@ -1,16 +1,16 @@
 import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
-import { localizeStoredText } from "@/lib/i18n/stored-sentences";
 import { z } from "zod";
 import type { SessionPayload } from "@/lib/auth/session";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { isGlobalTeamManager, serverTeamWhere, activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import { ensureAria2Daemon, getGlobalStat } from "@/lib/aria2/service";
 import { prisma } from "@/lib/db";
-import type { Locale } from "@/lib/i18n/service-translations";
+import { NotFoundError } from "@/lib/errors";
+import { t, type Locale } from "@/lib/i18n/service-translations";
 import { logError } from "@/lib/logging";
 import { downloadSourceLabel } from "@/lib/text/download-source";
 import { resolveDownloadView, downloadDriveSelect } from "./destination";
-import { publicDownloadFields, storedByteCount } from "./dto";
+import { publicDownloadFields, publicDownloadText, storedByteCount } from "./dto";
 import { toJsonDto } from "@/lib/format/bigint-json";
 import { buildProgressText, deriveDownloadFileNameFromUrl } from "./helpers";
 import { relayContentStatus } from "./relay-status";
@@ -143,6 +143,24 @@ async function readDownloadPage(session: SessionPayload, filters: DownloadFilter
   return { visibleTasks, nextCursor };
 }
 
+/** Only a currently visible and controllable task may supply a link for a new download. */
+export async function readDownloadForRetry(session: SessionPayload, taskId: string, locale: Locale) {
+  const { visibleTasks: [task] } = await readDownloadPage(session, { taskId });
+  const node = task?.server?.storageNode;
+  if (!task?.canControl || !node || task.destinationChanged || (task.status !== "FAILED" && task.status !== "CANCELLED")) {
+    throw new NotFoundError(t("apiDownloads.retryUnavailable", locale));
+  }
+  return {
+    taskId: task.id, updatedAt: task.updatedAt, teamId: task.teamId,
+    basePath: node.basePath, agentRootIdentity: task.agentStorageNodeId ? task.agentRootIdentity : null,
+    transferManifest: task.transferManifest,
+    body: {
+      url: task.url, serverId: task.serverId, storageNodeId: node.id, targetPath: task.targetPath,
+      fileName: task.fileName ?? undefined, category: task.category ?? undefined, maxSpeedKb: task.maxSpeedKb ?? undefined,
+    },
+  };
+}
+
 export async function listDownloadTasks(session: SessionPayload, filters: DownloadFilters, locale: Locale) {
   let { visibleTasks, nextCursor } = await readDownloadPage(session, filters);
   const activeGids = new Map<string, (typeof visibleTasks)[number]>();
@@ -226,8 +244,12 @@ export async function listDownloadTasks(session: SessionPayload, filters: Downlo
     })() : rest.server;
     return {
       ...rest,
-      progress: localizeStoredText(rest.progress, locale),
-      errorMessage: localizeStoredText(rest.errorMessage, locale),
+      // A retry belongs to its operator, who need not have supplied the link. Even authorship
+      // cannot establish ownership of the original credential. Never make a label a usable URL.
+      url: isGlobalTeamManager(session) ? rest.url : "",
+      sourceLabel: downloadSourceLabel(rest.url),
+      progress: publicDownloadText(rest.progress, locale),
+      errorMessage: publicDownloadText(rest.errorMessage, locale),
       server,
       targetPath: viewConnection ? rest.targetPath : `/${relativeTargetPath ?? ""}`,
       pid: rest.pid ?? null,
