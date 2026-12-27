@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/storage/nodes/[id]/pair/route";
 import type { SessionPayload } from "@/lib/auth/session";
 import { requireApiPermission } from "@/lib/auth/require-api-permission";
@@ -12,28 +12,31 @@ import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 vi.mock("@/lib/auth/require-api-permission", () => ({ requireApiPermission: vi.fn() }));
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("file Agent write recovery", () => {
-  const id = randomUUID().replaceAll("-", "");
-  const session: SessionPayload = {
-    userId: id, username: id, roles: [], permissions: ["storage:manage-node"], currentTeamId: id, mustChangePassword: false,
-  };
-  const pair = (body?: unknown) => POST(new Request(`https://hub.test/api/storage/nodes/${id}/pair`, {
-    method: "POST", body: JSON.stringify(body),
-  }), { params: Promise.resolve({ id }) });
-  beforeEach(() => { vi.mocked(requireApiPermission).mockResolvedValue({ session }); });
-  beforeAll(async () => {
+  // Recovery rotates credentials and writes durable fences and audit rows. Give each case its own pairing.
+  async function fixture() {
     assertDisposableTestDatabase();
+    const id = randomUUID().replaceAll("-", "");
+    const session: SessionPayload = {
+      userId: id, username: id, roles: [], permissions: ["storage:manage-node"], currentTeamId: id, mustChangePassword: false,
+    };
+    const pair = (body?: unknown) => POST(new Request(`https://hub.test/api/storage/nodes/${id}/pair`, {
+      method: "POST", body: JSON.stringify(body),
+    }), { params: Promise.resolve({ id }) });
+    vi.mocked(requireApiPermission).mockResolvedValue({ session });
     await prisma.team.create({ data: { id, name: id, slug: id } });
     await prisma.user.create({ data: { id, username: id, passwordHash: "unused" } });
     await prisma.server.create({ data: {
-      id, teamId: id, name: id, host: "recovery.invalid", username: "test", managementMode: "AGENT", agentTokenHash: id,
+      id, teamId: id, name: id, host: id + ".invalid", username: "test", managementMode: "AGENT", agentTokenHash: id,
     } });
     await prisma.storageNode.create({ data: {
       id, teamId: id, name: id, driver: "AGENT", basePath: "/",
       agentFileShare: { create: { id, serverId: id, teamId: id, tokenHash: id, agentHash: id } },
     } });
-  });
+    return { id, session, pair };
+  }
 
   it("counts distinct writes, requires explicit confirmation and rotates with a critical audit", async () => {
+    const { id, pair } = await fixture();
     const call = { shareId: id, tokenHash: id, claimed: true, expiresAt: new Date() };
     await prisma.agentFileCall.createMany({ data: [
       { ...call, id, payload: { op: "publish" } }, { ...call, payload: { op: "rename" } },
@@ -60,6 +63,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("file Agent 
   });
 
   it("binds confirmation to this share's exact write set across sweeping and same-size replacements", async () => {
+    const { id, pair } = await fixture();
     const other = randomUUID().replaceAll("-", "");
     const tokenHash = (await prisma.agentFileShare.findUniqueOrThrow({ where: { id } })).tokenHash!;
     await prisma.storageNode.create({ data: {
@@ -99,12 +103,14 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("file Agent 
   });
 
   it("checks permission, current customer and confirmation on standalone recovery", async () => {
+    const { id, session } = await fixture();
     await expect(resolveLostFileWrites(id, { ...session, permissions: [] }, { fileAgentStopped: true })).rejects.toMatchObject({ status: 403 });
     await expect(resolveLostFileWrites(id, { ...session, currentTeamId: "other" }, { fileAgentStopped: true })).rejects.toThrow();
     await expect(resolveLostFileWrites(id, session, { fileAgentStopped: false as never })).rejects.toMatchObject({ status: 400 });
   });
 
   it("clears only unresolved write calls during standalone recovery", async () => {
+    const { id, session } = await fixture();
     const call = { shareId: id, tokenHash: id, claimed: true, expiresAt: new Date() };
     await prisma.agentFileCall.createMany({ data: [
       { ...call, payload: { op: "publish" } }, { ...call, payload: {} },
@@ -118,6 +124,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("file Agent 
   });
 
   it("rolls recovery back if the actor disappears before the audit is recorded", async () => {
+    const { id, session } = await fixture();
     const fence = { serverId_callId: { serverId: id, callId: "rollback" } };
     await prisma.agentFileWriteFence.create({ data: { serverId: id, callId: "rollback", tokenHash: id } });
     await expect(resolveLostFileWrites(id, { ...session, userId: randomUUID() }, { fileAgentStopped: true }))
@@ -127,6 +134,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("file Agent 
   });
 
   it("blocks deletion until the server's durable fences are explicitly recovered", async () => {
+    const { id, session } = await fixture();
     const serverId = id + "-delete";
     await prisma.server.create({ data: { id: serverId, teamId: id, name: id, host: "deleted.invalid", username: "test" } });
     const fence = { serverId_callId: { serverId, callId: "old" } };

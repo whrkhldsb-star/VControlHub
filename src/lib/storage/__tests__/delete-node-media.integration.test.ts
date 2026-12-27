@@ -141,13 +141,15 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("deleting a 
         agentFileShare: { create: { serverId: id, agentHash: tokenHash, tokenHash: id, seenAt: new Date() } },
       } });
       await prisma.$transaction(async tx => {
-        const [owner] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid FROM "StorageNode" WHERE id = ${id} FOR UPDATE`;
+        await tx.$queryRaw`SELECT id FROM "StorageNode" WHERE id = ${id} FOR UPDATE`;
         attempt = (operation === "pair"
           ? pairFileShare(id, { userId: id, username: id, currentTeamId: null, roles: ["admin"], mustChangePassword: false })
           : getFileChannel(id)).then(() => true, () => false);
         await vi.waitFor(async () => {
+          // pg_stat_activity can keep the transaction's first snapshot, before the waiter connected.
           const [waiter] = await tx.$queryRaw<{ blocked: boolean }[]>`
-            SELECT EXISTS (SELECT FROM pg_stat_activity WHERE ${owner!.pid}::int = ANY(pg_blocking_pids(pid))) AS blocked`;
+            SELECT EXISTS (SELECT FROM pg_locks WHERE NOT granted
+              AND pg_backend_pid() = ANY(pg_blocking_pids(pid))) AS blocked`;
           expect(waiter?.blocked).toBe(true);
         }, { timeout: 3000 });
         // Deletion can take its cascading lock even with a live pair/claim waiting.
