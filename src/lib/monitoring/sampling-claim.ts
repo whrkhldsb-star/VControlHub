@@ -37,13 +37,28 @@ const MAX_PRUNE_BATCHES = 10;
 export async function pruneSampleBatches(
   claim: SamplingClaim | undefined,
   remove: (tx: Prisma.TransactionClient, limit: number) => Promise<{ count: number }>,
+  oldestExpired: (tx: Prisma.TransactionClient) => Promise<Date | null>,
 ) {
   let count = 0;
   for (let batch = 0; batch < MAX_PRUNE_BATCHES; batch++) {
     claim?.signal.throwIfAborted();
-    const removed = await withSamplingClaim(claim, tx => remove(tx, PRUNE_BATCH_SIZE));
+    const removed = await withSamplingClaim(claim, async tx => {
+      const { count } = await remove(tx, PRUNE_BATCH_SIZE);
+      // A full final batch may have drained the table exactly. Probe the time index once, without counting the backlog.
+      const atLimit = batch + 1 === MAX_PRUNE_BATCHES && count === PRUNE_BATCH_SIZE;
+      return { count, oldest: atLimit ? await oldestExpired(tx) : null };
+    });
     count += removed.count;
+    if (removed.oldest) return { count, oldestExpiredAt: removed.oldest.toISOString() };
     if (removed.count < PRUNE_BATCH_SIZE) break;
   }
-  return { count };
+  return { count, oldestExpiredAt: null };
+}
+
+/** An unavailable retention setting leaves the backlog unknown. */
+export function samplePruneStatus(pruned: Awaited<ReturnType<typeof pruneSampleBatches>> | null) {
+  return {
+    pruneBacklog: pruned ? pruned.oldestExpiredAt !== null : null,
+    oldestExpiredAt: pruned?.oldestExpiredAt ?? null,
+  };
 }

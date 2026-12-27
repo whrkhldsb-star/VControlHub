@@ -146,7 +146,12 @@ export async function snapshotHealthOverview(
 }
 
 export async function pruneMetricSnapshots(olderThan: Date, claim?: SamplingClaim) {
-  return pruneSampleBatches(claim, (tx, limit) => tx.metricSnapshot.deleteMany({ where: { createdAt: { lt: olderThan } }, limit }));
+  const where = { createdAt: { lt: olderThan } };
+  return pruneSampleBatches(
+    claim,
+    (tx, limit) => tx.metricSnapshot.deleteMany({ where, limit }),
+    async tx => (await tx.metricSnapshot.findFirst({ where, orderBy: { createdAt: "asc" }, select: { createdAt: true } }))?.createdAt ?? null,
+  );
 }
 
 export type MetricHistoryPoint = {

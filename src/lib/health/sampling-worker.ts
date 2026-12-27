@@ -1,6 +1,6 @@
 import { localizeStoredSentence } from "@/lib/i18n/stored-sentences";
 import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
-import type { SamplingClaim } from "@/lib/monitoring/sampling-claim";
+import { samplePruneStatus, type SamplingClaim } from "@/lib/monitoring/sampling-claim";
 import { JobStatus } from "@prisma/client";
 
 import { config } from "@/lib/config/env";
@@ -85,7 +85,7 @@ async function processSample(claim: SamplingClaim) {
     logger.warn("Skipping snapshot cleanup because the retention policy could not be read", { error: String(error) });
     return null;
   });
-  const pruned = retentionDays === null ? { count: 0 } : await pruneMetricSnapshots(new Date(Date.now() - retentionDays * DAY_MS), claim);
+  const pruned = retentionDays === null ? null : await pruneMetricSnapshots(new Date(Date.now() - retentionDays * DAY_MS), claim);
   // Feed /status 90-day heatmap from metric samples (table was previously never written).
   signal.throwIfAborted();
   const uptime = await rollupRecentServerUptime(claim);
@@ -97,7 +97,8 @@ async function processSample(claim: SamplingClaim) {
     offline: overview.offline,
     metricPlaybooksDispatched: playbookTriggers.dispatched,
     metricPlaybooksEvaluated: playbookTriggers.evaluated,
-    pruned: pruned.count,
+    pruned: pruned?.count ?? 0,
+    ...samplePruneStatus(pruned),
     uptimeUpserted: uptime.upserted,
   };
 }

@@ -32,6 +32,9 @@ vi.mock("@/lib/job/service", () => ({
 vi.mock("../service-collect", () => ({
   collectAllHealth: mocks.collectAllHealth,
 }));
+vi.mock("@/lib/playbook/trigger-service", () => ({
+  dispatchMetricPlaybooksForHealthOverview: async () => ({ evaluated: 0, dispatched: 0 }),
+}));
 vi.mock("../service-metrics", () => ({
   snapshotHealthOverview: mocks.snapshotHealthOverview,
   pruneMetricSnapshots: mocks.pruneMetricSnapshots,
@@ -79,7 +82,7 @@ describe("fleet health background sampling", () => {
       ],
     });
     mocks.snapshotHealthOverview.mockResolvedValue({ count: 2 });
-    mocks.pruneMetricSnapshots.mockResolvedValue({ count: 4 });
+    mocks.pruneMetricSnapshots.mockResolvedValue({ count: 4, oldestExpiredAt: null });
     mocks.rollupRecentServerUptime.mockResolvedValue({ upserted: 3 });
     mocks.pruneCompletedJobsByType.mockResolvedValue({ count: 0 });
     mocks.completeJob.mockResolvedValue({ count: 1 });
@@ -90,7 +93,18 @@ describe("fleet health background sampling", () => {
     mocks.settingFindUnique.mockRejectedValue(new Error("DB unavailable"));
     expect(await runHealthSamplingWorkerOnce("test")).toBe(true);
     expect(mocks.pruneMetricSnapshots).not.toHaveBeenCalled();
-    expect(mocks.completeJob).toHaveBeenCalledWith("job1", expect.any(String), expect.objectContaining({ pruned: 0 }), 1);
+    expect(mocks.completeJob).toHaveBeenCalledWith("job1", expect.any(String), expect.objectContaining({
+      pruned: 0, pruneBacklog: null, oldestExpiredAt: null,
+    }), 1);
+  });
+
+  it("records the oldest expired metric left for the next sampling job", async () => {
+    const oldestExpiredAt = "2026-10-01T00:00:00.000Z";
+    mocks.pruneMetricSnapshots.mockResolvedValueOnce({ count: 20_000, oldestExpiredAt });
+    await runHealthSamplingWorkerOnce("test");
+    expect(mocks.completeJob).toHaveBeenCalledWith("job1", expect.any(String), expect.objectContaining({
+      pruned: 20_000, pruneBacklog: true, oldestExpiredAt,
+    }), 1);
   });
 
   it("does not enqueue a duplicate pending/running sample", async () => {
@@ -125,6 +139,8 @@ describe("fleet health background sampling", () => {
         sampled: 2,
         offline: 1,
         pruned: 4,
+        pruneBacklog: false,
+        oldestExpiredAt: null,
         uptimeUpserted: 3,
       }), 1,
     );

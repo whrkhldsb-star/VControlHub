@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { persistServerTrafficFromMetrics } from "@/lib/monitoring/server-traffic-snapshot";
 import type { ServerMetrics } from "@/lib/monitoring";
-import { getMetricHistory, snapshotHealthOverview } from "../service-metrics";
+import { getMetricHistory, pruneMetricSnapshots, snapshotHealthOverview } from "../service-metrics";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("sampling claim and report time (PostgreSQL)", () => {
@@ -46,5 +46,23 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("sampling cl
     await expect(snapshotHealthOverview(overview, { claim: active })).rejects.toThrow("lease lost");
     await expect(persistServerTrafficFromMetrics(id, metrics, active)).rejects.toThrow("lease lost");
     expect(await prisma.metricSnapshot.count({ where: { serverId: id } })).toBe(1);
+  });
+
+  it("distinguishes an exact metric cleanup budget from remaining expired samples and resumes on the next pass", async () => {
+    const serverId = id + "-retention";
+    const cutoff = new Date("2020-01-02T00:00:00Z");
+    const expired = new Date(cutoff.getTime() - 1);
+    await prisma.server.create({ data: { id: serverId, name: serverId, host: "localhost", username: "test", tags: [] } });
+    await prisma.metricSnapshot.create({ data: { serverId, createdAt: cutoff, intervalSeconds: 60 } });
+    const insert = (rows: number) => prisma.$executeRaw`
+      INSERT INTO metric_snapshots (id, "serverId", "intervalSeconds", "createdAt")
+      SELECT ${serverId} || '-' || n, ${serverId}, 60, ${expired} FROM generate_series(1, ${rows}::int) n`;
+    const prune = () => pruneMetricSnapshots(cutoff, claim(jobIds[1]!));
+    await insert(20_000);
+    await expect(prune()).resolves.toEqual({ count: 20_000, oldestExpiredAt: null });
+    await insert(20_001);
+    await expect(prune()).resolves.toEqual({ count: 20_000, oldestExpiredAt: expired.toISOString() });
+    await expect(prune()).resolves.toEqual({ count: 1, oldestExpiredAt: null });
+    expect(await prisma.metricSnapshot.findMany({ where: { serverId }, select: { createdAt: true } })).toEqual([{ createdAt: cutoff }]);
   });
 });

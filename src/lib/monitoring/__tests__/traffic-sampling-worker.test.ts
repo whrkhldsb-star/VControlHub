@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   pruneCompletedJobsByType: vi.fn(),
   trafficSnapshotCreate: vi.fn(),
   trafficSnapshotDeleteMany: vi.fn(),
+  trafficSnapshotFindFirst: vi.fn(),
   serverFindMany: vi.fn(),
   readFileSync: vi.fn(),
   isWindows: vi.fn(() => false),
@@ -45,6 +46,7 @@ vi.mock("@/lib/db", () => ({
     trafficSnapshot: {
       createMany: mocks.trafficSnapshotCreate,
       deleteMany: mocks.trafficSnapshotDeleteMany,
+      findFirst: mocks.trafficSnapshotFindFirst,
     },
     server: { findMany: mocks.serverFindMany },
   },
@@ -95,6 +97,7 @@ describe("traffic sampling worker", () => {
     mocks.isWindows.mockReturnValue(false);
     mocks.trafficSnapshotCreate.mockResolvedValue({ count: 1 });
     mocks.trafficSnapshotDeleteMany.mockResolvedValue({ count: 2 });
+    mocks.trafficSnapshotFindFirst.mockResolvedValue(null);
     mocks.pruneCompletedJobsByType.mockResolvedValue({ count: 0 });
   });
 
@@ -127,6 +130,8 @@ describe("traffic sampling worker", () => {
 
   it("bounds a month-end backlog and resumes cleanup after a worker restart", async () => {
     let expired = 20_003;
+    const oldest = new Date("2026-01-01T00:00:00Z");
+    mocks.trafficSnapshotFindFirst.mockResolvedValueOnce({ sampledAt: oldest });
     mocks.trafficSnapshotDeleteMany.mockImplementation(async ({ limit }: { limit: number }) => {
       const count = Math.min(expired, limit);
       expired -= count;
@@ -134,14 +139,23 @@ describe("traffic sampling worker", () => {
     });
     await runTrafficSamplingWorkerOnce("test");
     expect(mocks.trafficSnapshotDeleteMany).toHaveBeenCalledTimes(10);
-    expect(mocks.completeJob).toHaveBeenCalledWith("job1", expect.any(String), expect.objectContaining({ prunedSnapshots: 20_000 }), 1);
+    expect(mocks.trafficSnapshotFindFirst).toHaveBeenCalledExactlyOnceWith({
+      where: mocks.trafficSnapshotDeleteMany.mock.calls[9]![0].where,
+      orderBy: { sampledAt: "asc" }, select: { sampledAt: true },
+    });
+    expect(mocks.completeJob).toHaveBeenCalledWith("job1", expect.any(String), expect.objectContaining({
+      prunedSnapshots: 20_000, pruneBacklog: true, oldestExpiredAt: oldest.toISOString(),
+    }), 1);
     expect(expired).toBe(3);
 
     stopTrafficSamplingWorkerForTests();
     mocks.claimNextJob.mockResolvedValueOnce({ id: "job2", payload: {}, attempts: 1, maxAttempts: 2 });
     await runTrafficSamplingWorkerOnce("test");
     expect(mocks.trafficSnapshotDeleteMany).toHaveBeenCalledTimes(11);
-    expect(mocks.completeJob).toHaveBeenCalledWith("job2", expect.any(String), expect.objectContaining({ prunedSnapshots: 3 }), 1);
+    expect(mocks.completeJob).toHaveBeenCalledWith("job2", expect.any(String), expect.objectContaining({
+      prunedSnapshots: 3, pruneBacklog: false, oldestExpiredAt: null,
+    }), 1);
+    expect(mocks.trafficSnapshotFindFirst).toHaveBeenCalledTimes(1);
     expect(expired).toBe(0);
   });
 
@@ -149,7 +163,9 @@ describe("traffic sampling worker", () => {
     mocks.settingFindUnique.mockRejectedValue(new Error("DB unavailable"));
     expect(await runTrafficSamplingWorkerOnce("test")).toBe(true);
     expect(mocks.trafficSnapshotDeleteMany).not.toHaveBeenCalled();
-    expect(mocks.completeJob).toHaveBeenCalledWith("job1", expect.any(String), expect.objectContaining({ prunedSnapshots: 0 }), 1);
+    expect(mocks.completeJob).toHaveBeenCalledWith("job1", expect.any(String), expect.objectContaining({
+      prunedSnapshots: 0, pruneBacklog: null, oldestExpiredAt: null,
+    }), 1);
   });
 
   it("does not enqueue a duplicate pending/running sample", async () => {

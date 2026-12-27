@@ -25,7 +25,7 @@ import { computeLeaseMs } from "@/lib/job/lease";
 import { defineJob } from "@/lib/job/runner";
 import { createLogger } from "@/lib/logging";
 import { readLocalNetworkDeviceStats } from "@/lib/monitoring/local-network";
-import { pruneSampleBatches, type SamplingClaim } from "@/lib/monitoring/sampling-claim";
+import { pruneSampleBatches, samplePruneStatus, type SamplingClaim } from "@/lib/monitoring/sampling-claim";
 import {
   calculateTrafficRate,
   persistTrafficSample,
@@ -83,9 +83,14 @@ async function pruneOldTrafficSnapshots(claim: SamplingClaim) {
     logger.warn("Skipping snapshot cleanup because the retention policy could not be read", { error: String(error) });
     return null;
   });
-  if (retentionDays === null) return { count: 0 };
+  if (retentionDays === null) return null;
   const cutoff = trafficSnapshotPruneCutoff(new Date(), retentionDays);
-  return pruneSampleBatches(claim, (tx, limit) => tx.trafficSnapshot.deleteMany({ where: { sampledAt: { lt: cutoff } }, limit }));
+  const where = { sampledAt: { lt: cutoff } };
+  return pruneSampleBatches(
+    claim,
+    (tx, limit) => tx.trafficSnapshot.deleteMany({ where, limit }),
+    async tx => (await tx.trafficSnapshot.findFirst({ where, orderBy: { sampledAt: "asc" }, select: { sampledAt: true } }))?.sampledAt ?? null,
+  );
 }
 
 export function enqueueTrafficSampleIfIdle(reason: string) {
@@ -115,7 +120,9 @@ const worker = defineJob({
     signal.throwIfAborted();
     const pruned = await pruneOldTrafficSnapshots(sample);
     // Remote counters are persisted by the health collector.
-    return { result: { localSampled: local.sampled, localIface: local.iface, prunedSnapshots: pruned.count } };
+    return { result: {
+      localSampled: local.sampled, localIface: local.iface, prunedSnapshots: pruned?.count ?? 0, ...samplePruneStatus(pruned),
+    } };
   },
   afterFailure(job, error, reason) {
     logger.error("Traffic sample failed", { reason, jobId: job.id, error: localizeStoredSentence(error, "en") });
