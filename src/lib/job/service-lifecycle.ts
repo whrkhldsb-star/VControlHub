@@ -54,8 +54,8 @@ export async function heartbeatJob(
 }
 
 export async function completeJob(jobId: string, workerId: string, result?: JobResult, attempts?: number) {
-  const now = new Date();
   const storedResult = toJsonDto(result);
+  const now = new Date();
   const updated = await prisma.job.updateMany({
     where: finishableClaim(jobId, workerId, attempts, now),
     data: {
@@ -86,7 +86,6 @@ export async function failJob(
   errorMessage: string,
   options: { attempts?: number; retryAfterMs?: number; now?: Date } = {},
 ) {
-  const now = options.now ?? new Date();
   const job = await prisma.job.findUnique({
     where: { id: jobId },
     select: { attempts: true, maxAttempts: true },
@@ -94,6 +93,7 @@ export async function failJob(
   if (!job) return { count: 0 };
   const canRetry = job.attempts < job.maxAttempts;
   const message = limitStoredMessage(errorMessage);
+  const now = options.now ?? new Date();
   const updated = await prisma.job.updateMany({
     where: finishableClaim(jobId, workerId, options.attempts, now),
     data: {
@@ -126,9 +126,9 @@ export async function failJobTerminal(
   errorMessage: string,
   options: { attempts?: number; now?: Date; result?: unknown } = {},
 ) {
-  const now = options.now ?? new Date();
   const message = limitStoredMessage(errorMessage);
   const storedResult = toJsonDto(options.result) as Prisma.InputJsonValue | undefined;
+  const now = options.now ?? new Date();
   const updated = await prisma.job.updateMany({
     where: finishableClaim(jobId, workerId, options.attempts, now),
     data: {

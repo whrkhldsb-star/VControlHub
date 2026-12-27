@@ -178,6 +178,21 @@ describe("durable job service", () => {
     }));
   });
 
+  it("checks the failure lease and starts the retry delay after reading the attempt budget", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: 0 });
+    try {
+      mockPrisma.job.findUnique.mockImplementationOnce(async () => {
+        vi.setSystemTime(35_000);
+        return { attempts: 1, maxAttempts: 2 };
+      });
+      await failJob("job1", "worker-a", "temporary", { attempts: 1, retryAfterMs: 10_000 });
+      expect(mockPrisma.job.updateMany).toHaveBeenCalledWith({
+        where: expect.objectContaining({ leaseExpiresAt: { gt: new Date(35_000) } }),
+        data: expect.objectContaining({ availableAt: new Date(45_000) }),
+      });
+    } finally { vi.useRealTimers(); }
+  });
+
   it("cancels pending/running jobs and recovers stale running jobs", async () => {
     mockPrisma.job.updateMany.mockResolvedValueOnce({ count: 1 });
     await cancelJob("job1", {
