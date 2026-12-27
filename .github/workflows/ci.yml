@@ -238,15 +238,6 @@ jobs:
       - name: Verify upgrade preflight on the migrated database
         run: node deploy/check-upgrade-migrations.mjs
 
-      - name: Check restore and installer ownership under Linux root
-        if: matrix.pg == 16
-        run: |
-          sudo env PATH="$PATH" DATABASE_URL="$DATABASE_URL" RUN_DATABASE_INTEGRATION_TESTS=1 \
-            node node_modules/vitest/vitest.mjs run --no-cache --maxWorkers=1 \
-            deploy/__tests__/{bootstrap,upgrade}.test.ts scripts/__tests__/{backup,restore}-runner.test.ts \
-            src/lib/backup/__tests__/restore-atomicity.integration.test.ts \
-            -t 'refuses a group-writable|refuses a writable maintenance|changes ownership only|gives files restored by root|refuses a missing service account|under a sticky world-writable parent'
-
       - name: Verify database recovery on additional supported versions
         if: matrix.pg != 16
         run: >-
@@ -286,6 +277,16 @@ jobs:
           # Include mixed unit/database suites whose filenames omit "integration".
           mapfile -t mixed < <(git grep -l RUN_DATABASE_INTEGRATION_TESTS -- '*.test.ts' '*.test.tsx' ':!*.integration.test.*')
           npx vitest run integration "${mixed[@]}"
+
+      # Run last so Vite's temporary configuration directory is created by the runner.
+      - name: Check restore and installer ownership under Linux root
+        if: matrix.pg == 16
+        run: |
+          sudo env PATH="$PATH" DATABASE_URL="$DATABASE_URL" RUN_DATABASE_INTEGRATION_TESTS=1 \
+            node node_modules/vitest/vitest.mjs run --no-cache --maxWorkers=1 \
+            deploy/__tests__/{bootstrap,upgrade}.test.ts scripts/__tests__/{backup,restore}-runner.test.ts \
+            src/lib/backup/__tests__/restore-atomicity.integration.test.ts \
+            -t 'refuses a group-writable|refuses a writable maintenance|changes ownership only|gives files restored by root|refuses a missing service account|under a sticky world-writable parent'
 
   go-agent:
     needs: scope
