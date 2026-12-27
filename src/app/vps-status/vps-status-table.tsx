@@ -7,6 +7,7 @@ import { isUnmanageable } from "@/lib/monitoring/manageability";
 import { NodeSampleTiming } from "./node-sample-timing";
 
 import { healthStatusBadgeTone, statusLabelKey, statusToneClasses, unknownTone } from "@/components/health/health-status";
+import { ServerNameHeader, ServerTableRegion } from "@/components/health/server-table";
 import { usageColor } from "./usage-tone";
 import type { ServerHealth } from "./fleet-types";
 
@@ -24,11 +25,12 @@ export function VpsStatusTable({
   t: (key: string, vars?: Record<string, string | number>) => string;
 }) {
   return (
-    <div data-card className="relative p-0 overflow-x-auto">
-      <table className="min-w-full border-collapse text-left text-xs">
+    <ServerTableRegion label={t("vpsStatusPage.title")}>
+      <table className="min-w-full border-separate border-spacing-0 text-left text-xs">
+        <caption className="sr-only">{t("vpsStatusPage.title")}</caption>
         <thead className="bg-[var(--surface-elevated)] text-xs text-[var(--text-muted)]">
           <tr>
-            <th className="px-3 py-2.5 font-medium">{t("vpsStatusPage.table.name")}</th>
+            <ServerNameHeader scope="col">{t("vpsStatusPage.table.name")}</ServerNameHeader>
             <th className="px-3 py-2.5 font-medium">{t("vpsStatusPage.table.status")}</th>
             <th className="px-3 py-2.5 font-medium">{t("vpsStatusPage.table.cpu")}</th>
             <th className="px-3 py-2.5 font-medium">{t("vpsStatusPage.table.mem")}</th>
@@ -46,16 +48,16 @@ export function VpsStatusTable({
             return (
               <tr
                 key={server.serverId}
-                className="border-t border-[var(--border-subtle)] hover:bg-[var(--surface-elevated)]/60"
+                className="group/row hover:bg-[var(--surface-hover)]"
               >
-                <td className="px-3 py-2.5">
+                <ServerNameHeader scope="row">
                   <div className="flex items-center gap-2">
-                    <span className={`inline-flex h-2 w-2 rounded-full ${sc.dot}`} />
-                    <div className="min-w-0">
-                      <div className="truncate font-medium text-[var(--text-primary)]">
+                    <span className={`inline-flex h-2 w-2 shrink-0 rounded-full ${sc.dot}`} />
+                    <div className="min-w-0 font-normal">
+                      <div className="truncate font-medium text-[var(--text-primary)]" title={server.serverName}>
                         {server.serverName}
                       </div>
-                      <div className="truncate font-mono text-xs text-[var(--text-muted)]">
+                      <div className="truncate font-mono text-xs text-[var(--text-muted)]" title={server.host}>
                         {server.host}
                       </div>
                       {/* Why it could not be sampled: the card says so, and the table said "offline" alone. */}
@@ -66,7 +68,7 @@ export function VpsStatusTable({
                       ) : null}
                     </div>
                   </div>
-                </td>
+                </ServerNameHeader>
                 <td className="px-3 py-2.5">
                   <StatusBadge tone={server.enabled ? healthStatusBadgeTone(server.status) : "neutral"} size="sm">
                     {t(!server.enabled ? "vpsStatusPage.disabled" : isUnmanageable(server) ? "vpsStatusPage.unmanageable" : statusLabelKey(server.status))}
@@ -109,6 +111,6 @@ export function VpsStatusTable({
           })}
         </tbody>
       </table>
-    </div>
+    </ServerTableRegion>
   );
 }

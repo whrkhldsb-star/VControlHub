@@ -217,7 +217,10 @@ describe("VpsStatusClient (split fleet surface)", () => {
     await user.click(screen.getByRole("button", { name: "表格" }));
     expect(screen.getByRole("columnheader", { name: "服务器" })).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "CPU" })).toBeInTheDocument();
-    const table = screen.getByRole("table");
+    const region = screen.getByRole("region", { name: "服务器状态" });
+    expect(region).toHaveAttribute("tabindex", "0");
+    const table = within(region).getByRole("table", { name: "服务器状态" });
+    expect(within(table).getByRole("rowheader", { name: /HK Prod/ })).toHaveTextContent("203.0.113.10");
     expect(table.querySelector('[title="入站"] .sr-only')).toHaveTextContent("入站");
     expect(table.querySelector('[title="出站"] .sr-only')).toHaveTextContent("出站");
     expect(window.localStorage.getItem("vch.vpsStatus.viewMode")).toBe("table");

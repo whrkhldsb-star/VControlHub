@@ -6,6 +6,7 @@ import { memo } from "react";
 import { formatAge, formatDuration, formatLatency, formatPercent } from "@/lib/public-status/format";
 import type { PublicNode } from "@/lib/public-status/types";
 import { CountryFlag } from "@/components/public-status/country-flag";
+import { ServerNameHeader, ServerTableRegion } from "@/components/health/server-table";
 import { ExpiryBadge, OsMark, UsageMeter } from "./board-visuals";
 import { StatusPill } from "./public-board-parts";
 
@@ -27,12 +28,12 @@ export const NodeTable = memo(function NodeTable({ nodes, nowMs, locale, t, metr
   const show = (key: string) => metrics.includes(key);
   const showBilling = show("billing") && nodes.some((node) => node.billing?.expiresAt);
   return (
-    <div data-card className="relative overflow-x-auto p-0">
+    <ServerTableRegion label={t("publicStatus.table.caption")}>
       <table className="w-full min-w-[760px] text-left text-sm">
         <caption className="sr-only">{t("publicStatus.table.caption")}</caption>
         <thead className="bg-[var(--surface-subtle)] text-xs text-[var(--text-muted)]">
           <tr>
-            <th scope="col" className="px-3 py-2 font-medium">{t("publicStatus.table.node")}</th>
+            <ServerNameHeader scope="col">{t("publicStatus.table.node")}</ServerNameHeader>
             <th scope="col" className="px-3 py-2 font-medium">{t("publicStatus.table.status")}</th>
             {show("cpu") ? <th scope="col" className="px-3 py-2 text-right font-medium">{t("publicStatus.metric.cpu")}</th> : null}
             {show("memory") ? <th scope="col" className="px-3 py-2 text-right font-medium">{t("publicStatus.metric.memory")}</th> : null}
@@ -50,17 +51,17 @@ export const NodeTable = memo(function NodeTable({ nodes, nowMs, locale, t, metr
             const m = node.metrics;
             const quotaPercent = nodeQuotaPercent(node);
             return (
-              <tr key={node.id} data-public-node={node.id} data-status={node.status} className="border-t border-[var(--border-subtle)] transition-colors hover:bg-[var(--surface-hover)]">
-                <th scope="row" className="max-w-[18rem] px-3 py-2 font-medium">
+              <tr key={node.id} data-public-node={node.id} data-status={node.status} className="group/row border-t border-[var(--border-subtle)] transition-colors hover:bg-[var(--surface-hover)]">
+                <ServerNameHeader scope="row">
                   <span className="flex min-w-0 items-center gap-2">
                     {node.countryCode ? <CountryFlag code={node.countryCode} locale={locale} className="text-base" /> : null}
-                    <Link href={`/status/nodes/${node.id}${linkSuffix}`} prefetch={false} className="truncate hover:underline">{node.name}</Link>
+                    <Link href={`/status/nodes/${node.id}${linkSuffix}`} prefetch={false} className="truncate hover:underline" title={node.name}>{node.name}</Link>
                   </span>
                   <span className="flex min-w-0 items-center gap-1.5 text-xs font-normal text-[var(--text-muted)]">
                     {node.system?.os ? <OsMark os={node.system.os} size="sm" /> : null}
                     <span className="truncate">{[node.region, node.group, node.system?.arch].filter(Boolean).join(" · ")}</span>
                   </span>
-                </th>
+                </ServerNameHeader>
                 <td className="whitespace-nowrap px-3 py-2"><StatusPill status={node.status} t={t} /></td>
                 {show("cpu") ? <td className="px-3 py-2"><CellMeter value={m.cpu?.usage} /></td> : null}
                 {show("memory") ? <td className="px-3 py-2"><CellMeter value={m.memory?.usage} /></td> : null}
@@ -91,6 +92,6 @@ export const NodeTable = memo(function NodeTable({ nodes, nowMs, locale, t, metr
           })}
         </tbody>
       </table>
-    </div>
+    </ServerTableRegion>
   );
 });

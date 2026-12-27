@@ -136,7 +136,10 @@ describe("PublicBoardClient", () => {
     const user = userEvent.setup();
     renderBoard(board([node("aaaaaaaaaaaa", "Tokyo 1")]));
     await user.click(screen.getByRole("button", { name: "Table" }));
-    expect(screen.getByRole("table", { name: "Public servers" })).toBeInTheDocument();
+    const region = screen.getByRole("region", { name: "Public servers" });
+    expect(region).toHaveAttribute("tabindex", "0");
+    expect(region).toContainElement(screen.getByRole("table", { name: "Public servers" }));
+    expect(screen.getByRole("rowheader", { name: /Tokyo 1/ })).toContainElement(screen.getByRole("link", { name: "Tokyo 1" }));
     expect(window.localStorage.getItem("vch.publicStatus.view")).toBe("table");
   });
 
