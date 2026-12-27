@@ -14,7 +14,12 @@ export const DOCUMENT = /^(docs\/|LICENSE$)|\.md$/;
 export const gateBranch = (sha) => `gate/${sha.slice(0, 12)}`;
 export const runsOnGate = (runs, sha) => runs.filter(run => run.head_branch === gateBranch(sha) && run.head_sha === sha && run.event === "push");
 const WORKFLOW = /^\.github\/workflows\//;
-const PIPELINE = /^(?:\.github\/workflows\/ci\.yml|scripts\/(?:ci-scope|ci-gate|run-browser-groups|windows-smoke|lib\/installed-app-check)\.mjs|e2e\/groups\.json)$/;
+// Only full runs install the Windows archive and start the two external WebDAV providers.
+const FULL_INPUTS = [
+  /^(?:\.github\/workflows\/ci\.yml|scripts\/(?:ci-scope|ci-gate|run-browser-groups|windows-smoke|lib\/installed-app-check)\.mjs|e2e\/groups\.json)$/,
+  /^deploy\/windows\/.*\.(?:ps1|mjs)$/,
+  /^src\/lib\/storage\/(?:webdav-(?:client|config|credentials)|drivers\/webdav|__tests__\/webdav-provider\.integration\.test)\.ts$/,
+];
 const AGENT = /^agent-files\//;
 const PACKAGES = /^package(-lock)?\.json$/;
 const IMAGE_INPUTS = [
@@ -51,7 +56,7 @@ export function browserJobs({ full, nightly }) {
  * @param {{ byHand: boolean, nightly: boolean, verified: boolean, released: boolean, files: string[] | null }} run
  */
 export function scopeOf({ byHand, nightly, verified, released, files }) {
-  const full = nightly || byHand || !released || files === null || files.some(file => PIPELINE.test(file));
+  const full = nightly || byHand || !released || files === null || files.some(file => FULL_INPUTS.some(pattern => pattern.test(file)));
   const touches = (pattern) => full || files.some((file) => pattern.test(file) || WORKFLOW.test(file));
   const code = full || files.some((file) => !DOCUMENT.test(file) && !AGENT.test(file));
   const run = !verified;

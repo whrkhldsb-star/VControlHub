@@ -46,6 +46,17 @@ describe("what a CI run checks", () => {
     }
   });
 
+  it("exercises the Windows installer and live WebDAV providers when their inputs change", () => {
+    for (const file of [
+      "deploy/windows/install.ps1", "deploy/windows/publish-release.ps1", "deploy/windows/run.ps1", "deploy/windows/read-install-env.mjs",
+      "src/lib/storage/webdav-client.ts", "src/lib/storage/webdav-config.ts", "src/lib/storage/webdav-credentials.ts",
+      "src/lib/storage/drivers/webdav.ts", "src/lib/storage/__tests__/webdav-provider.integration.test.ts",
+    ]) {
+      expect(change([file]), file).toMatchObject({ full: true, code: true, nightly: false });
+    }
+    expect(change(["docs/webdav-compatibility.md", "src/lib/storage/__tests__/webdav-client.test.ts"]).full).toBe(false);
+  });
+
   it("runs everything for a version that is not released yet, at night, by hand, and when the change is not known", () => {
     for (const scope of [change(["README.md"], { released: false }), change(null, { nightly: true }), change(["README.md"], { byHand: true }), change(null)]) {
       expect(scope).toMatchObject({ code: true, agent: true, image: true, packages: true, full: true });

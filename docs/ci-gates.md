@@ -26,8 +26,12 @@ checked and ends after a few seconds.
 | WebDAV provider interoperability (WsgiDAV and Nextcloud on private loopback ports) | PostgreSQL 16 integration job in full CI |
 | Linux root-only restore and installer permissions | PostgreSQL 16 integration job, in a separate step |
 | `docker` | the image, its install and runtime scripts, the packages, the migrations |
-| `browser` on Firefox and WebKit, `windows`, `unit-tests-windows`, `dast-baseline` | every night, by hand, a change to the CI pipeline or browser groups, an incomplete change list, and a version that is not released yet |
+| `browser` on Firefox and WebKit, `windows`, `unit-tests-windows`, `dast-baseline` | full CI |
 | `coverage`, every page in every size and theme, `turbopack-smoke`, `known-vulnerabilities` | every night (02:23 UTC), and by hand: `gh workflow run ci.yml -f nightly=true` |
+
+Full CI runs nightly, on manual dispatch, for unreleased versions and when the change list is incomplete.
+Changes to the CI pipeline, browser groups, Windows installation scripts, external WebDAV client,
+driver, credentials, configuration or live provider test also trigger full CI.
 
 The `windows` job runs `node scripts/windows-smoke.mjs` with the runner's PostgreSQL binaries (`PGBIN`).
 It installs a Git archive of HEAD into a temporary directory with `install.ps1 -SkipTasks`, runs the
