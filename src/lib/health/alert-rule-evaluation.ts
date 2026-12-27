@@ -9,7 +9,7 @@ import type { TeamSession } from "@/lib/auth/team-scope";
 import { buildAlertFingerprint, openOrRefreshAlertIncident, resolveAlertIncident } from "@/lib/alert/incidents";
 import { alertMetricName, alertValueText } from "@/lib/alert/metric-unit";
 import { alertOperatorSign, alertThresholdCrossed } from "@/lib/alert/operator";
-import { ruleWatches } from "@/lib/alert/rule-targets";
+import type { liveAlertTargets } from "./alert-targets";
 import { isNowInAlertSilenceWindow } from "@/lib/alert/silence-window";
 import { t } from "@/lib/i18n/service-translations";
 import { isUnmanageable, sampledEndpoint } from "@/lib/monitoring";
@@ -50,10 +50,9 @@ type HealthServer = Awaited<ReturnType<typeof collectAllHealth>>["servers"][numb
 
 export type AlertRuleContext = {
   /** The fleet snapshot of this pass, every server the rules may target. */
-  servers: HealthServer[];
+  targets: ReturnType<typeof liveAlertTargets>;
   /** Incidents still open for the evaluated rules. */
   openFingerprints: ReadonlySet<string>;
-  serverIdsForTeam: (teamId: string) => Promise<Set<string>>;
   session?: TeamSession;
   claim?: SamplingClaim;
 };
@@ -228,8 +227,10 @@ async function evaluateServer(pass: RulePass, server: HealthServer) {
  * and skip its duration window.
  */
 function pruneOutOfScopeStamps(pass: RulePass, targetServers: HealthServer[]) {
+  const keys = Object.keys(pass.matchState);
+  if (!keys.length) return;
   const targetIds = new Set(targetServers.map((s) => s.serverId));
-  for (const key of Object.keys(pass.matchState)) {
+  for (const key of keys) {
     if (!targetIds.has(key)) {
       delete pass.matchState[key];
       pass.dirty = true;
@@ -239,12 +240,7 @@ function pruneOutOfScopeStamps(pass: RulePass, targetServers: HealthServer[]) {
 
 /** Evaluate one rule against the servers it targets and persist what changed. */
 export async function evaluateAlertRule(rule: EvaluatedAlertRule, context: AlertRuleContext) {
-  // A server the rule names is looked at even while it is switched off; a rule for all of them skips those.
-  let targetServers = context.servers.filter((s) => ruleWatches(rule, s.serverId) && (rule.serverIds.length > 0 || s.enabled));
-  if (rule.teamId != null) {
-    const allowed = await context.serverIdsForTeam(rule.teamId);
-    targetServers = targetServers.filter((s) => allowed.has(s.serverId) && (s.sampledTeamId === undefined || s.sampledTeamId === rule.teamId));
-  }
+  const targetServers = await context.targets.forRule(rule);
 
   const matchState = parseAlertMatchState(rule.matchState);
   const pass: RulePass = {
@@ -259,7 +255,7 @@ export async function evaluateAlertRule(rule: EvaluatedAlertRule, context: Alert
 
   // Guard on a non-empty fleet snapshot so a transient empty collectAllHealth()
   // does not wipe in-progress timers.
-  if (context.servers.length > 0 && !context.session) pruneOutOfScopeStamps(pass, targetServers);
+  if (context.targets.hasSamples && !context.session) pruneOutOfScopeStamps(pass, targetServers);
 
   if (pass.dirty || pass.fired) {
     await persistMatchState(

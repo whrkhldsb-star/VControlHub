@@ -18,7 +18,8 @@ vi.mock("../alert-match-state", async (original) => ({
 import { alertMetricUnit, alertValueText } from "@/lib/alert/metric-unit";
 import { browserT } from "@/lib/i18n/browser-translations";
 import { loadBrowserCatalog } from "@/lib/i18n/browser-translations";
-import { evaluateAlertRule, type AlertRuleContext, type EvaluatedAlertRule } from "../alert-rule-evaluation";
+import { evaluateAlertRule, type EvaluatedAlertRule } from "../alert-rule-evaluation";
+import { liveAlertTargets } from "../alert-targets";
 
 const rule = (metric: string, operator: string, threshold: number) => ({
   id: `r-${metric}`, name: metric === "server_offline" ? "服务器离线" : "CPU 使用率过高（≥ 90%）", metric, operator, threshold, durationSeconds: 0,
@@ -26,9 +27,9 @@ const rule = (metric: string, operator: string, threshold: number) => ({
   notifyChannels: ["qq"], playbookIds: [], webhookUrl: null, escalationMinutes: 30, onCallUserIds: [], teamId: null, updatedAt: new Date(), version: "v",
 }) as unknown as EvaluatedAlertRule;
 const evaluate = (metric: string, operator: string, threshold: number, server: Record<string, unknown>) => evaluateAlertRule(rule(metric, operator, threshold), {
-  servers: [{ serverId: "s1", serverName: "dev-box", host: "192.0.2.1", enabled: true, lastCheck: new Date().toISOString(), ...server }],
-  openFingerprints: new Set(), serverIdsForTeam: async () => new Set(["s1"]),
-} as unknown as AlertRuleContext);
+  targets: liveAlertTargets([{ serverId: "s1", serverName: "dev-box", host: "192.0.2.1", status: "healthy", enabled: true, lastCheck: new Date().toISOString(), ...server }]),
+  openFingerprints: new Set(),
+});
 const message = () => open.mock.calls.at(-1)![0].message as string;
 
 beforeEach(() => {

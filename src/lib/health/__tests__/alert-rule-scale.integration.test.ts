@@ -5,6 +5,7 @@ import { configurationDigest, verifiedRulePage } from "@/lib/alert/channel-grant
 import { currentDeliveryChannels } from "@/lib/alert/delivery-intent";
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
+import { liveAlertTargets } from "../alert-targets";
 import { evaluateAlerts } from "../service-alerts";
 
 const { probe, open } = vi.hoisted(() => ({
@@ -59,7 +60,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("alert evalu
     const reads = await countReads(() => evaluateAlerts({ ruleWhere: { teamId } }));
     expect(reads("alert_rules")).toBe(3);
     expect(reads("settings")).toBe(3);
-    expect(reads("servers")).toBe(6); // 405 probes in pages of 200, 1,001 ownership checks in pages of 500.
+    expect(reads("servers")).toBe(4); // Three collection pages and one ownership check for just the 405 sampled hosts.
     expect(probe).toHaveBeenCalledTimes(405);
     expect(open.mock.calls.map(([input]) => [input.ruleId, input.serverId, input.notifyChannels, input.evaluation.version]))
       .toEqual(rules.map((rule, i) => [rule.id, serverId(i), i % 200 === 0 ? ["in_app"] : rule.notifyChannels, configurationDigest(rule)]));
@@ -71,6 +72,28 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("alert evalu
       expect((await verifiedRulePage(local)).map(rule => rule.notifyChannels)).toEqual([["in_app", "telegram"], ["in_app"]]);
     });
     expect(reads("settings")).toBe(0);
+  });
+
+  it("shares a checked team index across named and blanket rules only for the current evaluation", async () => {
+    const userId = "operator";
+    const session = { userId, currentTeamId: teamId, roles: [] };
+    const samples = Array.from({ length: 1_001 }, (_, i) => ({
+      serverId: serverId(i), serverName: serverId(i), enabled: true, host: "localhost", lastCheck: new Date().toISOString(),
+      status: "healthy" as const, sampledTeamId: i === 999 ? "other" : teamId,
+    }));
+    const index = liveAlertTargets(samples, { session });
+    // Moved out after sampling, moved in after sampling, or access withdrawn before the first rule.
+    await prisma.server.update({ where: { id: serverId(998) }, data: { teamId: null } });
+    await prisma.user.create({ data: { id: userId, username: userId, passwordHash: "test" } });
+    await prisma.userServerAccess.create({ data: { userId, serverId: serverId(1_000), canRead: false } });
+    const named = { teamId, serverIds: samples.slice(-4).map(sample => sample.serverId), excludedServerIds: [] };
+    const reads = await countReads(async () => {
+      expect(await index.forRule(named)).toEqual([samples[997]]);
+      expect(await index.forRule({ teamId, serverIds: [], excludedServerIds: [serverId(997)] })).toHaveLength(997);
+    });
+    expect(reads("servers")).toBe(2);
+    await prisma.userServerAccess.create({ data: { userId, serverId: serverId(997), canRead: false } });
+    expect(await liveAlertTargets(samples, { session }).forRule(named)).toEqual([]);
   });
 
   it("rechecks a grant revoked between evaluation and delivery inside the deciding transaction", async () => {

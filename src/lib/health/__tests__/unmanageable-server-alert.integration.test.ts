@@ -7,6 +7,7 @@ import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 import { ALERT_RULE_SELECT, evaluateAlertRule, type AlertRuleContext, type EvaluatedAlertRule } from "../alert-rule-evaluation";
+import { liveAlertTargets } from "../alert-targets";
 
 /**
  * sshd stopped, the port still answers: the platform can run nothing there. The offline rule opens one incident
@@ -28,9 +29,8 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("a server wh
     const rule = { ...stored, version: configurationDigest(await prisma.alertRule.findUniqueOrThrow({ where: { id: ruleId } })), notifyChannels: [] };
     const open = await prisma.alertIncident.findMany({ where: { ruleId, status: { in: ["OPEN", "ACKNOWLEDGED"] } }, select: { fingerprint: true } });
     const context: AlertRuleContext = {
-      servers: [sample(state)] as never,
+      targets: liveAlertTargets([sample(state)] as never),
       openFingerprints: new Set(open.map((incident) => incident.fingerprint)),
-      serverIdsForTeam: async () => new Set([serverId]),
     };
     await evaluateAlertRule(rule as unknown as EvaluatedAlertRule, context);
   };

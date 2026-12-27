@@ -11,7 +11,7 @@
  */
 import { liveCustomerRowsWhere, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { buildAlertFingerprint, openOrRefreshAlertIncident, resolveAlertIncident } from "@/lib/alert/incidents";
-import { ruleWatches } from "@/lib/alert/rule-targets";
+import { indexRuleTargets } from "@/lib/alert/rule-targets";
 import { isNowInAlertSilenceWindow } from "@/lib/alert/silence-window";
 import { prisma } from "@/lib/db";
 import { t } from "@/lib/i18n/service-translations";
@@ -44,13 +44,15 @@ export async function evaluateServiceWatchAlerts(rules: EvaluatedAlertRule[], op
     select: { id: true, name: true, teamId: true },
   });
   const status = await watchedServiceStatus(servers.map(({ id }) => id), now);
+  const selectTargets = indexRuleTargets(servers, server => server.id);
   for (const rule of rules) {
     options.claim?.signal.throwIfAborted();
     if (isNowInAlertSilenceWindow(rule.silenceWindows)) continue;
     const matchState = parseAlertMatchState(rule.matchState);
     let dirty = false;
     let firedAt: Date | null = null;
-    for (const server of servers.filter((candidate) => ruleWatches(rule, candidate.id) && canAlertRuleTargetTeam(rule.teamId, candidate.teamId))) {
+    for (const server of selectTargets(rule)) {
+      if (!canAlertRuleTargetTeam(rule.teamId, server.teamId)) continue;
       const seen = status.get(server.id);
       if (!seen?.known) continue;
       const fingerprint = buildAlertFingerprint(rule.id, server.id, rule.metric);

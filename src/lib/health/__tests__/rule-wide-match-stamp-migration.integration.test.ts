@@ -8,6 +8,7 @@ import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 import { applyMigrationSql } from "@/test/helpers/migration-sql";
 
 import { ALERT_RULE_SELECT, evaluateAlertRule, type AlertRuleContext, type EvaluatedAlertRule } from "../alert-rule-evaluation";
+import { liveAlertTargets } from "../alert-targets";
 
 const CLEARED = "20261221030100_alert_rule_stamps_without_per_server_state";
 const DROPPED = "20261222020100_alert_rules_drop_rule_wide_match_stamp";
@@ -51,9 +52,8 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("alert rules
     const evaluated = { ...await prisma.alertRule.findUniqueOrThrow({ where: { id: before.id }, select: ALERT_RULE_SELECT }),
       version: "w5b", notifyChannels: [] } as unknown as EvaluatedAlertRule;
     const context: AlertRuleContext = {
-      servers: [{ serverId, serverName: serverId, enabled: true, status: "online", cpu: 95, lastCheck: new Date().toISOString() }] as never,
+      targets: liveAlertTargets([{ serverId, serverName: serverId, host: "localhost", enabled: true, status: "healthy", cpu: 95, lastCheck: new Date().toISOString() }]),
       openFingerprints: new Set(),
-      serverIdsForTeam: async () => new Set([serverId]),
     };
     await evaluateAlertRule(evaluated, context);
     expect(await prisma.alertIncident.count({ where: { ruleId: before.id } })).toBe(0);

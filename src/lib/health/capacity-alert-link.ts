@@ -23,7 +23,7 @@ import { liveCustomerRowsWhere, serverTeamWhere, type TeamSession } from "@/lib/
 import { alertValueText } from "@/lib/alert/metric-unit";
 import { alertOperatorSign, alertThresholdCrossed } from "@/lib/alert/operator";
 import { isNowInAlertSilenceWindow } from "@/lib/alert/silence-window";
-import { ruleWatches } from "@/lib/alert/rule-targets";
+import { indexRuleTargets } from "@/lib/alert/rule-targets";
 import { t } from "@/lib/i18n/service-translations";
 import { getCapacityForecast, type CapacityForecastResult } from "./capacity-service";
 import type { CapacityMetricKey, ServerCapacityForecast } from "./capacity-predict";
@@ -136,6 +136,7 @@ export async function evaluateCapacityLinkedAlerts(
   let fired = 0;
   let resolved = 0;
   let skipped = 0;
+  const selectTargets = indexRuleTargets(forecast.servers, server => server.serverId);
 
   for (const rule of capacityRules) {
     options?.claim?.signal.throwIfAborted();
@@ -148,7 +149,7 @@ export async function evaluateCapacityLinkedAlerts(
     // Rule-level lastTriggeredAt is only a UI stamp, never a multi-host cooldown gate: after host A fires, host B
     // still opens its own incident. Spam prevention is per fingerprint in openOrRefreshAlertIncident.
 
-    let targets = forecast.servers.filter((s) => ruleWatches(rule, s.serverId));
+    let targets = selectTargets(rule);
     const allowed = new Set<string>();
     for (let offset = 0; offset < targets.length; offset += 500) {
       options?.claim?.signal.throwIfAborted();

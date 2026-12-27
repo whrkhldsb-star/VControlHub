@@ -18,13 +18,14 @@ import type { SamplingClaim } from "@/lib/monitoring/sampling-claim";
 import { verifiedRulePage } from "@/lib/alert/channel-grants";
 import { escalateOverdueAlertIncidents } from "@/lib/alert/incidents";
 import { retryPendingRecoveries } from "@/lib/alert/recovery-delivery";
-import { ruleServerIdFilter } from "@/lib/alert/rule-targets";
+import { combinedServerIdFilter } from "@/lib/alert/rule-targets";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { createLogger } from "@/lib/logging";
 
 const alertEvalLogger = createLogger("health:alerts");
 
 import { ALERT_RULE_SELECT, evaluateAlertRule, type EvaluatedAlertRule } from "./alert-rule-evaluation";
+import { liveAlertTargets } from "./alert-targets";
 import { collectAllHealth } from "./service-collect";
 import { isNowInAlertSilenceWindow } from "@/lib/alert/silence-window";
 import {
@@ -56,30 +57,14 @@ async function loadEnabledAlertRules(ruleScope: Prisma.AlertRuleWhereInput, clai
   return rules;
 }
 
-/** Server ownership lookups, cached for both explicit targets and whole-customer rules. */
-function teamServerIds(claim?: SamplingClaim) {
-  const cache = new Map<string, Set<string>>();
-  return async function serverIdsForTeam(teamId: string): Promise<Set<string>> {
-    const hit = cache.get(teamId);
-    if (hit) return hit;
-    const rows: Array<{ id: string }> = [];
-    let serverCursor: { id: string } | undefined;
-    do {
-      claim?.signal.throwIfAborted();
-      const page = await prisma.server.findMany({
-        where: { teamId },
-        select: { id: true },
-        orderBy: { id: "asc" },
-        take: 500,
-        ...(serverCursor ? { cursor: serverCursor, skip: 1 } : {}),
-      });
-      rows.push(...page);
-      serverCursor = page.length === 500 ? { id: page[page.length - 1]!.id } : undefined;
-    } while (serverCursor);
-    const set = new Set(rows.map((r) => r.id));
-    cache.set(teamId, set);
-    return set;
-  };
+function collectionScope(rules: EvaluatedAlertRule[]): Prisma.ServerWhereInput {
+  const targets: Prisma.ServerWhereInput[] = [];
+  for (const [teamId, owned] of Map.groupBy(rules, rule => rule.teamId ?? null)) {
+    const id = combinedServerIdFilter(owned);
+    if (teamId === null && !id) return { enabled: true };
+    targets.push({ ...(teamId == null ? {} : { teamId }), ...(id ? { id } : {}) });
+  }
+  return { enabled: true, OR: targets };
 }
 
 /**
@@ -123,13 +108,9 @@ export async function evaluateAlerts(options?: { ruleWhere?: Record<string, unkn
   }
 
   if (!liveRules.length) return finish();
-  const targets = liveRules.map((rule) => {
-    const id = ruleServerIdFilter(rule);
-    return { ...(rule.teamId ? { teamId: rule.teamId } : {}), ...(id ? { id } : {}) };
-  });
   const health = await collectAllHealth(options?.session, {
     includeMonthlyTraffic: false,
-    claim: options?.claim, serverWhere: { enabled: true, ...(targets.some((scope) => !Object.keys(scope).length) ? {} : { OR: targets }) },
+    claim: options?.claim, serverWhere: collectionScope(liveRules),
   });
   // Incidents still open for these rules. Recovery used to be read from the
   // rule's per-server match stamp alone: a stamp lost to a concurrent
@@ -142,7 +123,7 @@ export async function evaluateAlerts(options?: { ruleWhere?: Record<string, unkn
     })).map((incident) => incident.fingerprint),
   );
   const context = {
-    servers: health.servers, openFingerprints, serverIdsForTeam: teamServerIds(options?.claim), session: options?.session, claim: options?.claim,
+    targets: liveAlertTargets(health.servers, options), openFingerprints, session: options?.session, claim: options?.claim,
   };
 
   for (const rule of liveRules) {
