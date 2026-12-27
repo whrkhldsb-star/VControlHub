@@ -90,6 +90,7 @@ export async function claimNextJob(options: ClaimJobOptions) {
   const now = options.now ?? new Date();
   const leaseExpiresAt = futureFrom(now, options.leaseMs ?? DEFAULT_LEASE_MS);
   const maxGlobal = config.job.maxConcurrentGlobal;
+  const maxPerTeam = config.job.maxConcurrentPerTeam;
   const maxPerUser = config.job.maxConcurrentPerUser;
   const maxPerNode = config.job.maxConcurrentPerNode;
   const agingSeconds = Math.max(1, config.job.priorityAgingSeconds ?? 60);
@@ -104,7 +105,7 @@ export async function claimNextJob(options: ClaimJobOptions) {
   const job = await prisma.$transaction(async (tx) => {
     // Serialize count-and-claim only when caps are enabled. Row locks alone
     // cannot protect a shared budget when workers claim different jobs.
-    if (maxGlobal > 0 || maxPerUser > 0 || maxPerNode > 0) {
+    if (maxGlobal > 0 || maxPerTeam > 0 || maxPerUser > 0 || maxPerNode > 0) {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(45085, 0)`;
     }
     if (maxGlobal > 0) {
@@ -117,8 +118,11 @@ export async function claimNextJob(options: ClaimJobOptions) {
           ? Prisma.sql`AND j.type IN (${Prisma.join(options.types)})`
           : Prisma.empty;
       const active = Prisma.sql`r.type NOT IN ('playbook.run', 'archive-extraction-intent') AND r.status = 'RUNNING' AND r."leaseExpiresAt" >= ${now}`;
-      // Apply budgets BEFORE LIMIT. A saturated owner/node must not hide all
-      // eligible work behind the first few queue entries.
+      // Apply budgets before LIMIT so saturated customers cannot hide other work.
+      // The fairness count already covers all creators and job types in each team.
+      const teamBudget = maxPerTeam > 0
+        ? Prisma.sql`AND (j."teamId" IS NULL OR coalesce(running.n, 0) < ${maxPerTeam})`
+        : Prisma.empty;
       const userBudget = maxPerUser > 0 ? Prisma.sql`AND (j."createdBy" IS NULL OR
         (SELECT count(*) FROM jobs r WHERE ${active} AND r."createdBy" = j."createdBy") < ${maxPerUser})` : Prisma.empty;
       const nodeBudget = maxPerNode > 0 ? Prisma.sql`AND (j."targetStorageNodeId" IS NULL OR
@@ -139,7 +143,7 @@ export async function claimNextJob(options: ClaimJobOptions) {
             (j.status = 'PENDING' AND j."availableAt" <= ${now})
             OR (j.status = 'RUNNING' AND j."leaseExpiresAt" < ${now})
           )
-          ${typeClause} ${userBudget} ${nodeBudget}
+          ${typeClause} ${teamBudget} ${userBudget} ${nodeBudget}
         ORDER BY (j.priority::numeric + floor(greatest(extract(epoch FROM (${now}::timestamp - j."availableAt")), 0) / ${agingSeconds})) DESC,
           coalesce(running.n, 0) ASC,
           j."availableAt" ASC, j."createdAt" ASC, j.id ASC

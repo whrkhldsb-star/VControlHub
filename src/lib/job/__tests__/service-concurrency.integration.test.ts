@@ -19,6 +19,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("durable que
   beforeEach(async () => {
     vi.stubEnv("JOB_PRIORITY_AGING_SECONDS", "60");
     vi.stubEnv("JOB_MAX_CONCURRENT_GLOBAL", "0");
+    vi.stubEnv("JOB_MAX_CONCURRENT_PER_TEAM", "0");
     vi.stubEnv("JOB_MAX_CONCURRENT_PER_USER", "0");
     vi.stubEnv("JOB_MAX_CONCURRENT_PER_NODE", "0");
     await prisma.job.createMany({ data: Array.from({ length: 40 }, (_,index) => ({
@@ -26,7 +27,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("durable que
     })) });
   });
   afterEach(async () => {
-    await prisma.job.deleteMany({ where: { type: prefix } });
+    await prisma.job.deleteMany({ where: { type: { in: [prefix, `${prefix}-other`] } } });
     vi.unstubAllEnvs();
   });
   afterAll(async () => {
@@ -77,6 +78,32 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("durable que
     const free = await prisma.job.create({ data: { type: prefix, title: "eligible tail", payload: {}, priority: -1 } });
     const next = await claim("available-worker");
     expect(next?.id).toBe(free.id);
+  });
+
+  it("shares a customer's slot across creators and workers while other customers and platform jobs proceed", async () => {
+    vi.stubEnv("JOB_MAX_CONCURRENT_PER_TEAM", "1");
+    const busy = `${prefix}-busy`;
+    const idle = `${prefix}-idle`;
+    await prisma.team.createMany({ data: [busy, idle].map(id => ({ id, slug: id, name: id })) });
+    await prisma.job.updateMany({ where: { type: prefix }, data: { teamId: busy, priority: 100 } });
+    const requests = Array.from({ length: 12 }, (_, index) => claim(`worker-${index}`));
+    const claimed = (await Promise.all(requests)).filter(job => job !== null);
+    expect(claimed).toHaveLength(1);
+    const first = claimed[0];
+    // The same customer is full even for another worker type or work without a creator.
+    await prisma.job.updateMany({ where: { type: prefix, status: "PENDING" }, data: { createdBy: null } });
+    const anotherType = `${prefix}-other`;
+    const otherWorker = () => claimNextJob({ workerId: "other-worker", types: [anotherType] });
+    await prisma.job.createMany({ data: [busy, idle, null, null].map((teamId, index) => ({
+      teamId, type: anotherType, title: "competing work", priority: 4 - index, payload: {},
+    })) });
+    expect(await otherWorker()).toMatchObject({ teamId: idle });
+    expect(await otherWorker()).toMatchObject({ teamId: null });
+    expect(await otherWorker()).toMatchObject({ teamId: null });
+    expect(await otherWorker()).toBeNull();
+    expect(await claim("blocked")).toBeNull();
+    await prisma.job.update({ where: { id: first.id }, data: { leaseExpiresAt: new Date(0), priority: 200 } });
+    expect(await claim("replacement")).toMatchObject({ id: first.id, attempts: 2 });
   });
 
   it("ages waiting low-priority work ahead of fresh high-priority jobs", async () => {

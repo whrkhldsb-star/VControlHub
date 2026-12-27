@@ -362,7 +362,7 @@ export const config = {
   /**
    * Durable job concurrency.
    *
-   * All three caps default to 0 (= unlimited) so existing deployments
+   * All caps default to 0 (= unlimited) so existing deployments
    * keep working without any env change. Enabled caps serialize budget checks
    * and claims with a PostgreSQL transaction advisory lock. Saturated owners
    * are filtered before candidate selection. Waiting work gains one priority
@@ -370,6 +370,7 @@ export const config = {
    */
   job: {
     get maxConcurrentGlobal(): number { return readInt("JOB_MAX_CONCURRENT_GLOBAL", 0); },
+    get maxConcurrentPerTeam(): number { return readInt("JOB_MAX_CONCURRENT_PER_TEAM", 0); },
     get maxConcurrentPerUser(): number { return readInt("JOB_MAX_CONCURRENT_PER_USER", 0); },
     get maxConcurrentPerNode(): number { return readInt("JOB_MAX_CONCURRENT_PER_NODE", 0); },
     get priorityAgingSeconds(): number { return readInt("JOB_PRIORITY_AGING_SECONDS", 60); },
