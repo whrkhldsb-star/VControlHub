@@ -201,6 +201,12 @@ export async function DashboardContent({ sessionPath }: { sessionPath: "/" | "/d
     }),
     (permission) => sessionHasPermission(session, permission),
   );
+  const setupChecklist = (
+    <DashboardSetupChecklist
+      items={setupItems}
+      canCheckHealth={isGlobalTeamManager(session) && sessionHasPermission(session, "health:read")}
+    />
+  );
   // Named the way their own pages name them, in the viewer's language: incidents store English text for the
   // outbound channels, and a backup task's stored title reads "DATABASE backup".
   const translate = (key: string, vars?: Record<string, string | number>) => t(key, locale, vars);
@@ -247,10 +253,10 @@ export async function DashboardContent({ sessionPath }: { sessionPath: "/" | "/d
         canReadTasks={canReadTasks}
         setupPending={countPendingSetupItems(setupItems)}
       />
-      {firstRun ? <DashboardSetupChecklist items={setupItems} /> : null}
+      {firstRun ? setupChecklist : null}
       <DashboardAttention checks={attentionChecks} checkedAt={formatShortTime(checkedAt, locale)} serverState={serverState} />
       <DashboardAnnouncements items={dashboardAnnouncements} total={announcements.length} />
-      {firstRun ? null : <DashboardSetupChecklist items={setupItems} />}
+      {firstRun ? null : setupChecklist}
       <DashboardStatsSection
         storage={{
           serverTotal: servers.length,

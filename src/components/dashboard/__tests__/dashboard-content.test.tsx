@@ -177,6 +177,23 @@ describe("DashboardContent role visibility", () => {
     expect(getBackupSetup).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    { admin: true, health: true },
+    { admin: true, health: false },
+    { admin: false, health: true },
+  ])("offers the platform self-check only with platform and health access ($admin, $health)", async ({ admin, health }) => {
+    vi.mocked(requireSession).mockResolvedValueOnce({
+      userId: "setup", username: "setup", roles: admin ? ["admin"] : [], currentTeamId: "team_1", mustChangePassword: false,
+      permissions: health ? ["server:write", "health:read"] : ["server:write"],
+    });
+    render(<I18nProvider initialLocale="en">{await DashboardContent({ sessionPath: "/dashboard" })}</I18nProvider>);
+    const checklist = await screen.findByRole("region", { name: "First-setup checklist" });
+    const link = within(checklist).queryByRole("link", { name: "System self-check" });
+    if (admin && health) expect(link).toHaveAttribute("href", "/health");
+    else expect(link).toBeNull();
+    expect(apiGetMock).not.toHaveBeenCalledWith("/api/system-health", expect.anything());
+  });
+
   it("shows aggregate health trends without disclosing the server inventory", async () => {
     vi.mocked(requireSession).mockResolvedValueOnce({
       userId: "health", username: "health", roles: [], permissions: ["health:read"], currentTeamId: "team_1", mustChangePassword: false,

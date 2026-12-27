@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useI18n } from "@/lib/i18n/use-locale";
 import type { SetupChecklistItem } from "@/lib/dashboard/setup-checklist";
 import { countPendingSetupItems } from "@/lib/dashboard/setup-checklist";
-import { ActionButton } from "@/components/action-button";
+import { ActionButton, ButtonLink } from "@/components/action-button";
 import { writeLocalStorageValue } from "@/lib/browser-storage";
 import { useBrowserStorageSnapshot } from "@/lib/hooks/use-browser-storage-snapshot";
 import { Check } from "@/components/icons";
@@ -48,9 +48,10 @@ export function SetupChecklistReopenButton({ pending }: { pending: number }) {
 
 type Props = {
   items: SetupChecklistItem[];
+  canCheckHealth?: boolean;
 };
 
-export function DashboardSetupChecklist({ items }: Props) {
+export function DashboardSetupChecklist({ items, canCheckHealth }: Props) {
   const { t } = useI18n();
   const dismissed = useSetupChecklistDismissed();
 
@@ -89,13 +90,14 @@ export function DashboardSetupChecklist({ items }: Props) {
             {t("dashboard.setup.description", { count: pending })}
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <div className="hidden items-center gap-2 text-xs tabular-nums text-[var(--text-muted)] sm:flex" aria-hidden="true">
             <span className="h-1.5 w-24 overflow-hidden rounded-full bg-[var(--surface-elevated)]">
               <span className="block h-full rounded-full bg-[var(--color-action)]" style={{ width: `${Math.round((done / Math.max(items.length, 1)) * 100)}%` }} />
             </span>
             {done}/{items.length}
           </div>
+          {canCheckHealth && <ButtonLink variant="outline" href="/health">{t("healthPage.ui.selfCheck")}</ButtonLink>}
           <ActionButton variant="ghost" onClick={dismiss}>
             {t("dashboard.setup.dismiss")}
           </ActionButton>
