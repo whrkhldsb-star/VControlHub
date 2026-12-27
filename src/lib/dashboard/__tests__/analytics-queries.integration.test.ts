@@ -164,6 +164,32 @@ describe.skipIf(!RUN)("dashboard analytics, grouped in PostgreSQL", () => {
       .toMatchObject({ count: 1, latest: { id: allowed.id, title: allowed.id } });
   });
 
+  it("keeps all outcomes at a download page boundary and checks grants on later pages", async () => {
+    const id = randomUUID();
+    const account = { ...session, currentTeamId: id, username: owner, mustChangePassword: false, permissions: ["storage:read" as const] };
+    await prisma.team.create({ data: { id, name: id, slug: id } });
+    await prisma.server.create({ data: { id, name: id, teamId: id, host: "test.invalid", username: "fixture" } });
+    await prisma.storageNode.create({ data: {
+      serverId: id, teamId: id, name: id, driver: "SFTP", basePath: "/data",
+      accessGrants: { create: { userId: owner, pathPrefix: "visible", canRead: true } },
+    } });
+    await prisma.$executeRaw`
+      INSERT INTO download_tasks(id, url, "serverId", "teamId", "targetPath", "createdAt", "updatedAt")
+      SELECT ${id} || i, 'https://test.invalid/a', ${id}, ${id}, '/data/hidden/' || i, ${hourA}, ${hourA}
+      FROM generate_series(1, 3999) AS i`;
+    const task = { teamId: id, serverId: id, url: "https://test.invalid/a", createdAt: hourA, targetPath: "/data/visible/a" };
+    await prisma.downloadTask.createMany({ data: [
+      { ...task, status: "RUNNING" }, { ...task, status: "COMPLETED" },
+      { ...task, status: "COMPLETED" }, { ...task, status: "FAILED", targetPath: "/data/visible/b" },
+      { ...task, status: "PENDING", targetPath: "/data/zzz" },
+    ] });
+    const totals = { RUNNING: 1, COMPLETED: 2, FAILED: 1 };
+    expect((await downloadSummary(account)).totals).toEqual(totals);
+    expect(await downloadSummary(account, since)).toEqual({
+      totals, days: [{ date: appTimeZoneDateKey(hourA), completed: 2, running: 1, failed: 1, pending: 0 }],
+    });
+  });
+
   it("counts beyond the approval and target preview limits within the visible server scope", async () => {
     const initiator = prefix + "_manual%";
     await prisma.commandRequest.createMany({ data: Array.from({ length: 501 }, (_, i) => ({
