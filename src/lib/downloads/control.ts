@@ -12,6 +12,7 @@ import { t, type Locale } from "@/lib/i18n/service-translations";
 import { logError } from "@/lib/logging";
 import { buildSshParamsFromServer } from "@/lib/ssh/client";
 import { directEndpointChanged, directLaunchReceipt } from "./direct-identity";
+import { changeRelaySpeed, DownloadBandwidthBusy } from "./bandwidth";
 import { DownloadOutcomeError } from "./outcome-error";
 import { completeDirectDownload } from "./direct-publication";
 import { enqueueDownloadExecutionJob } from "./execution-worker";
@@ -90,17 +91,14 @@ export async function controlDownloadTask(session: SessionPayload, body: z.infer
       const targetGid = task.url && isMagnetLink(task.url)
         ? (await relayContentStatus(task.aria2Gid)).gid
         : task.aria2Gid;
-      await changeOption(targetGid, {
-        "max-download-limit": `${maxSpeedKb}K`,
+      const changed = await changeRelaySpeed(task, maxSpeedKb, async speed => {
+        await changeOption(targetGid, { "max-download-limit": `${speed}K` });
       });
-      const changed = await prisma.downloadTask.updateMany({
-        where: { ...whileActive(taskId), aria2Gid: task.aria2Gid },
-        data: { maxSpeedKb },
-      });
-      if (!changed.count) throw new DownloadOutcomeError("CONFLICT", t("apiDownloads.taskNotActive", locale));
+      if (!changed) throw new DownloadOutcomeError("CONFLICT", t("apiDownloads.taskNotActive", locale));
       return { success: true };
     } catch (err) {
       if (err instanceof DownloadOutcomeError) throw err;
+      if (err instanceof DownloadBandwidthBusy) throw new DownloadOutcomeError("CONFLICT", t("apiDownloads.bandwidthBusy", locale));
       logError("[DownloadAPI] Per-task speed limit failed:", err);
       throw new AppError({ code: "INTERNAL_ERROR", message: t("apiDownloads.setSpeedFailed", locale), status: 500 });
     }

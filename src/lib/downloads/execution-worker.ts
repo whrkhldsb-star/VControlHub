@@ -14,6 +14,7 @@ import { failRelayTask, reconcileStaleRunningDownloadTasks } from "./reconcile";
 import { executionRefusal, loadExecutionActor } from "@/lib/auth/execution-actor";
 import { downloadNotificationSource, deriveDownloadFileNameFromUrl, isMagnetLink } from "./helpers";
 import { downloadWriteCapacity } from "./write-capacity";
+import { DownloadBandwidthBusy } from "./bandwidth";
 import { attachDownloadJob, DOWNLOAD_EXECUTION_JOB_TYPE } from "./job-link";
 import { encodeStructuredMessage, limitStoredMessage } from "@/lib/i18n/structured-message";
 import { createLogger } from "@/lib/logging";
@@ -324,7 +325,7 @@ async function handleClaimedJob({ job, claim, signal, reportProgress }: JobConte
     } else {
       await executeDirectDownload({
         taskId: payload.taskId, server: serverForExec, url: task.url, targetPath: task.targetPath, fileName: task.fileName,
-        userId: payload.userId ?? task.createdBy ?? undefined, sourceResolution: payload.sourceResolution, limits, maxSpeedKb: task.maxSpeedKb, signal,
+        userId: payload.userId ?? task.createdBy ?? undefined, sourceResolution: payload.sourceResolution, limits, maxSpeedKb: task.maxSpeedKb, signal, claim,
       });
     }
 
@@ -343,6 +344,7 @@ async function handleClaimedJob({ job, claim, signal, reportProgress }: JobConte
     return { result: { taskId, mode, status: outcome.status === "COMPLETED" ? "completed" : "dispatched" } };
   } catch (error) {
     if (error instanceof LeaseLostError || signal.aborted) throw new LeaseLostError(job.id);
+    if (error instanceof DownloadBandwidthBusy) return { deferUntil: new Date(Date.now() + 30_000) };
     const message = error instanceof Error ? error.message : String(error);
     // A dispatch exception can arrive after the executor recorded a final business outcome.
     const postTask = await loadTaskRow(taskId);

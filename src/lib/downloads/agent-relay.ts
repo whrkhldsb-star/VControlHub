@@ -22,6 +22,7 @@ import {
 } from "@/lib/storage";
 import { agentPublishGuard } from "@/lib/storage/agent";
 import { lockDownloadClaim, updateClaimedDownload, type DownloadClaim } from "./claim";
+import { startDownload } from "./bandwidth";
 import { completedDownloadBytes } from "./dto";
 import { toJsonDto } from "@/lib/format/bigint-json";
 import { downloadWriteCapacity } from "./write-capacity";
@@ -147,7 +148,7 @@ async function fetchToDisk(input: HttpDownload, name: string, localPath: string,
 export async function receiveAgentHttpDownload(input: HttpDownload) {
   const { taskId, signal } = input;
   const where = { id: taskId, agentStorageNodeId: input.publishSftp ? null : input.nodeId, serverId: input.serverId, status: "RUNNING" as const };
-  const claimed = await updateClaimedDownload(input.claim, signal, { where: { ...where, status: { in: ["RUNNING", "PENDING"] } },
+  const claimed = await startDownload(input.claim, signal, input.maxSpeedKb, { where: { ...where, status: { in: ["RUNNING", "PENDING"] } },
     data: { status: "RUNNING", progress: encodeStructuredMessage({ code: "backend.downloads.progress.downloading" }) } });
   if (!claimed.count) return;
   const task = await prisma.downloadTask.findUniqueOrThrow({ where: { id: taskId }, select: { createdBy: true, teamId: true, transferManifest: true, agentRootIdentity: true } });
@@ -180,7 +181,7 @@ export async function receiveAgentHttpDownload(input: HttpDownload) {
     const alreadyOnAgent = file && !cached && !input.publishSftp && task.agentRootIdentity
       && await createAgentFileClient(input.nodeId, input.serverId, task.agentRootIdentity).matches(target, file.size, file.sha256);
     if (!file || (!cached && !alreadyOnAgent)) {
-      const downloaded = await fetchToDisk(input, name, localPath, active);
+      const downloaded = await fetchToDisk({ ...input, maxSpeedKb: claimed.maxSpeedKb }, name, localPath, active);
       if (file && (file.sha256 !== downloaded.sha256 || file.size !== downloaded.size || file.name !== name)) throw new Error("Download changed during retry");
       file ??= downloaded;
       await link(localPath, path.join(root, file.sha256)).catch(error => {

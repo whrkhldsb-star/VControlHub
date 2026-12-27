@@ -5,6 +5,7 @@
 import { localizeStoredSentence } from "@/lib/i18n/stored-sentences";
 import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { lockDownloadClaim, updateClaimedDownload, type DownloadClaim } from "./claim";
+import { DownloadBandwidthBusy, startDownload } from "./bandwidth";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { prepareTrackerEgress } from "./tracker-egress";
 import { relayContentStatus } from "./relay-status";
@@ -176,11 +177,12 @@ async function resumeRelayDownload(run: RelayRun, current: RelayTaskRow): Promis
 async function claimRelayDownload(run: RelayRun): Promise<boolean> {
   let reservedGid = randomBytes(8).toString("hex");
   run.signal?.throwIfAborted();
-  const claimed = await run.update({
+  const claimed = await startDownload(run.claim, run.signal, run.maxSpeedKb, {
     where: { id: run.taskId, status: "PENDING", aria2Gid: null },
     data: { status: "RUNNING", aria2Gid: reservedGid, transferManifest: { phase: "reserved", deadline: Date.now() + 7200_000 }, progress: encodeStructuredMessage({ code: "backend.downloads.progress.relayStarting" }) },
   });
 
+  run.maxSpeedKb = claimed.maxSpeedKb;
   const current = claimed.count ? null : await prisma.downloadTask.findUnique({
     where: { id: run.taskId }, select: { status: true, aria2Gid: true, transferManifest: true },
   });
@@ -303,6 +305,7 @@ export async function executeAria2RelayDownload(input: {
     if (!completion) return;
     await publishCompletedRelay(run, completion.torrentFiles);
   } catch (error) {
+    if (error instanceof DownloadBandwidthBusy) throw error;
     await failRelay(run, error);
   } finally { run.trackerEgress?.close(); }
 }

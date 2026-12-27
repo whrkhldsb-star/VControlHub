@@ -36,6 +36,10 @@ The durable PostgreSQL work queue (`Job`) and its event history (`JobEvent`). A 
 
 `GET /api/jobs/backlog` requires `audit:read` and counts rows in the selected live customer scope. The worker view covers all live customers and unassigned jobs. One PostgreSQL snapshot supplies totals and up to twenty job types ordered by pending, running and failed work combined. `pending` splits into `ready` (due now) and `scheduled` (future availability, including retries). `oldestReadyMs` is null if none are due. `expiredLease` is part of `running`. Last-hour counts use retained completed and failed rows whose `completedAt` falls in the preceding 60 minutes, including both endpoints.
 
+## Download admission
+
+`DOWNLOAD_MAX_KIB_PER_SECOND_PER_TEAM` (default 0, unlimited) budgets source downloads in KiB/s per customer. A start takes the smaller of the requested speed and the free budget, persisted as `DownloadTask.maxSpeedKb` in the same transaction as its running state. Without a free share the worker defers the job for 30 seconds. The reservation follows the task, including detached curl processes and paused aria2 transfers, until it settles. Running tasks launched before the limit was enabled keep their current rate. An unlimited one occupies the whole budget. Speed changes reserve increases before contacting aria2 and release decreases after acknowledgement.
+
 ## Runner contract
 
 Enqueue single-server work with `targetServerId`. Event access, task pages, totals and Quick Services check the current server grants in the query that reads the jobs. A requester can lose access after enqueue. A job without a target is hub work only when neither its payload (`serverId`) nor its type (downloads, VPS backups, Quick Service work on a remote instance) names a server: deleting a server clears its jobs' target, and they stay hidden from customer users. Only an explicit hub instance identifies local Quick Service work. A retried download retains its original attempt's server binding. Job status shared with service peers excludes private failure details.

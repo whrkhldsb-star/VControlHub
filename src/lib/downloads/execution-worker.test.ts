@@ -297,7 +297,7 @@ describe("download execution durable job worker", () => {
         userId: "u-1",
         sourceResolution: { hostname: "example.com", address: "93.184.216.34", port: 443 },
         limits: LIMITS,
-        // The task's speed limit travels to curl on the VPS (the form offered it for direct downloads too).
+        claim: expect.objectContaining({ id: "job-dl-1", attempts: 1 }),
         maxSpeedKb: null,
         signal: expect.any(AbortSignal),
       });

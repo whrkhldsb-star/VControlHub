@@ -1,6 +1,9 @@
 import { localizeStoredSentence } from "@/lib/i18n/stored-sentences";
 import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { directEndpointIdentity, directLaunchReceipt } from "./direct-identity";
+import { DownloadBandwidthBusy, startDownload } from "./bandwidth";
+import type { DownloadClaim } from "./claim";
+import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { logError } from "@/lib/logging";
@@ -51,8 +54,9 @@ export async function executeDirectDownload(input: {
   sourceResolution?: DownloadSourceResolution;
   /** The creator's storage limits; the remote script enforces the largest allowed size. */
   limits?: StorageWriteCapacity;
-  /** The task's speed limit in KB/s, applied by curl on the VPS. */
+  /** The task's speed limit in KiB/s, applied by curl on the VPS. */
   maxSpeedKb?: number | null;
+  claim?: DownloadClaim;
   signal?: AbortSignal;
 }) {
   const { taskId, server, url, targetPath, fileName, userId, sourceResolution, limits, maxSpeedKb, signal } = input;
@@ -77,7 +81,7 @@ export async function executeDirectDownload(input: {
     // the same target file before the CAS could reject it; the loser then had to
     // race to kill an already-writing orphan. Claiming first makes the spawn
     // exclusive to the winner.
-    const claimed = await prisma.downloadTask.updateMany({
+    const claimed = await startDownload(input.claim, signal, maxSpeedKb, {
       where: { id: taskId, status: "PENDING" },
       data: { status: "RUNNING", transferManifest: reserved, progress: encodeStructuredMessage({ code: "backend.downloads.progress.directStarting" }) },
     });
@@ -138,7 +142,7 @@ export async function executeDirectDownload(input: {
       fileName: finalName,
       sourceResolution: resolved.resolution ?? sourceResolution,
       maxBytes: limits ? largestAllowedWrite(limits) : null,
-      maxSpeedKb: maxSpeedKb ?? null,
+      maxSpeedKb: claimed.maxSpeedKb ?? null,
     });
     signal?.throwIfAborted();
     spawnAttempted = true;
@@ -171,6 +175,7 @@ export async function executeDirectDownload(input: {
     }
   } catch (error) {
     if (signal?.aborted) throw signal.reason;
+    if (error instanceof DownloadBandwidthBusy || error instanceof LeaseLostError) throw error;
     if (recoveringReservation || awaitingLaunchReceipt) throw error;
     logError("[DownloadAPI] Direct download execution failed:", error instanceof Error ? localizeStoredSentence(error.message, "en") : error);
     // The remote process is detached by design. If a local indexing or database
