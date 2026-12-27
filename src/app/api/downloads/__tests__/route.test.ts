@@ -41,10 +41,10 @@ const {
   prismaMock: {
     userStorageAccess: { findMany: vi.fn() },
     // A download's destination node, read for its quota and its recycle bin.
-    storageNode: { findUnique: vi.fn(async () => ({ driver: "SFTP", basePath: "/srv/cloud", server: { operatingSystem: "LINUX" } })) },
+    storageNode: { findMany: vi.fn(async () => [serverFixture().storageNode]), findUnique: vi.fn(async () => ({ driver: "SFTP", basePath: "/srv/cloud", server: { operatingSystem: "LINUX" } })) },
     $queryRaw: vi.fn(),
     $transaction: vi.fn(),
-    server: { findUnique: vi.fn() },
+    server: { findUnique: vi.fn(), findMany: vi.fn(async () => [{ id: "srv_1" }]) },
     downloadTask: {
       create: vi.fn(),
       findMany: vi.fn(),
@@ -104,6 +104,8 @@ vi.mock("@/lib/http/rate-limit-presets", async (importOriginal) => ({
 vi.mock("@/lib/storage/access-control", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/storage/access-control")>();
   return {
+    getStorageAccessCapabilities: actual.getStorageAccessCapabilities,
+    getStorageAccessCapabilityKey: actual.getStorageAccessCapabilityKey,
     STORAGE_ACCESS_DENIED_REASONS: actual.STORAGE_ACCESS_DENIED_REASONS,
     largestAllowedWrite: actual.largestAllowedWrite,
     assertStorageAccess: assertStorageAccessMock,
@@ -662,8 +664,6 @@ describe("/api/downloads", () => {
         batchUrls: null,
       },
     ]);
-    assertStorageAccessMock.mockImplementation(async () => ({ allowed: true }));
-
     const response = await GET(new Request("https://example.com/api/downloads"));
 
     expect(response.status).toBe(200);
@@ -676,14 +676,8 @@ describe("/api/downloads", () => {
     const body = await response.json();
     expect(body.tasks.map((task: { id: string }) => task.id)).toEqual(["owned_task", "shared_task"]);
     expect(tellStatusMock).not.toHaveBeenCalledWith("gid_private");
-    expect(assertStorageAccessMock).toHaveBeenCalledWith(expect.objectContaining({
-      session,
-      storageNodeId: "store_1",
-      relativePath: "shared/file.iso",
-      operation: "read",
-    }));
-    assertStorageAccessMock.mockReset();
-    assertStorageAccessMock.mockResolvedValue({ allowed: true });
+    expect(prismaMock.storageNode.findMany).toHaveBeenCalledOnce();
+    expect(assertStorageAccessMock).not.toHaveBeenCalled();
   });
 
   it("prefilters download list by active customer for non-admin sessions", async () => {
@@ -714,11 +708,13 @@ describe("/api/downloads", () => {
     const visible = Array.from({ length: 99 }, (_, i) => row("readable-" + i, "/srv/cloud/public"));
     prismaMock.downloadTask.findMany.mockResolvedValueOnce([...visible, row("private-1", "/srv/cloud/private"), row("private-2", "/srv/cloud/private")])
       .mockResolvedValueOnce([row("boundary", "/srv/cloud/public"), row("next", "/srv/cloud/public")]);
-    assertStorageAccessMock.mockImplementation(async ({ relativePath }) => relativePath === "public" ? { allowed: true } : { allowed: false, reason: "no_access" });
+    sessionHasPermissionMock.mockImplementation((_s, permission) => permission !== "storage:manage-node");
+    prismaMock.userStorageAccess.findMany.mockResolvedValue([{ storageNodeId: "store_1", pathPrefix: "public", canRead: true }]);
     const response = await GET(new Request("https://example.com/api/downloads"));
     const body = await response.json();
     expect(body.tasks).toHaveLength(100);
     expect(body.nextCursor).toBe("boundary");
+    expect(prismaMock.userStorageAccess.findMany).toHaveBeenCalledTimes(2);
     expect(JSON.stringify(body)).not.toContain("private-");
   });
 

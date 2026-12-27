@@ -45,7 +45,7 @@ export async function GET(request: Request) {
   const locale = await getServerLocale();
   return withApiRoute(
     request,
-    { permission: "storage:read", optionalTokenPermissions: ["storage:manage-node"], rateLimit: GENERAL_READ_LIMIT, errorMessage: t("apiDownloads.fetchTasksFailed", locale) },
+    { permission: "storage:read", optionalTokenPermissions: ["storage:manage-node", "storage:write", "storage:delete"], rateLimit: GENERAL_READ_LIMIT, errorMessage: t("apiDownloads.fetchTasksFailed", locale) },
     async ({ session }) => {
       const filters = parseSearchParams(request, downloadFiltersSchema);
       return jsonResponse(await listDownloadTasks(session, filters, locale));

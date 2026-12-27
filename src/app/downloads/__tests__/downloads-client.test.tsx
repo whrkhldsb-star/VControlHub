@@ -13,6 +13,7 @@ const servers: ServerOption[] = [
 ];
 
 const runningTask = {
+  canControl: true, canDelete: true,
   id: "dl_1",
   url: "https://example.com/a.iso",
   serverId: "srv_1",
@@ -112,6 +113,17 @@ describe("DownloadsClient", () => {
     expect(await screen.findByText(next.url)).toBeInTheDocument();
     expect(screen.getByText(runningTask.url)).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("shows only the actions allowed on each download even when creation is allowed", async () => {
+    const readOnly = { ...runningTask, canControl: false, canDelete: false };
+    const writable = { ...runningTask, id: "failed", status: "FAILED", canDelete: false };
+    vi.mocked(api.get).mockResolvedValue({ tasks: [readOnly, writable] });
+    render(<DownloadsClient servers={servers} canManage canManageNode />);
+    const [first, second] = await screen.findAllByRole("article");
+    expect(within(first!).queryByRole("button")).toBeNull();
+    expect(within(second!).getByRole("button", { name: "重试" })).toBeInTheDocument();
+    expect(within(second!).queryByRole("button", { name: "删除记录" })).toBeNull();
   });
 
   it("surfaces download action failures and keeps the task visible", async () => {

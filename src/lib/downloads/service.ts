@@ -13,7 +13,8 @@ import { publicDownloadFields, storedByteCount } from "./dto";
 import { toJsonDto } from "@/lib/format/bigint-json";
 import { buildProgressText, deriveDownloadFileNameFromUrl } from "./helpers";
 import { relayContentStatus } from "./relay-status";
-import { canAccessDownloadTask, taskDownloadAccess, taskTargetRelativePath } from "./route-helpers";
+import { taskDownloadAccess, taskTargetRelativePath } from "./route-helpers";
+import { downloadPermissions, evaluateDownloadTargetsReadable } from "./visibility";
 import { getDownloadTargetRelativePath } from "./target-path";
 
 const RECENT_DOWNLOADS_SHOWN = 8;
@@ -52,7 +53,9 @@ export async function listRecentDownloads(session: SessionPayload) {
   let cursor: string | undefined;
   do {
     const tasks = await page(cursor);
-    const flags = await Promise.all(tasks.map(task => canAccessDownloadTask({ session, task, operation: "read" })));
+    const flags = await evaluateDownloadTargetsReadable(tasks.map(task => ({
+      targetPath: task.targetPath, storageNode: task.server?.storageNode ?? null,
+    })), session);
     visibleTasks.push(...tasks.filter((_, i) => flags[i]).slice(0, RECENT_DOWNLOADS_SHOWN - visibleTasks.length));
     cursor = tasks.length === RECENT_DOWNLOADS_SCAN ? tasks.at(-1)?.id : undefined;
   } while (cursor && visibleTasks.length < RECENT_DOWNLOADS_SHOWN);
@@ -120,8 +123,13 @@ export async function listDownloadTasks(session: SessionPayload, filters: z.infe
   do {
     const rows = await page(after);
     const tasks = rows.map(resolveTaskDrive);
-    const flags = await Promise.all(tasks.map(task => canAccessDownloadTask({ session, task, operation: "read" })));
-    visibleTasks.push(...tasks.filter((_, index) => flags[index]));
+    const permissions = await downloadPermissions(tasks.map(downloadTask => ({
+      downloadTask, targetPath: downloadTask.targetPath, storageNode: downloadTask.server?.storageNode ?? null,
+    })), session);
+    for (const [index, task] of tasks.entries()) {
+      const access = permissions[index];
+      if (access) visibleTasks.push({ ...task, ...access });
+    }
     after = rows.length === DOWNLOAD_PAGE_SIZE + 1 ? rows.at(-1)?.id : undefined;
   } while (after && visibleTasks.length <= DOWNLOAD_PAGE_SIZE);
   const nextCursor = visibleTasks.length > DOWNLOAD_PAGE_SIZE ? visibleTasks[DOWNLOAD_PAGE_SIZE - 1]!.id : null;

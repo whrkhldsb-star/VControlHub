@@ -12,9 +12,9 @@ const { prismaMock, withApiRouteMock } = vi.hoisted(() => ({
 vi.mock("@/lib/db", () => ({ prisma: prismaMock }));
 vi.mock("@/lib/auth/api-guard", () => ({ withApiRoute: withApiRouteMock }));
 vi.mock("@/lib/auth/authorization", () => ({ sessionHasPermission: () => false }));
-vi.mock("@/lib/downloads/route-helpers", () => ({
-  // Tasks under a path the account has no grant on are hidden from it.
-  canAccessDownloadTask: async ({ task }: { task: { id: string } }) => !task.id.startsWith("hidden"),
+vi.mock("@/lib/downloads/visibility", () => ({
+  evaluateDownloadTargetsReadable: async (targets: { targetPath: string }[]) =>
+    targets.map(target => target.targetPath === "/srv/cloud/releases"),
 }));
 
 import { GET } from "../route";
@@ -87,7 +87,7 @@ describe("GET /api/downloads/recent", () => {
       id,
       url: `https://example.com/${id}.zip`,
       fileName: `${id}.zip`,
-      targetPath: "/srv/cloud/releases",
+      targetPath: id.startsWith("hidden") ? "/srv/cloud/private" : "/srv/cloud/releases",
       updatedAt: new Date(Date.UTC(2026, 6, 14, 10, 59 - minute)),
       server: { storageNode: { id: "node_1", name: "Storage", driver: "SFTP", basePath: "/srv/cloud" } },
     });

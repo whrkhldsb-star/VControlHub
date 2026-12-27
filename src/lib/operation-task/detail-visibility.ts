@@ -1,8 +1,7 @@
 import { DownloadTaskStatus, JobStatus, type Prisma } from "@prisma/client";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { isGlobalTeamManager, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
-import { prisma } from "@/lib/db";
-import { downloadCapabilities, selectedDownloadDrive, type DownloadDestination } from "@/lib/downloads";
+import { downloadPermissions, selectedDownloadDrive, type DownloadDestination } from "@/lib/downloads";
 import { byteProgressPercent } from "@/lib/format/bytes";
 import { backupRecordHref, downloadTaskHref } from "@/lib/ui/deep-links";
 import type { OperationTask } from "./dto";
@@ -203,29 +202,14 @@ export async function visibleDownloadLinks(
   items: Array<DownloadDestination & { downloadTask: { status: string; serverId?: string; id?: string } }>,
   session: TeamSession,
 ): Promise<Array<SourceLinks | null>> {
-  const caps = await downloadCapabilities(items, session);
-  const write = sessionHasPermission(session, "storage:write");
-  const candidates = new Map<number, string>();
-  const links = items.map(({ downloadTask: { id, status, serverId } }, index): SourceLinks | null => {
-    const cap = caps[index];
-    if (!cap?.canRead) return null;
+  const permissions = await downloadPermissions(items, session);
+  return items.map(({ downloadTask: { id, status } }, index): SourceLinks | null => {
+    const access = permissions[index];
+    if (!access) return null;
     if (!id) return {};
     const source: SourceLinks = { href: downloadTaskHref(id) };
-    if (!write || !serverId) return source;
-    if (cap.canDelete && (status === "PENDING" || status === "RUNNING")) source.action = { kind: "cancelDownload", id };
-    if (cap.canWrite && (status === "FAILED" || status === "CANCELLED")) source.action = { kind: "retryDownload", id };
-    if (source.action) candidates.set(index, serverId);
+    if (access.canDelete && (status === "PENDING" || status === "RUNNING")) source.action = { kind: "cancelDownload", id };
+    if (access.canControl && (status === "FAILED" || status === "CANCELLED")) source.action = { kind: "retryDownload", id };
     return source;
   });
-  if (candidates.size && !isGlobalTeamManager(session)) {
-    const servers = await prisma.server.findMany({
-      where: { id: { in: [...new Set(candidates.values())] }, ...serverTeamWhere(session, "connect") },
-      select: { id: true },
-    });
-    const connectable = new Set(servers.map(server => server.id));
-    for (const [index, serverId] of candidates) {
-      if (!connectable.has(serverId)) delete links[index]!.action;
-    }
-  }
-  return links;
 }

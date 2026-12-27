@@ -116,13 +116,13 @@ export function taskDownloadAccess(task: {
   };
 }
 
-export async function canAccessDownloadTask(input: {
+async function canAccessDownloadTask(input: {
   session: SessionPayload;
   task: {
     targetPath: string | null;
     server?: { storageNode?: { id: string; basePath: string } | null } | null;
   };
-  operation: "read" | "write" | "delete";
+  operation: "write" | "delete";
 }) {
   const storageNode = input.task.server?.storageNode;
   if (!storageNode) return false;

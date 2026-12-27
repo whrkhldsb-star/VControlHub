@@ -5,6 +5,7 @@ import { DownloadTaskRow } from "../downloads-task-row";
 import type { DownloadTask } from "../downloads-shared";
 
 const task: DownloadTask = {
+  canControl: false, canDelete: false,
   id: "task_1",
   url: "https://example.com/app.zip",
   serverId: "server_1",

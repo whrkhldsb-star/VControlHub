@@ -47,6 +47,8 @@ export function DownloadTaskRow({
   onDownloadClick: (taskId: string) => (event: MouseEvent<HTMLAnchorElement>) => void;
   onPendingPurge: (id: string) => void;
 }) {
+  const canControl = canManage && task.canControl;
+  const canDelete = canManage && task.canDelete;
   const hasTotal = Number(task.totalBytes) > 0;
   const pct = byteProgressPercent(task.completedBytes, task.totalBytes);
   const CategoryIcon = categoryIcon[task.category as keyof typeof categoryIcon] ?? File;
@@ -118,12 +120,12 @@ export function DownloadTaskRow({
 
       {/* Actions */}
       <div className="mt-3 flex gap-2">
-        {task.status === "RUNNING" && task.aria2Gid && canManage && (
+        {task.status === "RUNNING" && task.aria2Gid && canControl && (
           <ActionButton size="sm" variant="outline" loading={Boolean(busyActions[`${task.id}:pause`])} onClick={() => onAction(task.id, "pause")}>
             {t("downloadsPage.action.pause")}
           </ActionButton>
         )}
-        {task.status === "RUNNING" && task.aria2Gid && canManage && (
+        {task.status === "RUNNING" && task.aria2Gid && canControl && (
           <span className="flex items-center gap-1 text-xs text-[var(--text-muted)]">
             <label htmlFor={`limit-${task.id}`}>{t("downloadsPage.action.limit")}</label>
             <input id={`limit-${task.id}`} type="number" min={0} step={1024} placeholder="KB/s"
@@ -141,17 +143,17 @@ export function DownloadTaskRow({
             />
           </span>
         )}
-        {task.status === "PENDING" && task.aria2Gid && canManage && (
+        {task.status === "PENDING" && task.aria2Gid && canControl && (
           <ActionButton size="sm" variant="success" loading={Boolean(busyActions[`${task.id}:resume`])} onClick={() => onAction(task.id, "resume")}>
             {t("downloadsPage.action.resume")}
           </ActionButton>
         )}
-        {(task.status === "RUNNING" || task.status === "PENDING") && canManage && (
+        {(task.status === "RUNNING" || task.status === "PENDING") && canDelete && (
           <ActionButton size="sm" variant="danger" loading={Boolean(busyActions[`${task.id}:cancel`])} onClick={() => onAction(task.id, "cancel")}>
             {t("downloadsPage.action.cancel")}
           </ActionButton>
         )}
-        {canManage && (
+        {canControl && (
           <ActionButton size="sm" variant="secondary" loading={Boolean(busyActions[`${task.id}:refresh`])} onClick={() => onAction(task.id, "refresh")}>
             {busyActions[`${task.id}:refresh`] ? t("downloadsPage.action.refreshing") : t("downloadsPage.action.refresh")}
           </ActionButton>
@@ -164,13 +166,13 @@ export function DownloadTaskRow({
             {downloadingIds[task.id] ? t("downloadsPage.action.downloading") : t("downloadsPage.action.downloadFile")}
           </a>
         )}
-        {(task.status === "FAILED" || task.status === "CANCELLED") && canManage && (
+        {(task.status === "FAILED" || task.status === "CANCELLED") && canControl && (
           <ActionButton size="sm" variant="primary" onClick={() => onAction(task.id, "retry")} disabled={Boolean(busyActions[`${task.id}:retry`])} 
             title={t("downloadsPage.action.retryTitle")}>
             {busyActions[`${task.id}:retry`] ? t("downloadsPage.action.retrying") : t("downloadsPage.action.retry")}
           </ActionButton>
         )}
-        {(task.status === "COMPLETED" || task.status === "FAILED" || task.status === "CANCELLED") && canManage && (
+        {(task.status === "COMPLETED" || task.status === "FAILED" || task.status === "CANCELLED") && canDelete && (
           <ActionButton size="sm" variant="danger" onClick={() => onPendingPurge(task.id)}>
             {t("downloadsPage.action.delete")}
           </ActionButton>

@@ -1,4 +1,6 @@
-import type { TeamSession } from "@/lib/auth/team-scope";
+import { sessionHasPermission } from "@/lib/auth/authorization";
+import { isGlobalTeamManager, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
+import { prisma } from "@/lib/db";
 import { getStorageAccessCapabilities, getStorageAccessCapabilityKey } from "@/lib/storage";
 import { taskTargetRelativePath } from "./route-helpers";
 
@@ -10,7 +12,7 @@ export type DownloadDestination = { targetPath: string | null; storageNode: { id
  * single chunked `getStorageAccessCapabilities` call instead of per-row queries.
  * Invalid/null relative paths are rejected before batching.
  */
-export async function downloadCapabilities(items: DownloadDestination[], session: TeamSession) {
+async function downloadCapabilities(items: DownloadDestination[], session: TeamSession) {
   if (items.length === 0) return [];
   const fullSession = { username: "", mustChangePassword: false, ...session };
   const resolved: Array<{ key: string; storageNodeId: string; relativePath: string } | null> =
@@ -49,4 +51,34 @@ export async function downloadCapabilities(items: DownloadDestination[], session
 
 export async function evaluateDownloadTargetsReadable(items: DownloadDestination[], session: TeamSession): Promise<boolean[]> {
   return (await downloadCapabilities(items, session)).map(cap => Boolean(cap?.canRead));
+}
+
+/** A task can be read from its directory. Changing it also requires a connection to its server. */
+export async function downloadPermissions(
+  items: Array<DownloadDestination & { downloadTask: { serverId?: string } }>,
+  session: TeamSession,
+) {
+  const caps = await downloadCapabilities(items, session);
+  const write = sessionHasPermission(session, "storage:write");
+  const candidates = new Set<string>();
+  const permissions = items.map(({ downloadTask: { serverId } }, index) => {
+    const cap = caps[index];
+    if (!cap?.canRead) return null;
+    const canControl = write && Boolean(serverId) && cap.canWrite;
+    const canDelete = write && Boolean(serverId) && cap.canDelete;
+    if (serverId && (canControl || canDelete)) candidates.add(serverId);
+    return { canControl, canDelete };
+  });
+  if (!candidates.size || isGlobalTeamManager(session)) return permissions;
+
+  const servers = await prisma.server.findMany({
+    where: { id: { in: [...candidates] }, ...serverTeamWhere(session, "connect") },
+    select: { id: true },
+  });
+  const connectable = new Set(servers.map(server => server.id));
+  return permissions.map((permission, index) => {
+    const serverId = items[index]?.downloadTask.serverId;
+    if (!permission || (serverId && connectable.has(serverId))) return permission;
+    return { canControl: false, canDelete: false };
+  });
 }

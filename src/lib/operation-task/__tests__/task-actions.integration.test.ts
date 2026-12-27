@@ -87,6 +87,9 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("task source
       const restricted = await listOperationTaskResult({}, member);
       expect(restricted.tasks.filter(row => row.href)).toHaveLength(2);
       expect(restricted.tasks.some(row => row.action)).toBe(false);
+      const page = await listDownloadTasks({ ...member, username: key, mustChangePassword: false }, {}, "en");
+      expect(page.tasks).toHaveLength(2);
+      expect(page.tasks.every(row => !row.canControl && !row.canDelete)).toBe(true);
     } finally {
       await prisma.userServerAccess.delete({ where: { userId_serverId: grant } });
     }
@@ -97,6 +100,9 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("task source
     expect((await listDownloadTasks(session, { taskId: ids.hidden }, "en")).tasks).toEqual([]);
     const visible = await listDownloadTasks(session, { taskId: ids.failed }, "en");
     expect(visible.tasks.map(row => row.id)).toEqual([ids.failed]);
+    expect(visible.tasks[0]).toMatchObject({ canControl: true, canDelete: true });
+    const limited = await listDownloadTasks({ ...session, permissions: ["storage:read", "storage:write"] }, {}, "en");
+    expect(limited.tasks.map(row => [row.canControl, row.canDelete])).toEqual([[true, false], [true, false]]);
   });
 
   it("uses the backup record id for retries and the executor id for its journal", async () => {
