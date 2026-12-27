@@ -31,7 +31,9 @@ export function withSamplingClaim<T>(claim: SamplingClaim | undefined, write: (t
 }
 
 const PRUNE_BATCH_SIZE = 2_000;
-const MAX_PRUNE_BATCHES = 10;
+// Traffic can receive five fleet samples per cleanup tick and a month of history can expire at once.
+const MAX_PRUNE_BATCHES = 50;
+const PRUNE_BUDGET_MS = 3_000;
 
 /** Each batch releases the claim row for heartbeats. The next tick resumes from the rows still past the cutoff. */
 export async function pruneSampleBatches(
@@ -40,9 +42,12 @@ export async function pruneSampleBatches(
   oldestExpired: (tx: Prisma.TransactionClient) => Promise<Date | null>,
 ) {
   let count = 0;
+  const deadline = performance.now() + PRUNE_BUDGET_MS;
   for (let batch = 0; batch < MAX_PRUNE_BATCHES; batch++) {
     claim?.signal.throwIfAborted();
     const removed = await withSamplingClaim(claim, async tx => {
+      // Always allow one batch. Include commit, connection and claim waits before starting another.
+      if (batch > 0 && performance.now() >= deadline) return { count: 0, oldest: await oldestExpired(tx) };
       const { count } = await remove(tx, PRUNE_BATCH_SIZE);
       // A full final batch may have drained the table exactly. Probe the time index once, without counting the backlog.
       const atLimit = batch + 1 === MAX_PRUNE_BATCHES && count === PRUNE_BATCH_SIZE;
