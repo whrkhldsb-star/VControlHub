@@ -25,9 +25,19 @@ export function parseDatabaseSchema(connectionString: string): string {
  * crosses jit_above_cost (after a burst of writes its statistics have not seen, say), PostgreSQL compiles every
  * expression in it first. One task list query took 0.5 ms without JIT and 3.7 s with it.
  */
-function pgSessionOptions(schema: string): string {
-  const quoted = `"${schema.replaceAll('"', '""')}"`;
-  return `-c timezone=UTC -c jit=off -c search_path=${quoted},pg_catalog`;
+function pgSessionOptions(url: URL, schema: string, onConnect: pg.PoolConfig["onConnect"]) {
+  const settings = { timezone: "UTC", jit: "off", search_path: `"${schema}",pg_catalog` };
+  if (!url.searchParams.has("options")) {
+    return { options: Object.entries(settings).map(([key, value]) => `-c ${key}=${value}`).join(" ") };
+  }
+  // pg gives URL options precedence over pool options. Let PostgreSQL parse the
+  // caller's startup flags intact, then restore our settings before first use.
+  return {
+    async onConnect(client: pg.ClientBase) {
+      await client.query("SELECT pg_catalog.set_config(key, value, false) FROM pg_catalog.jsonb_each_text($1)", [settings]);
+      return onConnect?.call(this, client);
+    },
+  };
 }
 
 type PgAdapter = Awaited<ReturnType<PrismaPg["connect"]>>;
@@ -132,7 +142,7 @@ export function createPrismaPgAdapter(
     {
       ...poolConfig,
       connectionString: url.toString(),
-      options: pgSessionOptions(schema),
+      ...pgSessionOptions(url, schema, poolConfig.onConnect),
     },
     { schema },
   );
