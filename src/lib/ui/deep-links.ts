@@ -8,6 +8,10 @@ export function backupRecordHref(id: string): string {
   return `/backups?record=${encoded}#backup-${encoded}`;
 }
 
+export function downloadTaskHref(id: string): string {
+  return `/downloads?taskId=${encodeURIComponent(id)}`;
+}
+
 export function commandRequestHref(requestId: string): string {
   return `/requests?requestId=${encodeURIComponent(requestId)}`;
 }

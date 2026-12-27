@@ -21,8 +21,11 @@ export function DownloadToolbar({ filters, canManage, hasTargets, showForm, setS
   return (
     <Toolbar className="mb-5 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       <div className="flex flex-wrap items-center gap-2">
+        {filters.taskId ? (
+          <Chip selected onClick={() => setFilter(filter)}>{t("downloadsPage.filter.clearTask")}</Chip>
+        ) : null}
         {["ALL", "PENDING", "RUNNING", "COMPLETED", "FAILED", "CANCELLED"].map((f) => (
-          <Chip key={f} selected={filter === f} onClick={() => setFilter(f)}>
+          <Chip key={f} selected={filter === f && (!filters.taskId || f !== "ALL")} onClick={() => setFilter(f)}>
             {f === "ALL" ? t("downloadsPage.filter.all") : getStatusLabel(t)[f]}
           </Chip>
         ))}

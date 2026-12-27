@@ -26,6 +26,19 @@ async function renderList() {
   return result;
 }
 
+it("locates an older task by id and leaves the focused view when changing filters", async () => {
+  window.history.replaceState({}, "", "/downloads?taskId=old%26task");
+  const get = vi.mocked(api.get)
+    .mockResolvedValueOnce({ tasks: [] })
+    .mockResolvedValueOnce({ tasks: [first] });
+  const result = await renderList();
+  expect(get.mock.calls[0]?.[0]).toBe("/api/downloads?taskId=old%26task");
+  act(() => result.current.list.filters.setFilter("COMPLETED"));
+  await waitFor(() => expect(result.current.list.filteredTasks).toEqual([first]));
+  expect(window.location.search).toBe("?status=COMPLETED");
+  expect(get.mock.calls[1]?.[0]).toBe("/api/downloads?status=COMPLETED");
+});
+
 it("keeps a purged task out when an older poll answers and its replacement fails", async () => {
   const stale = Promise.withResolvers<unknown>();
   vi.mocked(api.get)

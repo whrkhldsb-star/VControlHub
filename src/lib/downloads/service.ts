@@ -80,6 +80,7 @@ export async function listRecentDownloads(session: SessionPayload) {
 }
 
 export const downloadFiltersSchema = z.object({
+  taskId: z.string().trim().min(1).optional(),
   serverId: z.string().trim().min(1).optional(),
   category: z.string().trim().min(1).optional(),
   status: z.enum(["PENDING", "RUNNING", "COMPLETED", "FAILED", "CANCELLED"]).optional(),
@@ -87,7 +88,7 @@ export const downloadFiltersSchema = z.object({
 });
 
 export async function listDownloadTasks(session: SessionPayload, filters: z.infer<typeof downloadFiltersSchema>, locale: Locale) {
-  const { serverId, category, status, cursor } = filters;
+  const { taskId, serverId, category, status, cursor } = filters;
   // Limit the page to visible servers before checking each destination path.
   const where: Record<string, unknown> =
     category === "__uncategorized"
@@ -99,6 +100,7 @@ export async function listDownloadTasks(session: SessionPayload, filters: z.infe
         }
       : { ...activeCustomerTeamWhere(session) };
   where.server = serverTeamWhere(session);
+  if (taskId) where.id = taskId;
   if (serverId) where.serverId = serverId;
   if (category && category !== "__uncategorized") where.category = category;
   if (status) where.status = status;

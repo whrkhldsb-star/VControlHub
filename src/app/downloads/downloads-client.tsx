@@ -86,7 +86,7 @@ function DownloadTaskList({ list, actions, canManage }: {
             <InlineLoading label={t("downloadsPage.loading")} />
           ) : filteredTasks.length === 0 && !loadFailed ? (
             <EmptyState icon={<Download size={24} className="text-[var(--text-muted)]" />}>
-              {filter === "ALL"
+              {list.filters.taskId ? t("downloadsPage.error.notFound") : filter === "ALL"
                 ? t(canManage ? "downloadsPage.empty" : "downloadsPage.emptyReadOnly")
                 : t("downloadsPage.emptyFilter", { status: getStatusLabel(t)[filter] ?? "" })}
             </EmptyState>

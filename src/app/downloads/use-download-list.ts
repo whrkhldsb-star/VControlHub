@@ -8,7 +8,8 @@ import { getErrorMessage, type DownloadTask, type GlobalStat } from "./downloads
 const UNCATEGORIZED_FILTER = "__uncategorized";
 
 function useDownloadFilters() {
-  const { state: urlFilters, setField: setUrlFilter } = useUrlQueryState({
+  const { state: urlFilters, patch } = useUrlQueryState({
+    taskId: "",
     status: "ALL",
     // Default "all" means no category filter. Empty string is reserved for the
     // uncategorized chip (tasks with null/empty category) so it can round-trip
@@ -22,13 +23,10 @@ function useDownloadFilters() {
       : urlFilters.category === UNCATEGORIZED_FILTER
         ? ""
         : urlFilters.category;
-  const setFilter = (value: string) => setUrlFilter("status", value);
+  const setFilter = (status: string) => patch({ status, taskId: "" });
   const setCategoryFilter = (value: string | null) =>
-    setUrlFilter(
-      "category",
-      value === null ? "all" : value || UNCATEGORIZED_FILTER,
-    );
-  return { filter, categoryFilter, setFilter, setCategoryFilter };
+    patch({ category: value === null ? "all" : value || UNCATEGORIZED_FILTER, taskId: "" });
+  return { taskId: urlFilters.taskId, filter, categoryFilter, setFilter, setCategoryFilter };
 }
 
 type DownloadPage = { tasks: DownloadTask[]; globalStat: GlobalStat; nextCursor: string | null };
@@ -60,6 +58,7 @@ export function useDownloadList() {
   const filters = useDownloadFilters();
   const { filter, categoryFilter } = filters;
   const params = new URLSearchParams();
+  if (filters.taskId) params.set("taskId", filters.taskId);
   if (filter !== "ALL") params.set("status", filter);
   if (categoryFilter !== null) params.set("category", categoryFilter || UNCATEGORIZED_FILTER);
   const query = params.toString();

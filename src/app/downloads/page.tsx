@@ -6,11 +6,16 @@ import { isGlobalTeamManager } from "@/lib/auth/team-scope";
 import { DownloadsClient } from "./downloads-client";
 import { PageShell, PageHeader } from "@/components/page-shell";
 import { getServerLocale, t } from "@/lib/i18n/translations";
+import { firstSearchParam } from "@/lib/http/first-search-param";
+import { downloadTaskHref } from "@/lib/ui/deep-links";
 
 export const dynamic = "force-dynamic";
 
-export default async function DownloadsPage() {
-  const session = await requirePagePermission("storage:read", { redirectTo: "/downloads" });
+export default async function DownloadsPage({ searchParams }: {
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
+} = {}) {
+  const taskId = firstSearchParam((await searchParams)?.taskId);
+  const session = await requirePagePermission("storage:read", { redirectTo: taskId ? downloadTaskHref(taskId) : "/downloads" });
   const locale = await getServerLocale();
   const canManage = sessionHasPermission(session, "storage:write");
   // The global aria2 limit is platform-wide; PATCH requires a platform-level manager.
