@@ -496,8 +496,6 @@ jobs:
         run: git config --global core.autocrlf false
       - *checkout
       - *setup-node
-      - *npm-ci
-      - *generate-prisma
       - *setup-go
       - name: Test native Go Agents (vch-files & vch-agent)
         shell: bash
@@ -508,12 +506,11 @@ jobs:
           go vet ./...
           go test -race ./...
           CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/vch-agent" ./cmd/vch-agent
-      - name: Build
-        run: npm run build
-      - name: Build runtime bundle
-        run: npm run build:runtime
+      # The installer runs npm ci, generates Prisma and builds Next.js and the runtime once.
+      - name: Install the release archive and verify all three roles on disposable PostgreSQL
+        run: node scripts/windows-smoke.mjs
 
-  # Service containers are unavailable on Windows, so database tests run on Linux.
+  # Each Windows unit shard is independent of the installer's local database.
   unit-tests-windows:
     needs: scope
     if: needs.scope.outputs.full == 'true'

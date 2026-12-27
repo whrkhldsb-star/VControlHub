@@ -41,7 +41,7 @@ describe("what a CI run checks", () => {
   });
 
   it("checks every part of the pipeline when the pipeline itself changed", () => {
-    for (const file of [".github/workflows/ci.yml", "scripts/ci-scope.mjs", "scripts/ci-gate.mjs", "scripts/run-browser-groups.mjs", "e2e/groups.json"]) {
+    for (const file of [".github/workflows/ci.yml", "scripts/ci-scope.mjs", "scripts/ci-gate.mjs", "scripts/run-browser-groups.mjs", "scripts/windows-smoke.mjs", "scripts/lib/installed-app-check.mjs", "e2e/groups.json"]) {
       expect(change([file])).toMatchObject({ code: true, agent: true, image: true, packages: true, full: true });
     }
   });

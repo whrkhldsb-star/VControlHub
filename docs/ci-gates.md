@@ -22,12 +22,18 @@ checked and ends after a few seconds.
 | `checks` (`npm run check:static`: layers, permissions, texts, documents, generated files; then types and lint), `unit-tests` (four runners) | every change: some tests read documents, others the Agent's sources |
 | `build`, `pg-integration`, `browser` on Chromium (pages, site, layout, journeys) | a change to anything but documents and the Agent |
 | `go-agent`, `pg-integration` | `agent-files/` |
-| PostgreSQL 14 and 18 migration and recovery, alongside the PostgreSQL 16 integration suite | full CI, including unreleased versions and scheduled runs |
+| PostgreSQL 14 and 18 migration, recovery and connection budgets, alongside the PostgreSQL 16 integration suite | full CI, including unreleased versions and scheduled runs |
 | WebDAV provider interoperability (WsgiDAV and Nextcloud on private loopback ports) | PostgreSQL 16 integration job in full CI |
 | Linux root-only restore and installer permissions | PostgreSQL 16 integration job, in a separate step |
 | `docker` | the image, its install and runtime scripts, the packages, the migrations |
 | `browser` on Firefox and WebKit, `windows`, `unit-tests-windows`, `dast-baseline` | every night, by hand, a change to the CI pipeline or browser groups, an incomplete change list, and a version that is not released yet |
 | `coverage`, every page in every size and theme, `turbopack-smoke`, `known-vulnerabilities` | every night (02:23 UTC), and by hand: `gh workflow run ci.yml -f nightly=true` |
+
+The `windows` job runs `node scripts/windows-smoke.mjs` with the runner's PostgreSQL binaries (`PGBIN`).
+It installs a Git archive of HEAD into a temporary directory with `install.ps1 -SkipTasks`, runs the
+three PowerShell launchers and checks the build identity, login, authenticated OpenAPI, SSH gateway
+and renewed worker heartbeats. The installer builds the application once. The database and all
+three listeners use loopback ports. The Docker job shares the HTTP checks.
 
 Both `pg-integration` and `coverage` start Redis alongside PostgreSQL. To run the login lockout and
 security challenge tests locally, set `TEST_REDIS_URL` to a disposable loopback Redis instance

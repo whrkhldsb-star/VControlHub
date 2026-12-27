@@ -14,7 +14,7 @@ export const DOCUMENT = /^(docs\/|LICENSE$)|\.md$/;
 export const gateBranch = (sha) => `gate/${sha.slice(0, 12)}`;
 export const runsOnGate = (runs, sha) => runs.filter(run => run.head_branch === gateBranch(sha) && run.head_sha === sha && run.event === "push");
 const WORKFLOW = /^\.github\/workflows\//;
-const PIPELINE = /^(?:\.github\/workflows\/ci\.yml|scripts\/(?:ci-scope|ci-gate|run-browser-groups)\.mjs|e2e\/groups\.json)$/;
+const PIPELINE = /^(?:\.github\/workflows\/ci\.yml|scripts\/(?:ci-scope|ci-gate|run-browser-groups|windows-smoke|lib\/installed-app-check)\.mjs|e2e\/groups\.json)$/;
 const AGENT = /^agent-files\//;
 const PACKAGES = /^package(-lock)?\.json$/;
 const IMAGE_INPUTS = [
