@@ -1,8 +1,18 @@
 import { Prisma } from "@prisma/client";
-import { shiftAppTimeZoneDay } from "@/lib/datetime/time-zone";
+import { shiftAppTimeZoneDay, startOfDayInAppTimeZone } from "@/lib/datetime/time-zone";
+import { RUNTIME_SETTING_DEFINITIONS } from "@/lib/settings/runtime-definitions";
 
 /** How long a sample can speak for a host that has stopped reporting. */
 export const SAMPLE_SPAN_CAP_INTERVALS = 2;
+
+/** A local day can last 25 hours. The final rollup also needs the sample before midnight,
+ * even if it was recorded at a longer interval than the sampler uses now. */
+export function metricSnapshotPruneCutoff(now: Date, retentionDays: number) {
+  const oldest = now.getTime() - retentionDays * 86_400_000;
+  const maxInterval = RUNTIME_SETTING_DEFINITIONS["monitoring.healthSampleIntervalMinutes"].max * 60_000;
+  const carryFrom = startOfDayInAppTimeZone(now).getTime() - maxInterval * SAMPLE_SPAN_CAP_INTERVALS;
+  return new Date(Math.min(oldest, carryFrom));
+}
 
 export function dayCoverageMinutes(dayStart: Date, now: Date): number {
   const end = Math.min(shiftAppTimeZoneDay(dayStart, 1).getTime(), now.getTime());

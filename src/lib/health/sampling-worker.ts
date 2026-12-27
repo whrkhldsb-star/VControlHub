@@ -19,13 +19,13 @@ import {
   snapshotHealthOverview,
 } from "./service-metrics";
 import { rollupRecentServerUptime } from "@/lib/uptime/rollup";
+import { metricSnapshotPruneCutoff } from "@/lib/uptime/coverage";
 import { dispatchMetricPlaybooksForHealthOverview } from "@/lib/playbook/trigger-service";
 
 export const HEALTH_SAMPLING_JOB_TYPE = "health.sample";
 const WORKER_ID = `${config.app.hostname || "vcontrolhub"}:health-sampling:${process.pid}`;
 const LEASE_MS = computeLeaseMs("health-sampling");
 const DEFAULT_INTERVAL_MS = HEALTH_SAMPLE_INTERVAL_MINUTES * 60_000;
-const DAY_MS = 24 * 60 * 60_000;
 const HEALTH_SAMPLE_JOB_KEEP_LATEST = 50;
 const logger = createLogger("health-sampling-worker");
 
@@ -87,7 +87,7 @@ async function processSample(claim: SamplingClaim) {
   });
   // At one day's retention the first tick after midnight still needs yesterday's earliest
   // samples to close its final interval. Freeze the cutoff before rolling both days up.
-  const cutoff = retentionDays === null ? null : new Date(Date.now() - retentionDays * DAY_MS);
+  const cutoff = retentionDays === null ? null : metricSnapshotPruneCutoff(new Date(), retentionDays);
   signal.throwIfAborted();
   const uptime = await rollupRecentServerUptime(claim);
   const pruned = cutoff ? await pruneMetricSnapshots(cutoff, claim) : null;
