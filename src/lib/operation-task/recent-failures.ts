@@ -3,13 +3,13 @@ import { CommandRequestStatus, DownloadTaskStatus, JobStatus, SyncJobStatus } fr
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
-import { selectedDownloadDrive } from "@/lib/downloads/destination";
+import { evaluateDownloadTargetsReadable, selectedDownloadDrive } from "@/lib/downloads";
 import { visibleSyncPaths } from "@/lib/sync/service-crud";
 import {
   deploymentStatusWhere, jobOutcomeDifferences, KNOWN_RAW_STATUSES, mapOperationStatus, operationTaskOwnerWhere,
   rawStatusWhere, visibleSourceWhere,
 } from "./counts";
-import { evaluateDownloadTargetsReadable, jobStatusOverrides } from "./detail-visibility";
+import { jobStatusOverrides } from "./detail-visibility";
 import type { OperationTaskSource, OperationTaskStatus } from "./dto";
 
 export type RecentFailure = {

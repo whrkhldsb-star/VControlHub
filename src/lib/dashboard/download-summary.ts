@@ -3,7 +3,7 @@ import type { SessionPayload } from "@/lib/auth/session";
 import { rawActiveCustomerScope, rawServerScope } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { APP_TIME_ZONE } from "@/lib/datetime/time-zone";
-import { evaluateDownloadTargetsReadable } from "@/lib/operation-task/detail-visibility";
+import { evaluateDownloadTargetsReadable } from "@/lib/downloads";
 
 /** Active downloads of any age; terminal counts on the home page cover the last seven days.
  * Group equal ACL targets before crossing into JS; do not return partial totals on overflow. */

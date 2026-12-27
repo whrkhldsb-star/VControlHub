@@ -2,7 +2,7 @@ import { CommandRequestStatus, DownloadTaskStatus, JobStatus, Prisma, SyncJobSta
 import { serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { RECENT_COMMAND_LOG_LIMIT } from "@/lib/command/visibility";
-import { resolveTaskDrive } from "@/lib/downloads/destination";
+import { resolveTaskDrive } from "@/lib/downloads";
 import { filterSyncHistory, syncVisibility, visibleSyncPaths } from "@/lib/sync/service-crud";
 import { prisma } from "@/lib/db";
 import { jobVisibilityWhere } from "@/lib/job/visibility";

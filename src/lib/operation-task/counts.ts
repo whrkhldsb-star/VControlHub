@@ -5,16 +5,14 @@ import { activeCustomerTeamWhere, serverTeamWhere, type TeamSession } from "@/li
 import { COMMAND_EXECUTION_JOB_TYPE } from "@/lib/command/execution-queue";
 import { prisma } from "@/lib/db";
 import { jobVisibilityWhere } from "@/lib/job/visibility";
-import { selectedDownloadDrive } from "@/lib/downloads/destination";
+import { evaluateDownloadTargetsReadable, selectedDownloadDrive } from "@/lib/downloads";
 import { syncVisibility, visibleSyncPaths } from "@/lib/sync/service-crud";
 import {
-  detailVisibility, evaluateDownloadTargetsReadable, jobDetailSelection, jobDetailStatusConditions, jobStatusOverrides,
+  detailVisibility, jobDetailSelection, jobDetailStatusConditions, jobStatusOverrides,
 } from "./detail-visibility";
 import type { CommandOriginFilter } from "@/lib/command/filed-through";
 import type { OperationTaskCounts, OperationTaskStatus } from "./dto";
 import type { OperationTaskSessionScope } from "./service";
-
-export { evaluateDownloadTargetsReadable } from "./detail-visibility";
 
 // Both the list and its unfiltered counts must use the same status buckets and folding rules.
 export const FOLDABLE_COMPLETED_JOB_TYPES = new Set(["alert.evaluate", "services.watch"]);

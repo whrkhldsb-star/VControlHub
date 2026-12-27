@@ -39,7 +39,7 @@ vi.mock("@/lib/sync/service-crud", () => ({
 }));
 
 const { listOperationTaskResult } = await import("../service");
-const { evaluateDownloadTargetsReadable } = await import("../counts");
+const { evaluateDownloadTargetsReadable } = await import("@/lib/downloads");
 
 const ADMIN_SESSION = {
   userId: "admin-1",

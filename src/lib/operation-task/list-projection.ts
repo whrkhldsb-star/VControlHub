@@ -1,6 +1,6 @@
 import { type Locale } from "@/lib/i18n/core";
 import { localizeStoredText } from "@/lib/i18n/stored-sentences";
-import { taskTargetRelativePath } from "@/lib/downloads/route-helpers";
+import { taskTargetRelativePath } from "@/lib/downloads";
 import type { Prisma } from "@prisma/client";
 
 import { activeCustomerTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
