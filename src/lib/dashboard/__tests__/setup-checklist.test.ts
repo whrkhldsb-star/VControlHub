@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
+import type { BackupSetup } from "@/lib/backup/service";
 import { buildSetupChecklist, countPendingSetupItems, filterSetupChecklist } from "../setup-checklist";
+
+const empty: BackupSetup = {
+  activeSchedule: false, backupId: null, failedBackupId: null, backupRunning: false, drill: null,
+};
+const rehearsed: BackupSetup = {
+  ...empty, activeSchedule: true, backupId: "backup-1", drill: { id: "job-1", outcome: "isolated" },
+};
 
 describe("buildSetupChecklist", () => {
   it("marks every item pending on a blank install", () => {
@@ -7,7 +15,7 @@ describe("buildSetupChecklist", () => {
       enabledServerCount: 0,
       enabledAlertRuleCount: 0,
       outboundConfigured: false,
-      backupScheduleCount: 0,
+      backupSetup: empty,
       serversWithMonthlyCost: 0,
     });
     expect(items.every((i) => !i.done)).toBe(true);
@@ -17,7 +25,7 @@ describe("buildSetupChecklist", () => {
       // The channels before the rules, which take the channels that are set up when they are written.
       "/settings#notifications",
       "/alert-rules",
-      "/backups",
+      "/backups#schedule",
       "/servers",
     ]);
   });
@@ -27,7 +35,7 @@ describe("buildSetupChecklist", () => {
       enabledServerCount: 2,
       enabledAlertRuleCount: 3,
       outboundConfigured: true,
-      backupScheduleCount: 1,
+      backupSetup: rehearsed,
       serversWithMonthlyCost: 1,
     });
     expect(items.every((i) => i.done)).toBe(true);
@@ -39,7 +47,7 @@ describe("buildSetupChecklist", () => {
       enabledServerCount: 0,
       enabledAlertRuleCount: 0,
       outboundConfigured: false,
-      backupScheduleCount: 0,
+      backupSetup: empty,
       serversWithMonthlyCost: 0,
     });
     const operator = new Set(["server:write", "notification:manage"]);
@@ -56,7 +64,7 @@ describe("buildSetupChecklist", () => {
       enabledServerCount: 1,
       enabledAlertRuleCount: 1,
       outboundConfigured: true,
-      backupScheduleCount: 1,
+      backupSetup: rehearsed,
       serversWithMonthlyCost: 0,
     });
     const cost = items.find((i) => i.id === "costMonthly");
@@ -65,7 +73,7 @@ describe("buildSetupChecklist", () => {
   });
 
   it("[U5-17] asks for a monthly cost only where the account has a server it may edit", () => {
-    const base = { enabledServerCount: 2, enabledAlertRuleCount: 1, outboundConfigured: true, backupScheduleCount: 1, serversWithMonthlyCost: 0 };
+    const base = { enabledServerCount: 2, enabledAlertRuleCount: 1, outboundConfigured: true, backupSetup: rehearsed, serversWithMonthlyCost: 0 };
     const cost = (input: Partial<Parameters<typeof buildSetupChecklist>[0]>) => {
       const items = buildSetupChecklist({ ...base, ...input });
       return { row: items.at(-1), pending: countPendingSetupItems(items) };
@@ -79,9 +87,44 @@ describe("buildSetupChecklist", () => {
   });
 
   it("asks for a channel until one that reaches people outside the website is set up", () => {
-    const base = { enabledServerCount: 1, enabledAlertRuleCount: 1, outboundConfigured: false, backupScheduleCount: 1, serversWithMonthlyCost: 1 };
+    const base = { enabledServerCount: 1, enabledAlertRuleCount: 1, outboundConfigured: false, backupSetup: rehearsed, serversWithMonthlyCost: 1 };
     const outbound = (input: Parameters<typeof buildSetupChecklist>[0]) => buildSetupChecklist(input).find((item) => item.id === "notificationOutbound");
     expect(outbound(base)?.done).toBe(false);
     expect(outbound({ ...base, outboundConfigured: true })?.done).toBe(true);
+  });
+
+  it("keeps a single backup action through creation, verification and the isolated import", () => {
+    const step = (state: Partial<BackupSetup>, canReadTasks = true) => {
+      const items = buildSetupChecklist({
+        enabledServerCount: 1, enabledAlertRuleCount: 1, outboundConfigured: true,
+        backupSetup: { ...rehearsed, ...state }, canReadTasks, serversWithMonthlyCost: 1,
+      });
+      const backups = items.filter(item => item.id.startsWith("backup"));
+      expect(backups).toHaveLength(1);
+      return backups[0];
+    };
+    expect(step({ activeSchedule: false })).toMatchObject({ id: "backupSchedule", done: false, permission: "backup:create" });
+    expect(step({ ...empty, activeSchedule: true })).toMatchObject({ id: "backupCreate", href: "/backups#create", done: false });
+    expect(step({ ...empty, backupRunning: true })).toMatchObject({ id: "backupRunning", done: false });
+    expect(step({ failedBackupId: "b/1" })).toMatchObject({ id: "backupFailed", href: "/backups#backup-b%2F1" });
+    expect(step({ drill: null })).toMatchObject({ id: "backupDrill", href: "/backups#backup-backup-1", permission: "backup:restore" });
+    expect(step({ drill: { id: "d", outcome: "missing" } })).toMatchObject({ id: "backupDrill", done: false });
+    expect(step({ drill: { id: "d", outcome: "checked" } })).toMatchObject({ id: "backupImport", done: false });
+    expect(step({ drill: { id: "d", outcome: "running" } })).toMatchObject({ id: "backupDrillRunning", done: false });
+    const failed = { drill: { id: "drill&1", outcome: "failed" } } as const;
+    expect(step(failed)).toMatchObject({ id: "backupDrillFailed", href: "/operation-tasks?task=job%3Adrill%261" });
+    expect(step(failed, false)).toMatchObject({ id: "backupDrillFailed", href: "/backups" });
+    expect(step({ backupRunning: true })).toMatchObject({ id: "backupRehearsed", done: true });
+  });
+
+  it("does not treat an unavailable check as an empty installation", () => {
+    const items = buildSetupChecklist({
+      enabledServerCount: 1, enabledAlertRuleCount: null, outboundConfigured: null, backupSetup: null,
+      serversWithMonthlyCost: null, editableServerCount: null,
+    });
+    expect(items.filter(item => !item.done)).toEqual([
+      { id: "backupUnavailable", href: "/backups", done: false, permission: "backup:read" },
+    ]);
+    expect(filterSetupChecklist(items, () => false)).toEqual([]);
   });
 });

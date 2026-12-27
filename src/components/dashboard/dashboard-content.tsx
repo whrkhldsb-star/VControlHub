@@ -4,8 +4,10 @@ import { listActiveAnnouncements } from "@/lib/announcement/service";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { requireSession } from "@/lib/auth/require-session";
 import type { SessionPayload } from "@/lib/auth/session";
+import { isGlobalTeamManager } from "@/lib/auth/team-scope";
 import { isCommandDerivedTitle, resolveCommandBodyOwners } from "@/lib/audit/command-title";
 import { canReadCommandBody } from "@/lib/command/visibility";
+import { getBackupSetup } from "@/lib/backup/service";
 import { dashboardAnalyticsAccess } from "@/lib/dashboard/analytics-access";
 import { formatDateTime, formatShortTime } from "@/lib/datetime/format";
 import { buildAttentionChecks } from "@/lib/dashboard/attention";
@@ -110,7 +112,8 @@ export async function DashboardContent({ sessionPath }: { sessionPath: "/" | "/d
     servers,
     storage,
     commands,
-    { recentAuditLogs, activeScheduledTasks, enabledAlertRuleCount, backupScheduleCount, serversWithMonthlyCost, editableServerCount },
+    { recentAuditLogs, activeScheduledTasks, enabledAlertRuleCount, serversWithMonthlyCost, editableServerCount },
+    backupSetup,
     downloads,
     unreadNotifications,
     dragReorderEnabledRaw,
@@ -126,6 +129,10 @@ export async function DashboardContent({ sessionPath }: { sessionPath: "/" | "/d
       : Promise.resolve({ stats: { totalNodes: 0, totalEntries: 0 } }),
     canReadCommands ? dashboardCommands(session) : { requests: [], pendingApprovals: 0, review: null },
     dashboardStats(session),
+    sessionHasPermission(session, "backup:read") ? getBackupSetup(session).catch((error) => {
+      logError("Dashboard backup setup unavailable", error);
+      return null;
+    }) : null,
     canReadStorage
       ? downloadSummary(session).then((result) => result.totals).catch((error) => {
         logError("Dashboard download ACL summary unavailable", error);
@@ -134,7 +141,10 @@ export async function DashboardContent({ sessionPath }: { sessionPath: "/" | "/d
       : Promise.resolve(null),
     getUnreadCount(session.userId),
     getSetting("dashboard.layout.dragReorderEnabled"),
-    canManageSettings ? configuredPlatformChannels() : Promise.resolve([]),
+    canManageSettings ? configuredPlatformChannels().catch((error) => {
+      logError("Dashboard notification setup unavailable", error);
+      return null;
+    }) : null,
     listActiveAnnouncements().catch(() => []),
     // A check that cannot be made is left out of the block rather than reported as clear. OPEN incidents are the
     // ones nobody has acknowledged yet; the list comes worst level first.
@@ -179,12 +189,14 @@ export async function DashboardContent({ sessionPath }: { sessionPath: "/" | "/d
   const setupItems = filterSetupChecklist(
     buildSetupChecklist({
       enabledServerCount: enabledServers.length,
-      draftId: servers.find(server => server.onboardingStatus === "DRAFT")?.id,
-      enabledAlertRuleCount: enabledAlertRuleCount ?? 0,
-      outboundConfigured: outboundChannels.length > 0,
-      backupScheduleCount,
+      draftId: servers.find(server => server.onboardingStatus === "DRAFT"
+        && (isGlobalTeamManager(session) || server.origin === "CUSTOMER"))?.id,
+      enabledAlertRuleCount,
+      outboundConfigured: outboundChannels && outboundChannels.length > 0,
+      backupSetup,
+      canReadTasks,
       serversWithMonthlyCost,
-      editableServerCount: editableServerCount ?? undefined,
+      editableServerCount,
       canRecordCosts: sessionHasPermission(session, "cost:read") && sessionHasPermission(session, "cost:manage"),
     }),
     (permission) => sessionHasPermission(session, permission),

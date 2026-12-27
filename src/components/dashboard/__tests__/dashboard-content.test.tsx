@@ -51,6 +51,13 @@ vi.mock("@/lib/notification/platform-channels", () => ({
   configuredPlatformChannels: vi.fn(async () => []),
 }));
 
+vi.mock("@/lib/backup/service", () => ({
+  getBackupSetup: vi.fn(async () => ({
+    activeSchedule: true, backupId: "b1", failedBackupId: null, backupRunning: false,
+    drill: { id: "d1", outcome: "failed" },
+  })),
+}));
+
 vi.mock("@/lib/announcement/service", () => ({
   listActiveAnnouncements: vi.fn(async () => []),
 }));
@@ -89,7 +96,6 @@ vi.mock("@/lib/monitoring/dashboard", () => ({
     recentAuditLogs: [],
     activeScheduledTasks: 0,
     enabledAlertRuleCount: null,
-    backupScheduleCount: 0,
     serversWithMonthlyCost: 0,
     editableServerCount: null,
   })),
@@ -102,6 +108,7 @@ vi.mock("@/lib/audit/command-title", async (original) => ({
 
 import { requireSession } from "@/lib/auth/require-session";
 import { api } from "@/lib/http/api-client";
+import { getBackupSetup } from "@/lib/backup/service";
 import { dashboardCommands } from "@/lib/dashboard/attention-queries";
 import { resolveCommandBodyOwners } from "@/lib/audit/command-title";
 import { getStorageOverview } from "@/lib/storage";
@@ -151,13 +158,23 @@ describe("DashboardContent role visibility", () => {
     expect(screen.getByText("Operations queue")).toBeInTheDocument();
     expect(screen.getByText("Unread notifications")).toBeInTheDocument();
 
-    for (const forbiddenHref of ["/servers", "/files", "/downloads", "/requests", "/scheduled-tasks", "/audit", "/operation-tasks"]) {
+    expect(getBackupSetup).not.toHaveBeenCalled();
+    for (const forbiddenHref of ["/servers", "/files", "/downloads", "/requests", "/scheduled-tasks", "/audit", "/operation-tasks", "/backups"]) {
       expect(container.querySelector(`a[href="${forbiddenHref}"]`)).toBeNull();
     }
 
     fireEvent.click(screen.getByRole("button", { name: "Edit layout" }));
     const customizeRegion = screen.getByRole("region", { name: "Customize dashboard" });
     expect(within(customizeRegion).getAllByRole("listitem").map((li) => li.getAttribute("data-widget-row"))).toEqual(["quick-links"]);
+  });
+
+  it("links a failed restore drill to its report only when the administrator can read tasks", async () => {
+    vi.mocked(requireSession).mockResolvedValueOnce({
+      userId: "admin", username: "admin", roles: ["admin"], currentTeamId: null, permissions: ["task:read"], mustChangePassword: false,
+    });
+    render(<I18nProvider initialLocale="en">{await DashboardContent({ sessionPath: "/" })}</I18nProvider>);
+    expect(await screen.findByRole("link", { name: /Resolve a failed drill/ })).toHaveAttribute("href", "/operation-tasks?task=job%3Ad1");
+    expect(getBackupSetup).toHaveBeenCalledTimes(1);
   });
 
   it("shows aggregate health trends without disclosing the server inventory", async () => {

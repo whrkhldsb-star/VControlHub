@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { BackupDrill } from "@/lib/backup/service";
+import { drillOutcome } from "@/lib/backup/drill-report";
 import { formatDateTime } from "@/lib/datetime/format";
 import { getDomainStatusLabel } from "@/lib/i18n/domain-labels";
 import { operationTaskHref } from "@/lib/ui/deep-links";
@@ -9,8 +10,8 @@ import { DrillChecks, readDrillChecks } from "@/components/backup/drill-checks";
 
 /** A rehearsal passed when it finished and every check it reports passed. */
 export function drillPassed(drill: Pick<BackupDrill, "status" | "result">) {
-  const checks = readDrillChecks(drill.result);
-  return drill.status === "COMPLETED" && Boolean(checks?.length) && checks!.every(check => check.passed);
+  const outcome = drillOutcome(drill);
+  return outcome === "checked" || outcome === "isolated";
 }
 
 export function LatestDrill({ drill, locale, t }: { drill?: BackupDrill; locale: Locale; t: TFn }) {

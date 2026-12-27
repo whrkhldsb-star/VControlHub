@@ -219,7 +219,7 @@ export default async function BackupsPage({ searchParams }: { searchParams?: Pro
       )}
 
       {canCreate && (
-        <div className="mb-5">
+        <div id="create" className="mb-5 scroll-mt-24">
           <SurfacePanel title={t("backupsPage.create.title")} description={t("backupsPage.create.description")}>
             <CreateBackupForm canReadTasks={canReadTasks} />
           </SurfacePanel>

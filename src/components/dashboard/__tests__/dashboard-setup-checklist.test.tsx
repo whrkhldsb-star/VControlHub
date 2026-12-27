@@ -10,7 +10,7 @@ const items: SetupChecklistItem[] = [
   { id: "servers", done: true, href: "/servers", permission: "server:write" },
   { id: "alertRules", done: false, href: "/alert-rules", permission: "notification:manage" },
   { id: "notificationOutbound", done: false, href: "/settings#notifications", permission: "user:manage" },
-  { id: "backupSchedule", done: false, href: "/backups", permission: "backup:read" },
+  { id: "backupSchedule", done: false, href: "/backups#schedule", permission: "backup:create" },
   { id: "costMonthly", done: false, href: "/servers", permission: "server:write" },
 ];
 
@@ -36,7 +36,7 @@ describe("DashboardSetupChecklist", () => {
         <DashboardSetupChecklist items={[...items.slice(0, 4), { id: "costEntries", done: true, href: "/cost-summary", permission: "server:write" }]} />
       </I18nProvider>,
     );
-    expect(await screen.findByText("还有 3 项建议完成，配置后告警/备份/成本才能真正工作。")).toBeInTheDocument();
+    expect(await screen.findByText("还有 3 项待完成。")).toBeInTheDocument();
     expect(screen.queryByText("填写服务器月费")).not.toBeInTheDocument();
     const row = screen.getByRole("link", { name: /服务器月费由平台维护.*其他费用可以在成本页手工录入/, hidden: true });
     expect(row).toHaveAttribute("href", "/cost-summary");

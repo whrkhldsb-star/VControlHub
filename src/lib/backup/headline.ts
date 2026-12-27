@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/db";
 import type { SessionPayload } from "@/lib/auth/session";
 import { isGlobalTeamManager } from "@/lib/auth/team-scope";
-import type { BackupDrill } from "./drill-history";
+import { latestVisibleDrillSql, type BackupDrill } from "./drill-history";
 import { newestHostBackup } from "./host-archives";
 import { hasOffsiteFailure } from "./offsite-status";
 import { backupRecordScope } from "./policy-summary";
@@ -45,14 +45,7 @@ export async function getBackupHeadline(session: BackupSession, offsiteEnabled: 
     }),
     prisma.backupRecord.groupBy({ by: ["type"], where: { AND: [scope.where, { status: "COMPLETED" }] }, _max: { completedAt: true, createdAt: true } }),
     listBackupSchedules("all", session),
-    prisma.$queryRaw<BackupDrill[]>`
-      SELECT j.payload->>'backupId' AS "backupId", j.id, j.status, j.result, j."errorMessage",
-        COALESCE(j."completedAt", j."cancelledAt", j."startedAt", j."createdAt") AS time
-      FROM jobs j
-      WHERE j.type = 'backup.drill' AND j."targetServerId" IS NULL AND EXISTS (
-        SELECT 1 FROM backup_records WHERE backup_records.id = j.payload->>'backupId'
-          AND backup_records."teamId" IS NOT DISTINCT FROM j."teamId" AND ${scope.sql})
-      ORDER BY j."createdAt" DESC, j.id DESC LIMIT 1`,
+    prisma.$queryRaw<BackupDrill[]>(latestVisibleDrillSql(scope.sql)),
   ]);
   const recordedAt = record ? record.completedAt ?? record.createdAt : null;
   const byHost = host && (!recordedAt || host.completedAt > recordedAt) ? host : null;

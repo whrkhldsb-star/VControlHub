@@ -86,6 +86,12 @@ vi.mock("@/lib/notification/service", () => ({
   getUnreadCount: vi.fn(async () => 0),
 }));
 
+vi.mock("@/lib/backup/service", () => ({
+  getBackupSetup: vi.fn(async () => ({
+    activeSchedule: true, backupId: null, failedBackupId: null, backupRunning: false, drill: null,
+  })),
+}));
+
 vi.mock("@/lib/db", () => ({
   prisma: {
     $transaction<T>(callback: (tx: unknown) => T) { return callback(this); },
@@ -111,12 +117,6 @@ vi.mock("@/lib/db", () => ({
     },
     alertRule: {
       count: vi.fn(async () => 1),
-    },
-    backupSchedule: {
-      count: vi.fn(async () => 1),
-    },
-    vpsBackupSchedule: {
-      count: vi.fn(async () => 0),
     },
     server: {
       count: vi.fn(async () => 1),

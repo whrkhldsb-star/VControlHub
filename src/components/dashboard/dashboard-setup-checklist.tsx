@@ -46,28 +46,6 @@ export function SetupChecklistReopenButton({ pending }: { pending: number }) {
   );
 }
 
-const ITEM_LABEL_KEY: Record<SetupChecklistItem["id"], string> = {
-  servers: "dashboard.setup.item.servers",
-  verifyServer: "dashboard.setup.item.verifyServer",
-  alertRules: "dashboard.setup.item.alertRules",
-  notificationOutbound: "dashboard.setup.item.notificationOutbound",
-  backupSchedule: "dashboard.setup.item.backupSchedule",
-  costMonthly: "dashboard.setup.item.costMonthly",
-  costByPlatform: "dashboard.setup.item.costByPlatform",
-  costEntries: "dashboard.setup.item.costByPlatform",
-};
-
-const ITEM_HINT_KEY: Record<SetupChecklistItem["id"], string> = {
-  servers: "dashboard.setup.hint.servers",
-  verifyServer: "dashboard.setup.hint.verifyServer",
-  alertRules: "dashboard.setup.hint.alertRules",
-  notificationOutbound: "dashboard.setup.hint.notificationOutbound",
-  backupSchedule: "dashboard.setup.hint.backupSchedule",
-  costMonthly: "dashboard.setup.hint.costMonthly",
-  costByPlatform: "dashboard.setup.hint.costByPlatform",
-  costEntries: "dashboard.setup.hint.costEntries",
-};
-
 type Props = {
   items: SetupChecklistItem[];
 };
@@ -89,8 +67,8 @@ export function DashboardSetupChecklist({ items }: Props) {
       <Link href={item.href} className="group flex h-full items-start gap-2.5 px-4 py-3 text-sm hover:bg-[var(--surface-hover)]">
         <span aria-hidden className={`mt-0.5 grid size-[18px] shrink-0 place-items-center rounded-full ${item.done ? "bg-[var(--color-success-action)] text-white" : "border border-[var(--border-strong)]"}`}>
           {item.done && <Check size={11} strokeWidth={3} />}</span>
-        <span><span className="block font-medium">{t(ITEM_LABEL_KEY[item.id])} <span className="sr-only">({t(item.done ? "ux.completed" : "ux.pending")})</span></span>
-          <span className="mt-0.5 block text-xs leading-5 text-[var(--text-muted)]">{t(ITEM_HINT_KEY[item.id])}</span></span>
+        <span className="min-w-0 [overflow-wrap:anywhere]"><span className="block font-medium">{t(`dashboard.setup.item.${item.id === "costEntries" ? "costByPlatform" : item.id}`)} <span className="sr-only">({t(item.done ? "ux.completed" : "ux.pending")})</span></span>
+          <span className="mt-0.5 block text-xs leading-5 text-[var(--text-muted)]">{t(`dashboard.setup.hint.${item.id}`)}</span></span>
       </Link></li>)}
   </ul>;
   return (
