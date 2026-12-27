@@ -872,22 +872,17 @@ describe("/api/downloads", () => {
     });
   });
 
-  it("leaves a download cancelled while aria2 answered as cancelled", async () => {
-    // Listed as RUNNING, cancelled before aria2 replied "removed": the list
-    // wrote FAILED over the committed cancel and showed it.
-    const task = { id: "task_cancelled", createdBy: "u_1", targetPath: "/srv/cloud/downloads/file.iso", server: { ...serverFixture(), storageNode: { id: "store_1", basePath: "/srv/cloud" } }, status: "RUNNING", aria2Gid: "gid_3", pid: null, category: null, maxSpeedKb: null, totalBytes: null, completedBytes: null, downloadSpeed: null, fileSize: null, isBatch: false, batchUrls: null };
-    prismaMock.downloadTask.findMany.mockResolvedValueOnce([task]);
-    tellStatusMock.mockResolvedValueOnce({ gid: "gid_3", status: "removed", completedLength: "10", totalLength: "200", downloadSpeed: "0" });
-    getGlobalStatMock.mockResolvedValueOnce({ downloadSpeed: "0" });
-    // The guarded write finds the task no longer active.
+  it.each(["cancelled", "purged", "moved"])("rechecks the visible page when a download is %s during aria2 polling", async (change) => {
+    const task = { id: "task_raced", server: serverFixture(), targetPath: "/srv/cloud/downloads", status: "RUNNING", aria2Gid: "gid_3" };
+    const latest = { ...task, status: "CANCELLED", targetPath: change === "moved" ? "/outside" : task.targetPath };
+    prismaMock.downloadTask.findMany.mockResolvedValueOnce([task]).mockResolvedValueOnce(change === "purged" ? [] : [latest]);
+    tellStatusMock.mockResolvedValueOnce({ gid: "gid_3", status: "removed" });
     prismaMock.downloadTask.updateMany.mockResolvedValueOnce({ count: 0 });
-    prismaMock.downloadTask.findUnique.mockResolvedValueOnce({ ...task, status: "CANCELLED", errorMessage: null });
-
     const response = await GET(new Request("https://example.com/api/downloads"));
-
-    expect(prismaMock.downloadTask.update).not.toHaveBeenCalled();
-    const listed = ((await response.json()) as { tasks: Array<{ id: string; status: string }> }).tasks.find((row) => row.id === "task_cancelled");
-    expect(listed).toMatchObject({ status: "CANCELLED" });
+    const { tasks } = await response.json();
+    expect(tasks).toMatchObject(change === "cancelled" ? [{ id: task.id, status: "CANCELLED" }] : []);
+    expect(prismaMock.downloadTask.findMany).toHaveBeenCalledTimes(2);
+    expect(tellStatusMock).toHaveBeenCalledOnce();
   });
 
   it("keeps stored counters as exact decimal strings and serializes BigInts in task and daemon data", async () => {

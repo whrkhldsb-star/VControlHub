@@ -93,7 +93,9 @@ export const downloadFiltersSchema = z.object({
   cursor: z.string().trim().min(1).optional(),
 });
 
-export async function listDownloadTasks(session: SessionPayload, filters: z.infer<typeof downloadFiltersSchema>, locale: Locale) {
+type DownloadFilters = z.infer<typeof downloadFiltersSchema>;
+
+async function readDownloadPage(session: SessionPayload, filters: DownloadFilters) {
   const { taskId, serverId, category, status, cursor } = filters;
   // Limit the page to visible servers before checking each destination path.
   const where: Record<string, unknown> =
@@ -138,7 +140,11 @@ export async function listDownloadTasks(session: SessionPayload, filters: z.infe
   } while (after && visibleTasks.length <= DOWNLOAD_PAGE_SIZE);
   const nextCursor = visibleTasks.length > DOWNLOAD_PAGE_SIZE ? visibleTasks[DOWNLOAD_PAGE_SIZE - 1]!.id : null;
   visibleTasks.splice(DOWNLOAD_PAGE_SIZE);
+  return { visibleTasks, nextCursor };
+}
 
+export async function listDownloadTasks(session: SessionPayload, filters: DownloadFilters, locale: Locale) {
+  let { visibleTasks, nextCursor } = await readDownloadPage(session, filters);
   const activeGids = new Map<string, (typeof visibleTasks)[number]>();
   for (const task of visibleTasks) {
     if (task.aria2Gid && ["PENDING", "RUNNING"].includes(task.status)) {
@@ -157,9 +163,7 @@ export async function listDownloadTasks(session: SessionPayload, filters: z.infe
     downloadSpeed?: string | null;
   };
   const aria2FieldByTaskId = new Map<string, Aria2LiveFields>();
-  // Rows that changed while aria2 was asked (cancelled, say): shown as stored.
-  const readStoredTask = (id: string) => prisma.downloadTask.findUnique({ where: { id }, omit: listOmit });
-  const storedTaskById = new Map<string, Awaited<ReturnType<typeof readStoredTask>>>();
+  let pageChanged = false;
   let aria2Available = false;
   if (activeGids.size > 0) {
     try {
@@ -182,13 +186,9 @@ export async function listDownloadTasks(session: SessionPayload, filters: z.infe
             }
             return prisma.downloadTask
               .updateMany({ where: { id: taskId, status: task.status, aria2Gid: gid, updatedAt: task.updatedAt }, data: terminalUpdate })
-              .then(async ({ count }) => {
-                if (count) {
-                  aria2FieldByTaskId.set(taskId, terminalUpdate);
-                  return;
-                }
-                const stored = await readStoredTask(taskId);
-                if (stored) storedTaskById.set(taskId, stored);
+              .then(({ count }) => {
+                if (count) aria2FieldByTaskId.set(taskId, terminalUpdate);
+                else pageChanged = true;
               });
           }),
         );
@@ -201,9 +201,15 @@ export async function listDownloadTasks(session: SessionPayload, filters: z.infe
     }
   }
 
+  // A concurrent cancel, purge or drive change can invalidate both the
+  // permissions and the cursor. Rebuild once without asking the daemon again.
+  if (pageChanged) {
+    ({ visibleTasks, nextCursor } = await readDownloadPage(session, filters));
+    aria2FieldByTaskId.clear();
+  }
   const viewConnection = sessionHasPermission(session, "storage:manage-node");
   const safe = visibleTasks.map((task) => {
-    const merged = { ...task, ...(storedTaskById.get(task.id) ?? {}), ...(aria2FieldByTaskId.get(task.id) ?? {}) };
+    const merged = { ...task, ...aria2FieldByTaskId.get(task.id) };
     const downloadAccess = taskDownloadAccess({ ...merged, locale, viewConnection });
     const relativeTargetPath = taskTargetRelativePath(merged);
     const rest = publicDownloadFields(merged);
