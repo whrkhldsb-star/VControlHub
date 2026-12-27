@@ -6,6 +6,7 @@ import { config } from "@/lib/config/env";
 import { configuredPlatformChannels } from "@/lib/notification/platform-channels";
 import { serverTeamWhere, activeCustomerTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { processAccount } from "@/lib/runtime/platform-paths";
+import { runningBuildLabel } from "@/lib/system/build-info";
 import { runHealthCheckCommand } from "./command-runner";
 import { unwritableDataDirectories } from "./data-directories";
 import { databaseConnectionRoom } from "./database-connections";
@@ -177,6 +178,16 @@ export async function collectSystemHealthChecks(options: { projectRoot?: string;
     messageCode: configured.length > 0 ? "healthy" : "warning",
   });
 
+  checks.push(await installedVersion(projectRoot));
+  return { generatedAt: new Date().toISOString(), summary: summarizeSystemHealth(checks), checks };
+}
+
+async function installedVersion(projectRoot: string): Promise<SystemHealthCheck> {
+  // A stable archive, container or staged Windows build has its own commit. A parent checkout may be unrelated.
+  const build = await runningBuildLabel(projectRoot);
+  const check = { id: "installed-version", label: "Installed version", status: "healthy" } as const;
+  if (build) return { ...check, message: build, messageCode: "build", params: { build } };
+
   // For information: an install that is older than the newest commit works as it should, and one without Git
   // (a container image) has no commit to compare. Full hashes on both sides, because `rev-parse --short`
   // lengthens its output as the repository grows.
@@ -188,17 +199,13 @@ export async function collectSystemHealthChecks(options: { projectRoot?: string;
   const remote = remoteLine?.split(/\s+/)[0]?.trim() ?? "";
   const latest = remote !== "" && (remote.startsWith(head) || head.startsWith(remote));
   const params = { head: head.slice(0, 7), ...(remote && !latest ? { remote: remote.slice(0, 7) } : {}) };
-  checks.push({
-    id: "installed-version",
-    label: "Installed version",
-    status: "healthy",
+  return {
+    ...check,
     ...(!head ? { message: "The install directory is not a Git repository, so its commit is unknown", messageCode: "no-git" }
       : !remote ? { message: `Commit ${params.head}; origin/main cannot be queried right now`, messageCode: "no-remote", params }
       : latest ? { message: `Commit ${params.head}, the newest on origin/main`, messageCode: "latest", params }
       : { message: `Commit ${params.head}; origin/main is at ${params.remote}`, messageCode: "differs", params }),
-  });
-
-  return { generatedAt: new Date().toISOString(), summary: summarizeSystemHealth(checks), checks };
+  };
 }
 
 /**

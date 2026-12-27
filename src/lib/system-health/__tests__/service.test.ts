@@ -1,3 +1,6 @@
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi, beforeEach } from "vitest";
 
 const { mockPrisma, mockExecFile } = vi.hoisted(() => ({
@@ -86,6 +89,20 @@ describe("system health service", () => {
     const { checks } = await collectSystemHealthChecks({ projectRoot: process.cwd() });
     expect(checks.find(row => row.id === "storage-inventory")?.messageCode).toBe("unavailable");
     expect(checks.find(row => row.id === "notification-settings")?.status).toBe("warning");
+  });
+
+  it("shows the running archive even inside a different checkout without querying GitHub", async () => {
+    const projectRoot = await mkdtemp(join(tmpdir(), "vch-health-build-"));
+    await mkdir(join(projectRoot, ".next"));
+    await writeFile(join(projectRoot, ".next/BUILD_ID"), "archive");
+    await writeFile(join(projectRoot, ".next/vch-release.json"), JSON.stringify({
+      buildId: "archive", version: "1.2.3", commit: "e".repeat(40),
+    }));
+    const { checks } = await collectSystemHealthChecks({ projectRoot });
+    expect(checks.find(check => check.id === "installed-version")).toMatchObject({
+      messageCode: "build", params: { build: "VControlHub v1.2.3 · eeeeeeeeeeee" },
+    });
+    expect(mockExecFile.mock.calls.some(([file]) => file === "git")).toBe(false);
   });
 
   it.each([

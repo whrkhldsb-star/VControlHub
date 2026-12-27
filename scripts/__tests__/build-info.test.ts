@@ -14,6 +14,8 @@ it("keeps the published build identity when the checkout advances", async () => 
   recordBuild(root, { VCH_BUILD_COMMIT: "a".repeat(40) }, "unexpanded");
   await writeFile(join(root, "package.json"), JSON.stringify({ version: "1.2.4" }));
   expect(await runningBuildLabel(root)).toBe("VControlHub v1.2.3 · aaaaaaaaaaaa");
+  await writeFile(join(root, ".next/BUILD_ID"), "build-two");
+  expect(await runningBuildLabel(root)).toBeNull();
 });
 
 it("prefers the archive commit, rejects malformed overrides and never guesses a parent checkout", async () => {
