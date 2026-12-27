@@ -5,7 +5,7 @@ import { ForbiddenError, NotFoundError } from "@/lib/errors";
 import { t, type Locale } from "@/lib/i18n/service-translations";
 import { assertStorageAccess, buildDirectAccessStrategy } from "@/lib/storage";
 import { storageDriverCapabilities, type StorageDriverName } from "@/lib/storage/client";
-import { resolveTaskDrive } from "./destination";
+import { resolveDownloadView } from "./destination";
 import { deriveDownloadFileNameFromUrl, isMagnetLink } from "./helpers";
 import { getDownloadTargetRelativePath } from "./target-path";
 import { parseTransferManifest } from "./transfer-manifest";
@@ -50,6 +50,7 @@ export function taskCompletedFileRelativePath(task: {
 export function taskDownloadAccess(task: {
   locale?: Locale;
   viewConnection?: boolean;
+  destinationChanged: boolean;
   url: string;
   status: string;
   targetPath: string | null;
@@ -69,7 +70,7 @@ export function taskDownloadAccess(task: {
     } | null;
   } | null;
 }) {
-  if (task.status !== "COMPLETED") return null;
+  if (task.status !== "COMPLETED" || task.destinationChanged) return null;
   const storageNode = task.server?.storageNode;
   const locale = task.locale ?? "zh";
   const relativePath = taskCompletedFileRelativePath(task);
@@ -141,10 +142,10 @@ async function canAccessDownloadTask(input: {
 export async function requireDownloadTask(session: SessionPayload, taskId: string, operation: "write" | "delete", locale: Locale) {
   const row = await prisma.downloadTask.findFirst({
     where: { id: taskId, ...activeCustomerTeamWhere(session), server: serverTeamWhere(session, "connect") },
-    include: { server: { include: { sshKey: true, storageNode: true, agentFileShares: { select: { node: true } } } } },
+    include: { server: { include: { sshKey: true, storageNode: true, agentFileShares: { select: { node: true, rootIdentity: true } } } } },
   });
   if (!row) throw new NotFoundError(t("apiDownloads.taskNotFound", locale));
-  const task = resolveTaskDrive(row);
+  const task = resolveDownloadView(row);
   if (!(await canAccessDownloadTask({ session, task, operation }))) {
     throw new ForbiddenError(t(operation === "delete" ? "apiDownloads.noCancelPermission" : "apiDownloads.noControlPermission", locale));
   }

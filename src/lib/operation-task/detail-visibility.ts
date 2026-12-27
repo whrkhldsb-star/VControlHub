@@ -1,7 +1,7 @@
 import { DownloadTaskStatus, JobStatus, type Prisma } from "@prisma/client";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { isGlobalTeamManager, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
-import { downloadPermissions, selectedDownloadDrive, type DownloadDestination } from "@/lib/downloads";
+import { downloadPermissions, resolveDownloadView, selectedDownloadDrive, type DownloadDestination } from "@/lib/downloads";
 import { byteProgressPercent } from "@/lib/format/bytes";
 import { backupRecordHref, downloadTaskHref } from "@/lib/ui/deep-links";
 import type { OperationTask } from "./dto";
@@ -91,6 +91,8 @@ export function jobListDetailSelection(session: TeamSession, owner: Record<strin
     ...links,
     downloadTask: { ...links.downloadTask, select: {
       ...downloadState, id: true, serverId: true, errorMessage: true, completedBytes: true, totalBytes: true,
+      agentRootIdentity: true,
+      server: { select: { storageNode: drive, agentFileShares: { select: { node: drive, rootIdentity: true } } } },
     } },
     backupRecord: { ...links.backupRecord, select: { ...backupState, id: true, errorMessage: true } },
   } satisfies Prisma.JobInclude;
@@ -163,9 +165,14 @@ export async function jobStatusOverrides(rows: LinkedJob[], session: TeamSession
     if (rule === download) {
       const { downloadTask } = row;
       if (!downloadTask) continue;
-      const { server, agentStorageNodeId, directStorageNodeId, targetPath } = downloadTask;
-      const storageNode = selectedDownloadDrive(server, agentStorageNodeId, directStorageNodeId);
-      transfers.push({ row, downloadTask, targetPath, storageNode });
+      if ("id" in downloadTask) {
+        const task = resolveDownloadView(downloadTask);
+        transfers.push({ row, downloadTask: task, targetPath: task.targetPath, storageNode: task.server.storageNode });
+      } else {
+        const { server, agentStorageNodeId, directStorageNodeId, targetPath } = downloadTask;
+        const storageNode = selectedDownloadDrive(server, agentStorageNodeId, directStorageNodeId);
+        transfers.push({ row, downloadTask, targetPath, storageNode });
+      }
     } else if (rule === backup && row.backupRecord && "id" in row.backupRecord) {
       const record = row.backupRecord;
       const same = row.status === record.status;
@@ -199,17 +206,17 @@ export async function jobStatusOverrides(rows: LinkedJob[], session: TeamSession
 
 /** Null hides the detail entirely. Aggregates ask for readability alone and never query connect grants. */
 export async function visibleDownloadLinks(
-  items: Array<DownloadDestination & { downloadTask: { status: string; serverId?: string; id?: string } }>,
+  items: Array<DownloadDestination & { downloadTask: { status: string; serverId?: string; id?: string; destinationChanged?: boolean } }>,
   session: TeamSession,
 ): Promise<Array<SourceLinks | null>> {
   const permissions = await downloadPermissions(items, session);
-  return items.map(({ downloadTask: { id, status } }, index): SourceLinks | null => {
+  return items.map(({ downloadTask: { id, status, destinationChanged } }, index): SourceLinks | null => {
     const access = permissions[index];
     if (!access) return null;
     if (!id) return {};
     const source: SourceLinks = { href: downloadTaskHref(id) };
     if (access.canDelete && (status === "PENDING" || status === "RUNNING")) source.action = { kind: "cancelDownload", id };
-    if (access.canControl && (status === "FAILED" || status === "CANCELLED")) source.action = { kind: "retryDownload", id };
+    if (access.canControl && !destinationChanged && (status === "FAILED" || status === "CANCELLED")) source.action = { kind: "retryDownload", id };
     return source;
   });
 }

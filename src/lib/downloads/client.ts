@@ -4,6 +4,7 @@ import { api } from "@/lib/http/api-client";
 
 type RetryDownloadSource = {
   id: string;
+  destinationChanged?: boolean;
   status: string;
   url: string;
   serverId: string;
@@ -30,7 +31,7 @@ export async function retryDownload(source: RetryDownloadSource | string, unavai
     ? (await api.get<{ tasks: RetryDownloadSource[] }>(`/api/downloads?taskId=${encodeURIComponent(source)}`))
       .tasks.find(row => row.id === source)
     : source;
-  if (!task || (task.status !== "FAILED" && task.status !== "CANCELLED")) throw new Error(unavailable);
+  if (!task || task.destinationChanged || (task.status !== "FAILED" && task.status !== "CANCELLED")) throw new Error(unavailable);
   return createDownloads({
     url: task.url,
     serverId: task.serverId,

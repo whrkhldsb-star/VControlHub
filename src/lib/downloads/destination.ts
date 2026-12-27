@@ -23,3 +23,21 @@ export function resolveTaskDrive<T extends { agentStorageNodeId?: string | null;
   delete task.server.agentFileShares;
   return task;
 }
+
+/** Re-pairing keeps the node and its ACL, but a path on the new root is not the downloaded file. */
+export function resolveDownloadView<T extends {
+  agentStorageNodeId: string | null;
+  agentRootIdentity: string | null;
+  directStorageNodeId: string | null;
+  server: {
+    storageNode: { id: string } | null;
+    agentFileShares: { node: { id: string }; rootIdentity: string | null }[];
+  };
+}>(task: T) {
+  const { agentStorageNodeId, agentRootIdentity } = task;
+  const destinationChanged = Boolean(agentStorageNodeId) && (
+    !agentRootIdentity?.startsWith("v2:") ||
+    !task.server?.agentFileShares?.some(share => share.node.id === agentStorageNodeId && share.rootIdentity === agentRootIdentity)
+  );
+  return { ...resolveTaskDrive(task), destinationChanged };
+}

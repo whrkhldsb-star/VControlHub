@@ -180,7 +180,9 @@ export async function controlDownloadTask(session: SessionPayload, body: z.infer
   }
 
   if (action === "refresh") {
-    return refreshDownload(task, locale, sessionHasPermission(session, "storage:manage-node"));
+    const refreshed = await refreshDownload(task, locale, sessionHasPermission(session, "storage:manage-node"));
+    // A partial refresh replaces the cached links even if a concurrent worker won the status update.
+    return task.destinationChanged ? { ...refreshed, destinationChanged: true, downloadAccess: null } : refreshed;
   }
 
   if (action === "pause" || action === "resume") {
@@ -194,7 +196,7 @@ export async function controlDownloadTask(session: SessionPayload, body: z.infer
 
 async function refreshDownload(task: DownloadTask, locale: Locale, viewConnection: boolean) {
   const taskId = task.id;
-  if (task.aria2Gid && !activeStatuses.includes(task.status)) {
+  if ((task.aria2Gid || task.agentStorageNodeId) && !activeStatuses.includes(task.status)) {
     return {
       status: task.status,
       progress: localizeStoredText(task.progress, locale),

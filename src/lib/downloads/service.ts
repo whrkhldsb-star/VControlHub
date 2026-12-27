@@ -9,7 +9,7 @@ import { prisma } from "@/lib/db";
 import type { Locale } from "@/lib/i18n/service-translations";
 import { logError } from "@/lib/logging";
 import { downloadSourceLabel } from "@/lib/text/download-source";
-import { resolveTaskDrive, downloadDriveSelect } from "./destination";
+import { resolveDownloadView, downloadDriveSelect } from "./destination";
 import { publicDownloadFields, storedByteCount } from "./dto";
 import { toJsonDto } from "@/lib/format/bigint-json";
 import { buildProgressText, deriveDownloadFileNameFromUrl } from "./helpers";
@@ -23,6 +23,10 @@ const RECENT_DOWNLOADS_SCAN = 50;
 const DOWNLOAD_PAGE_SIZE = 100;
 // Older rows copied the entire batch, including links for other tasks.
 const listOmit = { batchUrls: true } as const;
+const taskDrives = {
+  storageNode: { select: downloadDriveSelect },
+  agentFileShares: { select: { rootIdentity: true, node: { select: downloadDriveSelect } } },
+} as const;
 
 export async function listRecentDownloads(session: SessionPayload) {
   const page = (cursor?: string) => prisma.downloadTask.findMany({
@@ -37,20 +41,16 @@ export async function listRecentDownloads(session: SessionPayload) {
       url: true,
       fileName: true,
       targetPath: true,
-      agentStorageNodeId: true, directStorageNodeId: true,
+      agentStorageNodeId: true, agentRootIdentity: true, directStorageNodeId: true,
       updatedAt: true,
-      server: {
-        select: {
-          storageNode: { select: downloadDriveSelect }, agentFileShares: { select: { node: { select: downloadDriveSelect } } },
-        },
-      },
+      server: { select: taskDrives },
     },
     orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
     ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
     // Filtered by per-path access below: reading only the newest 8 showed
     // an account with narrow grants fewer (or none) of its own downloads.
     take: RECENT_DOWNLOADS_SCAN,
-  }).then(rows => rows.map(resolveTaskDrive));
+  }).then(rows => rows.map(resolveDownloadView));
 
   const visibleTasks: Awaited<ReturnType<typeof page>> = [];
   let cursor: string | undefined;
@@ -59,7 +59,7 @@ export async function listRecentDownloads(session: SessionPayload) {
     const flags = await evaluateDownloadTargetsReadable(tasks.map(task => ({
       targetPath: task.targetPath, storageNode: task.server?.storageNode ?? null,
     })), session);
-    visibleTasks.push(...tasks.filter((_, i) => flags[i]).slice(0, RECENT_DOWNLOADS_SHOWN - visibleTasks.length));
+    visibleTasks.push(...tasks.filter((task, i) => !task.destinationChanged && flags[i]).slice(0, RECENT_DOWNLOADS_SHOWN - visibleTasks.length));
     cursor = tasks.length === RECENT_DOWNLOADS_SCAN ? tasks.at(-1)?.id : undefined;
   } while (cursor && visibleTasks.length < RECENT_DOWNLOADS_SHOWN);
 
@@ -115,7 +115,7 @@ export async function listDownloadTasks(session: SessionPayload, filters: z.infe
     where,
     omit: listOmit,
     include: {
-      server: { select: { id: true, name: true, host: true, storageNode: { select: downloadDriveSelect }, agentFileShares: { select: { node: { select: downloadDriveSelect } } } } },
+      server: { select: { id: true, name: true, host: true, ...taskDrives } },
       creator: { select: { id: true, username: true, displayName: true } },
     },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -126,7 +126,7 @@ export async function listDownloadTasks(session: SessionPayload, filters: z.infe
   let after = cursor;
   do {
     const rows = await page(after);
-    const tasks = rows.map(resolveTaskDrive);
+    const tasks = rows.map(resolveDownloadView);
     const permissions = await downloadPermissions(tasks.map(downloadTask => ({
       downloadTask, targetPath: downloadTask.targetPath, storageNode: downloadTask.server?.storageNode ?? null,
     })), session);

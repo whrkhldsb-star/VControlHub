@@ -126,6 +126,26 @@ describe("DownloadsClient", () => {
     expect(within(second!).queryByRole("button", { name: "删除记录" })).toBeNull();
   });
 
+  it("withdraws file and folder links on drive replacement and keeps only safe history actions", async () => {
+    const actor = userEvent.setup();
+    const task = {
+      ...runningTask, status: "COMPLETED", agentStorageNodeId: "drive", aria2Gid: null,
+      server: { ...runningTask.server, storageNode: { id: "drive", basePath: "/" } },
+      downloadAccess: { href: "/file", statusLabel: "Agent" },
+    };
+    vi.mocked(api.get).mockResolvedValue({ tasks: [
+      task, { ...task, id: "failed", status: "FAILED", destinationChanged: true, downloadAccess: null },
+    ] });
+    vi.mocked(api.patch).mockResolvedValueOnce({ status: "COMPLETED", destinationChanged: true, downloadAccess: null });
+    render(<DownloadsClient servers={servers} canManage canManageNode />);
+    const [complete, failed] = await screen.findAllByRole("article");
+    expect(within(complete!).getAllByRole("link")).toHaveLength(2);
+    await actor.click(within(complete!).getByRole("button", { name: "刷新" }));
+    expect(within(complete!).queryByRole("link")).toBeNull();
+    expect(within(failed!).queryByRole("button", { name: "重试" })).toBeNull();
+    expect(within(failed!).getByRole("button", { name: "删除记录" })).toBeInTheDocument();
+  });
+
   it("surfaces download action failures and keeps the task visible", async () => {
     const actor = userEvent.setup();
     vi.mocked(api.get).mockResolvedValueOnce({ tasks: [runningTask], globalStat: null });

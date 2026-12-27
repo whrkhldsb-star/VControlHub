@@ -20,6 +20,7 @@ export type ServerOption = {
 
 export type DownloadTask = {
   canControl: boolean; canDelete: boolean;
+  destinationChanged?: boolean;
   agentStorageNodeId?: string | null; directStorageNodeId?: string | null;
   id: string; url: string; serverId: string; targetPath: string; fileName: string | null;
   status: string; progress: string | null; pid: number | null; errorMessage: string | null;

@@ -2,7 +2,7 @@ import { CommandRequestStatus, DownloadTaskStatus, JobStatus, Prisma, SyncJobSta
 import { serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { RECENT_COMMAND_LOG_LIMIT } from "@/lib/command/visibility";
-import { resolveTaskDrive } from "@/lib/downloads";
+import { resolveDownloadView } from "@/lib/downloads";
 import { filterSyncHistory, syncVisibility, visibleSyncPaths } from "@/lib/sync/service-crud";
 import { prisma } from "@/lib/db";
 import { jobVisibilityWhere } from "@/lib/job/visibility";
@@ -277,7 +277,7 @@ export async function readOperationTaskSources(options: OperationTaskListOptions
         select: { ...links.downloadTask.select, fileName: true, createdAt: true,
           creator: { select: { username: true, displayName: true } } },
       }), async rows => {
-        const resolved = rows.map((task) => resolveTaskDrive(task));
+        const resolved = rows.map(resolveDownloadView);
         const sources = await visibleDownloadLinks(resolved.map(downloadTask => ({
           downloadTask, targetPath: downloadTask.targetPath, storageNode: downloadTask.server?.storageNode ?? null,
         })), session);

@@ -49,6 +49,7 @@ export function DownloadTaskRow({
 }) {
   const canControl = canManage && task.canControl;
   const canDelete = canManage && task.canDelete;
+  const downloadAccess = task.destinationChanged ? null : task.downloadAccess;
   const hasTotal = Number(task.totalBytes) > 0;
   const pct = byteProgressPercent(task.completedBytes, task.totalBytes);
   const CategoryIcon = categoryIcon[task.category as keyof typeof categoryIcon] ?? File;
@@ -92,7 +93,7 @@ export function DownloadTaskRow({
         <span className="inline-flex items-center gap-1.5"><Server size={14} aria-hidden />{task.server.name}</span>
         <span className="inline-flex min-w-0 items-center gap-1.5 break-all"><Folder size={14} aria-hidden className="shrink-0" />{task.targetPath}</span>
         {task.fileSize && <span className="inline-flex items-center gap-1.5"><File size={14} aria-hidden />{formatBytes(task.fileSize)}</span>}
-        {task.status === "COMPLETED" && task.server.storageNode && (() => {
+        {task.status === "COMPLETED" && !task.destinationChanged && task.server.storageNode && (() => {
           const node = task.server.storageNode!;
           // The node may expose a native drive path, an OpenSSH path or a hidden root.
           const folder = (value: string) => value.replaceAll("\\", "/").replace(/^\/+|\/+$/g, "");
@@ -108,7 +109,7 @@ export function DownloadTaskRow({
             </ButtonLink>
           );
         })()}
-        {task.downloadAccess && <span className="inline-flex items-center gap-1.5" title={task.downloadAccess.description}><RefreshCw size={14} aria-hidden />{task.downloadAccess.statusLabel}</span>}
+        {downloadAccess && <span className="inline-flex items-center gap-1.5" title={downloadAccess.description}><RefreshCw size={14} aria-hidden />{downloadAccess.statusLabel}</span>}
         <span>{formatDateTime(task.createdAt, locale)}</span>
         {task.creator && <span className="inline-flex items-center gap-1.5"><User size={14} aria-hidden />{task.creator.displayName ?? task.creator.username}</span>}
       </div>
@@ -158,15 +159,15 @@ export function DownloadTaskRow({
             {busyActions[`${task.id}:refresh`] ? t("downloadsPage.action.refreshing") : t("downloadsPage.action.refresh")}
           </ActionButton>
         )}
-        {task.downloadAccess && (
-          <a href={task.downloadAccess.href}
+        {downloadAccess && (
+          <a href={downloadAccess.href}
             onClick={onDownloadClick(task.id)}
             data-action-button data-size="sm" data-variant="outline" 
-            title={task.downloadAccess.description}>
+            title={downloadAccess.description}>
             {downloadingIds[task.id] ? t("downloadsPage.action.downloading") : t("downloadsPage.action.downloadFile")}
           </a>
         )}
-        {(task.status === "FAILED" || task.status === "CANCELLED") && canControl && (
+        {(task.status === "FAILED" || task.status === "CANCELLED") && canControl && !task.destinationChanged && (
           <ActionButton size="sm" variant="primary" onClick={() => onAction(task.id, "retry")} disabled={Boolean(busyActions[`${task.id}:retry`])} 
             title={t("downloadsPage.action.retryTitle")}>
             {busyActions[`${task.id}:retry`] ? t("downloadsPage.action.retrying") : t("downloadsPage.action.retry")}
