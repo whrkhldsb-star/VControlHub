@@ -112,6 +112,87 @@ export type ServerOverviewDetailsProps = {
   commandHref?: string;
 };
 
+function ServerDiagnosticCards({ server, canUseSshTerminal, gatewayDetail }: {
+  server: ServerOverviewDetailsServer;
+  canUseSshTerminal: boolean;
+  gatewayDetail: ReactNode;
+}) {
+  const { t } = useI18n();
+  const agentOnly = server.managementMode === "AGENT" && server.hasSshCredential === false;
+  const canConnect = server.enabled && canUseSshTerminal && server.hasSshCredential !== false;
+  const diagnosticItems: Array<{
+    label: string;
+    status: string;
+    tone: "success" | "warning" | "info";
+    detail: ReactNode;
+    href: string | null;
+  }> = [
+    {
+      label: t("serverOverviewDetails.sshInteractive"),
+      status: canConnect
+        ? t("serverOverviewDetails.verifiable")
+        : server.hasSshCredential === false
+          ? serverConnectionLabel(server, t)
+          : t(server.enabled ? "serverOverviewDetails.missingPermission" : "serverOverviewDetails.nodeDisabled"),
+      tone: canConnect ? "success" : "warning",
+      detail: server.hasSshCredential === false
+        ? t(agentOnly ? "serversPage.management.agentOnlySshHint" : "backend.server.directRequiresCredential")
+        : t(server.enabled ? "serverOverviewDetails.sshInteractiveDetail" : "serverOverviewDetails.enableNodeFirst"),
+      href: null,
+    },
+    {
+      label: t("serverOverviewDetails.sftpManagement"),
+      status: server.storageNode ? t("serverOverviewDetails.bound") : t("serverOverviewDetails.unbound"),
+      tone: server.storageNode ? "success" : "warning",
+      detail: server.storageNode
+        ? t("serverOverviewDetails.sftpDetail", { name: server.storageNode.name, path: server.storageNode.basePath })
+        : t("serverOverviewDetails.sftpUnboundDetail"),
+      href: server.storageNode
+        ? folderHref(server.storageNode.id)
+        : null,
+    },
+    {
+      label: t("serverOverviewDetails.directGateway"),
+      status: server.directGateway?.enabled ? t("serverOverviewDetails.configured") : t("serverOverviewDetails.websiteRelay"),
+      tone: server.directGateway?.enabled ? "success" : "info",
+      detail: gatewayDetail,
+      href: server.directGateway?.publicUrl ?? null,
+    },
+    {
+      label: t("serverOverviewDetails.commandApprovalQueue"),
+      status:
+        server.pendingCommandCount > 0
+          ? t("serverOverviewDetails.pendingCount", { count: server.pendingCommandCount })
+          : t("serverOverviewDetails.noPending"),
+      tone: server.pendingCommandCount > 0 ? "warning" : "success",
+      detail:
+        server.pendingCommandCount > 0
+          ? t("serverOverviewDetails.pendingDetail")
+          : t("serverOverviewDetails.noPendingDetail"),
+      href: server.pendingCommandCount > 0 ? "/requests" : null,
+    },
+  ];
+
+  return (
+    <div className="grid gap-2 sm:grid-cols-2">
+      {diagnosticItems.map((item) => (
+        <div key={item.label} data-inset className="p-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-[var(--text-primary)]">{item.label}</span>
+            <StatusBadge tone={item.tone}>{item.status}</StatusBadge>
+          </div>
+          <div className="mt-2 text-xs leading-5 text-[var(--text-muted)]">{item.detail}</div>
+          {item.href ? (
+            <Link href={item.href} className="mt-2 inline-flex text-xs font-medium text-[var(--text-secondary)] underline-offset-4 hover:underline">
+              {t("serverOverviewDetails.openRelatedEntry")}
+            </Link>
+          ) : null}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function ServerOverviewDetails({
   closeGuard,
   onConnect,
@@ -134,73 +215,11 @@ export function ServerOverviewDetails({
     pendingCommandCount: server.pendingCommandCount,
     canManageServers,
   });
-  const agentOnly = server.managementMode === "AGENT" && server.hasSshCredential === false;
-  const directGatewayHealthy = directGatewayAdvice.length === 0;
-  const diagnosticItems: Array<{
-    label: string;
-    status: string;
-    tone: "success" | "warning" | "info";
-    detail: ReactNode;
-    href: string | null;
-  }> = [
-    {
-      label: t("serverOverviewDetails.sshInteractive"),
-      status: server.enabled && canUseSshTerminal && server.hasSshCredential !== false
-        ? t("serverOverviewDetails.verifiable")
-        : server.hasSshCredential === false
-          ? serverConnectionLabel(server, t)
-        : server.enabled
-          ? t("serverOverviewDetails.missingPermission")
-          : t("serverOverviewDetails.nodeDisabled"),
-      tone: server.enabled && canUseSshTerminal && server.hasSshCredential !== false ? "success" : "warning",
-      detail: server.hasSshCredential === false
-        ? t(agentOnly ? "serversPage.management.agentOnlySshHint" : "backend.server.directRequiresCredential")
-        : server.enabled
-        ? t("serverOverviewDetails.sshInteractiveDetail")
-        : t("serverOverviewDetails.enableNodeFirst"),
-      href: null,
-    },
-    {
-      label: t("serverOverviewDetails.sftpManagement"),
-      status: server.storageNode ? t("serverOverviewDetails.bound") : t("serverOverviewDetails.unbound"),
-      tone: server.storageNode ? "success" : "warning",
-      detail: server.storageNode
-        ? t("serverOverviewDetails.sftpDetail", { name: server.storageNode.name, path: server.storageNode.basePath })
-        : t("serverOverviewDetails.sftpUnboundDetail"),
-      href: server.storageNode
-        ? folderHref(server.storageNode.id)
-        : null,
-    },
-    {
-      label: t("serverOverviewDetails.directGateway"),
-      status: server.directGateway?.enabled ? t("serverOverviewDetails.configured") : t("serverOverviewDetails.websiteRelay"),
-      tone: server.directGateway?.enabled ? "success" : "info",
-      detail: directGatewayHealthy ? (
-        <DirectGatewayHealthyDetail
-          t={t}
-          statusLabel={directLabel}
-          publicUrl={server.directGateway?.publicUrl ?? null}
-        />
-      ) : (
-        <DirectGatewayAdviceList t={t} advice={directGatewayAdvice} />
-      ),
-      href: server.directGateway?.publicUrl ?? null,
-    },
-    {
-      label: t("serverOverviewDetails.commandApprovalQueue"),
-      status:
-        server.pendingCommandCount > 0
-          ? t("serverOverviewDetails.pendingCount", { count: server.pendingCommandCount })
-          : t("serverOverviewDetails.noPending"),
-      tone: server.pendingCommandCount > 0 ? "warning" : "success",
-      detail:
-        server.pendingCommandCount > 0
-          ? t("serverOverviewDetails.pendingDetail")
-          : t("serverOverviewDetails.noPendingDetail"),
-      href: server.pendingCommandCount > 0 ? "/requests" : null,
-    },
-  ];
-
+  const gatewayDetail = directGatewayAdvice.length === 0 ? (
+    <DirectGatewayHealthyDetail t={t} statusLabel={directLabel} publicUrl={server.directGateway?.publicUrl ?? null} />
+  ) : (
+    <DirectGatewayAdviceList t={t} advice={directGatewayAdvice} />
+  );
   const canEditProfile = canManageServers && !server.profileLocked;
   const content = (
     <div
@@ -234,13 +253,7 @@ export function ServerOverviewDetails({
 
       <Disclosure title={t("serverOverviewDetails.section.direct")} description={directLabel}>
         <div className="space-y-3">
-          <div className="text-xs leading-5 text-[var(--text-muted)]">
-            {directGatewayHealthy ? (
-              <DirectGatewayHealthyDetail t={t} statusLabel={directLabel} publicUrl={server.directGateway?.publicUrl ?? null} />
-            ) : (
-              <DirectGatewayAdviceList t={t} advice={directGatewayAdvice} />
-            )}
-          </div>
+          <div className="text-xs leading-5 text-[var(--text-muted)]">{gatewayDetail}</div>
           {canEditProfile && server.directGateway ? (
             <ServerCardDirectGatewayForm serverId={server.id} directGateway={server.directGateway} operatingSystem={server.operatingSystem} />
           ) : null}
@@ -292,22 +305,7 @@ export function ServerOverviewDetails({
               <OsDialectSection serverId={server.id} osDialect={server.osDialect} osInfo={server.osInfo} />
             ) : null}
           </div>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {diagnosticItems.map((item) => (
-              <div key={item.label} data-inset className="p-3">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-medium text-[var(--text-primary)]">{item.label}</span>
-                  <StatusBadge tone={item.tone}>{item.status}</StatusBadge>
-                </div>
-                <div className="mt-2 text-xs leading-5 text-[var(--text-muted)]">{item.detail}</div>
-                {item.href ? (
-                  <Link href={item.href} className="mt-2 inline-flex text-xs font-medium text-[var(--text-secondary)] underline-offset-4 hover:underline">
-                    {t("serverOverviewDetails.openRelatedEntry")}
-                  </Link>
-                ) : null}
-              </div>
-            ))}
-          </div>
+          <ServerDiagnosticCards server={server} canUseSshTerminal={canUseSshTerminal} gatewayDetail={gatewayDetail} />
           <ServerLatestCommands commands={server.latestCommands} />
         </div>
       </Disclosure>
