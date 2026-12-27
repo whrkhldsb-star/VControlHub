@@ -46,9 +46,9 @@ function relaySnapshot(task: DownloadTask) {
 }
 
 async function currentOutcome(taskId: string, locale: Locale, conflict = false) {
-  const row = await prisma.downloadTask.findUnique({ where: { id: taskId }, select: { status: true, progress: true } });
+  const row = await prisma.downloadTask.findUnique({ where: { id: taskId }, select: { status: true, progress: true, url: true } });
   if (!row) throw new NotFoundError(t("apiDownloads.taskNotFound", locale));
-  const outcome = { ...row, progress: publicDownloadText(row.progress, locale) };
+  const outcome = { status: row.status, progress: publicDownloadText(row.progress, locale, row.url) };
   if (conflict) throw new DownloadOutcomeError("CONFLICT", t("apiDownloads.taskNoLongerActive", locale), outcome);
   return outcome;
 }
@@ -199,7 +199,7 @@ async function refreshDownload(task: DownloadTask, locale: Locale, viewConnectio
   if ((task.aria2Gid || task.agentStorageNodeId) && !activeStatuses.includes(task.status)) {
     return {
       status: task.status,
-      progress: publicDownloadText(task.progress, locale),
+      progress: publicDownloadText(task.progress, locale, task.url),
       downloadAccess: taskDownloadAccess({ ...task, locale, viewConnection, status: task.status, fileName: task.fileName ?? null, relayMode: task.relayMode ?? null }),
     };
   }
@@ -323,6 +323,6 @@ async function refreshDownload(task: DownloadTask, locale: Locale, viewConnectio
   }
   return {
     status: task.status,
-    progress: publicDownloadText(task.progress, locale),
+    progress: publicDownloadText(task.progress, locale, task.url),
   };
 }

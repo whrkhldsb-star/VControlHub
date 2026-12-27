@@ -55,16 +55,17 @@ export async function evaluateDownloadTargetsReadable(items: DownloadDestination
 
 /** A task can be read from its directory. Changing it also requires a connection to its server. */
 export async function downloadPermissions(
-  items: Array<DownloadDestination & { downloadTask: { serverId?: string } }>,
+  items: Array<DownloadDestination & { downloadTask: { serverId?: string; status?: string; server?: { enabled?: boolean } } }>,
   session: TeamSession,
 ) {
   const caps = await downloadCapabilities(items, session);
   const write = sessionHasPermission(session, "storage:write");
   const candidates = new Set<string>();
-  const permissions = items.map(({ downloadTask: { serverId } }, index) => {
+  const permissions = items.map(({ downloadTask: { serverId, status, server } }, index) => {
     const cap = caps[index];
     if (!cap?.canRead) return null;
-    const canControl = write && Boolean(serverId) && cap.canWrite;
+    const retryDisabled = server?.enabled === false && (status === "FAILED" || status === "CANCELLED");
+    const canControl = write && Boolean(serverId) && cap.canWrite && !retryDisabled;
     const canDelete = write && Boolean(serverId) && cap.canDelete;
     if (serverId && (canControl || canDelete)) candidates.add(serverId);
     return { canControl, canDelete };

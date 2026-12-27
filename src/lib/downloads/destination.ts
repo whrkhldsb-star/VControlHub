@@ -1,3 +1,5 @@
+import { directEndpointChanged } from "./direct-identity";
+
 /** Fields safe to pass to the downloads client for a selected drive. */
 export const downloadDriveSelect = {
   id: true, name: true, basePath: true, driver: true, host: true, port: true,
@@ -29,15 +31,16 @@ export function resolveDownloadView<T extends {
   agentStorageNodeId: string | null;
   agentRootIdentity: string | null;
   directStorageNodeId: string | null;
-  server: {
-    storageNode: { id: string } | null;
+  transferManifest?: unknown;
+  server: Parameters<typeof directEndpointChanged>[0]["server"] & {
+    storageNode: { id: string; basePath: string | null } | null;
     agentFileShares: { node: { id: string }; rootIdentity: string | null }[];
   };
 }>(task: T) {
   const { agentStorageNodeId, agentRootIdentity } = task;
-  const destinationChanged = Boolean(agentStorageNodeId) && (
+  const destinationChanged = agentStorageNodeId ? (
     !agentRootIdentity?.startsWith("v2:") ||
     !task.server?.agentFileShares?.some(share => share.node.id === agentStorageNodeId && share.rootIdentity === agentRootIdentity)
-  );
+  ) : directEndpointChanged(task);
   return { ...resolveTaskDrive(task), destinationChanged };
 }

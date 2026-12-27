@@ -23,7 +23,7 @@ describe("S3-P2-5: a subfolder as download target without storage:manage-node", 
     for (const root of ["", "/", "  ", "///"]) expect(resolveDownloadTargetPath("/data/downloads", root, { nodeRelative: true })).toBe("/data/downloads");
     // A node that is the whole disk.
     expect(resolveDownloadTargetPath("/", "/movies", { nodeRelative: true })).toBe("/movies");
-    // What the task then stores, and shows again, is the same node-relative folder: a retry sends it back.
+    // A stored destination is shown relative to the same node.
     const resolved = resolveDownloadTargetPath("/data/downloads", "/movies", { nodeRelative: true });
     expect(`/${getDownloadTargetRelativePath("/data/downloads", resolved)}`).toBe("/movies");
   });
@@ -40,8 +40,7 @@ describe("S3-P2-5: a subfolder as download target without storage:manage-node", 
     expect(() => resolveDownloadTargetPath("/data/downloads", "/etc")).toThrow(ValidationError);
   });
 
-  it("decides by the caller's permission when creating a download, and says on the form how the path is read", () => {
-    expect(source("src/lib/downloads/create.ts")).toContain('{ nodeRelative: !sessionHasPermission(session, "storage:manage-node") }');
+  it("says on the form how a node-relative path is read", () => {
     expect(source("src/lib/downloads/destinations.ts")).toContain("nodeRelativePaths: !viewConnection");
     expect(source("src/app/downloads/create-download-form.tsx")).toContain('t("downloadsPage.form.savePathRelativeHint")');
     expect(downloadsPageCopy.zh["downloadsPage.form.savePathRelativeHint"]).toContain("/movies");

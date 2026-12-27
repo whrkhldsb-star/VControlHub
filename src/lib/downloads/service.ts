@@ -9,6 +9,7 @@ import { NotFoundError } from "@/lib/errors";
 import { t, type Locale } from "@/lib/i18n/service-translations";
 import { logError } from "@/lib/logging";
 import { downloadSourceLabel } from "@/lib/text/download-source";
+import { directEndpointIdentity, directEndpointSelect } from "./direct-identity";
 import { resolveDownloadView, downloadDriveSelect } from "./destination";
 import { publicDownloadFields, publicDownloadText, storedByteCount } from "./dto";
 import { toJsonDto } from "@/lib/format/bigint-json";
@@ -24,6 +25,7 @@ const DOWNLOAD_PAGE_SIZE = 100;
 // Older rows copied the entire batch, including links for other tasks.
 const listOmit = { batchUrls: true } as const;
 const taskDrives = {
+  ...directEndpointSelect, enabled: true,
   storageNode: { select: downloadDriveSelect },
   agentFileShares: { select: { rootIdentity: true, node: { select: downloadDriveSelect } } },
 } as const;
@@ -42,7 +44,7 @@ export async function listRecentDownloads(session: SessionPayload) {
       fileName: true,
       targetPath: true,
       agentStorageNodeId: true, agentRootIdentity: true, directStorageNodeId: true,
-      updatedAt: true,
+      updatedAt: true, transferManifest: true,
       server: { select: taskDrives },
     },
     orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
@@ -117,7 +119,7 @@ async function readDownloadPage(session: SessionPayload, filters: DownloadFilter
     where,
     omit: listOmit,
     include: {
-      server: { select: { id: true, name: true, host: true, ...taskDrives } },
+      server: { select: { name: true, ...taskDrives } },
       creator: { select: { id: true, username: true, displayName: true } },
     },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -153,7 +155,7 @@ export async function readDownloadForRetry(session: SessionPayload, taskId: stri
   return {
     taskId: task.id, updatedAt: task.updatedAt, teamId: task.teamId,
     basePath: node.basePath, agentRootIdentity: task.agentStorageNodeId ? task.agentRootIdentity : null,
-    transferManifest: task.transferManifest,
+    directEndpoint: task.agentStorageNodeId ? null : directEndpointIdentity(task.server),
     body: {
       url: task.url, serverId: task.serverId, storageNodeId: node.id, targetPath: task.targetPath,
       fileName: task.fileName ?? undefined, category: task.category ?? undefined, maxSpeedKb: task.maxSpeedKb ?? undefined,
@@ -232,14 +234,12 @@ export async function listDownloadTasks(session: SessionPayload, filters: Downlo
     const relativeTargetPath = taskTargetRelativePath(merged);
     const rest = publicDownloadFields(merged);
     const server = rest.server ? (() => {
-      const { agentFileShares: _shares, ...srv } = rest.server as typeof rest.server & { agentFileShares?: unknown };
-      if (viewConnection) return srv;
+      const { id, name, host, storageNode } = rest.server;
       return {
-        ...srv,
-        host: "",
-        storageNode: srv.storageNode
-          ? { ...srv.storageNode, basePath: "", host: null, port: null, publicBaseUrl: null }
-          : null,
+        id, name, host: viewConnection ? host : "",
+        storageNode: !viewConnection && storageNode
+          ? { ...storageNode, basePath: "", host: null, port: null, publicBaseUrl: null }
+          : storageNode,
       };
     })() : rest.server;
     return {
@@ -248,8 +248,8 @@ export async function listDownloadTasks(session: SessionPayload, filters: Downlo
       // cannot establish ownership of the original credential. Never make a label a usable URL.
       url: isGlobalTeamManager(session) ? rest.url : "",
       sourceLabel: downloadSourceLabel(rest.url),
-      progress: publicDownloadText(rest.progress, locale),
-      errorMessage: publicDownloadText(rest.errorMessage, locale),
+      progress: publicDownloadText(rest.progress, locale, rest.url),
+      errorMessage: publicDownloadText(rest.errorMessage, locale, rest.url),
       server,
       targetPath: viewConnection ? rest.targetPath : `/${relativeTargetPath ?? ""}`,
       pid: rest.pid ?? null,

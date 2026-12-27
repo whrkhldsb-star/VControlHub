@@ -318,6 +318,18 @@ describe("download execution durable job worker", () => {
       });
     });
 
+    it("fails a queued download when its server binding changes before dispatch", async () => {
+      const task = { ...makeTaskRow(), status: "PENDING", transferManifest: { directEndpoint: "previous", phase: "queued" } };
+      prismaDownloadTaskFindUniqueMock.mockResolvedValueOnce(task);
+      claimNextJobMock.mockResolvedValueOnce(makeJob());
+      await runDownloadExecutionJobWorkerOnce();
+      expect(executeDirectDownloadMock).not.toHaveBeenCalled();
+      expect(executeAria2RelayDownloadMock).not.toHaveBeenCalled();
+      expect(prisma.downloadTask.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+        data: { status: "FAILED", errorMessage: expect.stringContaining("backend.downloads.storageEndpointMismatch") },
+      }));
+    });
+
     it.each([{ host: "files.example" }, { port: 2022 }, { username: "files" }])("rejects a bound drive endpoint override before dispatch (%o)", async override => {
       const task = makeTaskRow();
       Object.assign(task.server.storageNode, override);

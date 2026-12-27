@@ -17,7 +17,7 @@ import {
   storageAccessDeniedCopy,
 } from "@/lib/storage";
 import { storageDriverCapabilities } from "@/lib/storage/client";
-import { directEndpointChanged } from "./direct-identity";
+import { directEndpointIdentity } from "./direct-identity";
 import { enqueueDownloadExecutionJob } from "./execution-worker";
 import { lockDownloadRetry, type DownloadRetry } from "./retry";
 import { DownloadOutcomeError } from "./outcome-error";
@@ -102,10 +102,10 @@ export async function createDownloadTasks(
   }
   const isFileShare = storageDriverCapabilities[storageNode.driver].serverBinding === "file-share";
   const agentRootIdentity = server.agentFileShares?.find(share => share.node.id === storageNode.id)?.rootIdentity;
+  const directEndpoint = isFileShare ? null : directEndpointIdentity(server);
   if (retry) {
     const rootChanged = (isFileShare ? agentRootIdentity : null) !== retry.agentRootIdentity;
-    const endpointChanged = directEndpointChanged({ server, transferManifest: retry.transferManifest });
-    if (rootChanged || endpointChanged || storageNode.basePath !== retry.basePath || server.teamId !== retry.teamId) {
+    if (rootChanged || directEndpoint !== retry.directEndpoint || storageNode.basePath !== retry.basePath || server.teamId !== retry.teamId) {
       throw new DownloadOutcomeError("CONFLICT", t("apiDownloads.retryUnavailable", locale));
     }
   }
@@ -191,6 +191,8 @@ export async function createDownloadTasks(
             url: storedUrls.get(taskUrl) ?? taskUrl,
             serverId,
             ...(isFileShare ? { agentStorageNodeId: storageNode.id, agentRootIdentity } : { directStorageNodeId: storageNode.id }),
+            // Keep the verified destination through queueing, including a cancellation before the first claim.
+            ...(!relayMode && { transferManifest: { directEndpoint, phase: "queued", cleanupComplete: true } }),
             targetPath: resolvedTargetPath,
             fileName: taskFileName,
             status: "PENDING",
@@ -220,7 +222,7 @@ export async function createDownloadTasks(
       });
     } catch (error) {
       if (error instanceof DownloadOutcomeError) throw error;
-      dispatchError = withoutDownloadUrls(getErrorMessage(error, t("apiDownloads.enqueueFailed", locale)));
+      dispatchError = withoutDownloadUrls(getErrorMessage(error, t("apiDownloads.enqueueFailed", locale)), taskUrl);
       logError("[DownloadAPI] Download transaction failed", dispatchError);
       break;
     }

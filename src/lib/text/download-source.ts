@@ -11,6 +11,9 @@ export function downloadSourceLabel(url: string) {
 export const downloadUrlPattern = /(?:https?:|magnet:\?)[^\s"<>]+/gi;
 
 /** Older workers and external tools sometimes echoed the full signed link in a diagnostic. */
-export function withoutDownloadUrls(text: string) {
-  return text.replace(downloadUrlPattern, "[URL]");
+export function withoutDownloadUrls(text: string, source?: string) {
+  // A pasted address can include unescaped spaces. Remove it whole before matching other URLs.
+  const original = source?.trim();
+  const redacted = original ? text.replaceAll(original, "[URL]") : text;
+  return redacted.replace(downloadUrlPattern, "[URL]");
 }

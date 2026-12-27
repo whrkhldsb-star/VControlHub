@@ -1,5 +1,5 @@
 import { localizeStoredSentence, localizeStoredText } from "@/lib/i18n/stored-sentences";
-import { directLaunchReceipt } from "./direct-identity";
+import { directEndpointChanged, directLaunchReceipt } from "./direct-identity";
 import { resolveTaskDrive } from "@/lib/downloads/destination";
 import { JobStatus, Prisma } from "@prisma/client";
 
@@ -248,6 +248,12 @@ async function handleClaimedJob({ job, claim, signal, reportProgress }: JobConte
         { jobId: job.id, taskId, errorMessage: localizeStoredText(task.errorMessage, "en") });
       const fallback = encodeStructuredMessage({ code: `backend.stored.download.${task.status}` });
       return { terminalError: task.errorMessage ?? fallback };
+    }
+
+    if (task.status === "PENDING" && directEndpointChanged(task)) {
+      const message = encodeStructuredMessage({ code: "backend.downloads.storageEndpointMismatch" });
+      await failTaskBeforeStart(taskId, job.id, message);
+      return { terminalError: message };
     }
 
     // Queued work runs with the rights its creator has now: a disabled

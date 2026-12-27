@@ -1,6 +1,11 @@
 import { createHash } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 
+export const directEndpointSelect = {
+  id: true, teamId: true, host: true, port: true, username: true, hostKeySha256: true,
+  operatingSystem: true, managementMode: true, agentTokenHash: true,
+} as const;
+
 type Endpoint = {
   id: string; teamId?: string | null; host: string; port: number; username: string; hostKeySha256: string | null;
   managementMode?: string; agentTokenHash?: string | null; operatingSystem?: string;
@@ -27,11 +32,14 @@ export function directEndpointChanged(task: { transferManifest?: unknown; server
 export async function lockDirectResultBinding(tx: Prisma.TransactionClient, server: Endpoint, manifest: unknown) {
   // The launch receipt names the binding the file was written through: a task without one has nothing to publish.
   const expected = directLaunchReceipt(manifest)?.endpoint;
-  if (!expected) return false;
+  return !!expected && lockDirectEndpoint(tx, server.id, server.storageNode?.id ?? null, expected);
+}
+
+export async function lockDirectEndpoint(tx: Prisma.TransactionClient, serverId: string, nodeId: string | null, expected: string) {
   const [current] = await tx.$queryRaw<(Endpoint & { nodeId: string; basePath: string })[]>`
     SELECT s.id, s."teamId", s.host, s.port, s.username, s."hostKeySha256", s."managementMode", s."agentTokenHash",
       s."operatingSystem", n.id AS "nodeId", n."basePath"
     FROM servers s JOIN "StorageNode" n ON n."serverId" = s.id
-    WHERE s.id = ${server.id} AND n.id = ${server.storageNode?.id ?? null} FOR SHARE OF s, n`;
+    WHERE s.id = ${serverId} AND n.id = ${nodeId} FOR SHARE OF s, n`;
   return !!current && expected === directEndpointIdentity({ ...current, storageNode: { id: current.nodeId, basePath: current.basePath } });
 }

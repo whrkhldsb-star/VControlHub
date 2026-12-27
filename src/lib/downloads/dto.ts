@@ -3,9 +3,9 @@ import { localizeStoredText } from "@/lib/i18n/stored-sentences";
 import { withoutDownloadUrls } from "@/lib/text/download-source";
 
 /** Older workers and daemons sometimes included signed source URLs in their diagnostics. */
-export function publicDownloadText(value: string | null | undefined, locale: Locale) {
+export function publicDownloadText(value: string | null | undefined, locale: Locale, source?: string) {
   const text = localizeStoredText(value, locale);
-  return text && withoutDownloadUrls(text);
+  return text && withoutDownloadUrls(text, source);
 }
 
 /** Only download business fields belong in task responses. */

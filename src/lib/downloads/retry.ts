@@ -3,6 +3,7 @@ import type { SessionPayload } from "@/lib/auth/session";
 import { rawServerScope } from "@/lib/auth/team-scope";
 import { t, type Locale } from "@/lib/i18n/service-translations";
 import { assertStorageAccess } from "@/lib/storage";
+import { lockDirectEndpoint } from "./direct-identity";
 import { DownloadOutcomeError } from "./outcome-error";
 import type { readDownloadForRetry } from "./service";
 
@@ -26,7 +27,9 @@ export async function lockDownloadRetry(
       AND s."teamId" IS NOT DISTINCT FROM d."teamId" AND n."teamId" IS NOT DISTINCT FROM d."teamId"
       AND ${rawServerScope(session, "canRead")} AND ${rawServerScope(session, "canConnect")}
     FOR SHARE`;
-  if (!source) throw new DownloadOutcomeError("CONFLICT", t("apiDownloads.retryUnavailable", locale));
+  if (!source || (retry.directEndpoint && !await lockDirectEndpoint(tx, serverId, storageNodeId, retry.directEndpoint))) {
+    throw new DownloadOutcomeError("CONFLICT", t("apiDownloads.retryUnavailable", locale));
+  }
   for (const operation of ["read", "write"] as const) {
     const access = await assertStorageAccess({ session, storageNodeId, relativePath, operation }, tx);
     if (!access.allowed) throw new DownloadOutcomeError("FORBIDDEN", t("apiDownloads.retryUnavailable", locale));

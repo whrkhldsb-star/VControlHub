@@ -1,7 +1,7 @@
 import { DownloadTaskStatus, JobStatus, type Prisma } from "@prisma/client";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { isGlobalTeamManager, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
-import { downloadPermissions, resolveDownloadView, selectedDownloadDrive, type DownloadDestination } from "@/lib/downloads";
+import { directEndpointSelect, downloadPermissions, resolveDownloadView, selectedDownloadDrive, type DownloadDestination } from "@/lib/downloads";
 import { byteProgressPercent } from "@/lib/format/bytes";
 import { backupRecordHref, downloadTaskHref } from "@/lib/ui/deep-links";
 import type { OperationTask } from "./dto";
@@ -91,8 +91,8 @@ export function jobListDetailSelection(session: TeamSession, owner: Record<strin
     ...links,
     downloadTask: { ...links.downloadTask, select: {
       ...downloadState, id: true, serverId: true, errorMessage: true, completedBytes: true, totalBytes: true,
-      agentRootIdentity: true,
-      server: { select: { storageNode: drive, agentFileShares: { select: { node: drive, rootIdentity: true } } } },
+      agentRootIdentity: true, transferManifest: true,
+      server: { select: { ...directEndpointSelect, enabled: true, storageNode: drive, agentFileShares: { select: { node: drive, rootIdentity: true } } } },
     } },
     backupRecord: { ...links.backupRecord, select: { ...backupState, id: true, errorMessage: true } },
   } satisfies Prisma.JobInclude;
