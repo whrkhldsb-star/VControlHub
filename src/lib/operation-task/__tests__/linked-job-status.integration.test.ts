@@ -9,7 +9,9 @@ import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 import type { OperationTaskStatus } from "../dto";
 import { listOperationTaskResult } from "../service";
 
-describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("linked task outcomes", () => {
+// The mixed status suite adds seven jobs. Give each suite its own team so
+// running it first cannot change the two-job visibility assertions.
+function setupVpsJobs() {
   const prefix = `tasks-${randomUUID()}`;
   const owner = { createdBy: prefix, teamId: prefix };
   const reader: TeamSession = { userId: prefix, currentTeamId: prefix, roles: [], permissions: ["task:read", "server:read"] };
@@ -30,6 +32,12 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("linked task
       } });
     }
   });
+
+  return { prefix, owner, reader, current, cancelled };
+}
+
+describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("linked task outcomes", () => {
+  const { prefix, reader, current, cancelled } = setupVpsJobs();
 
   async function vpsResults(session: TeamSession) {
     const all = await listOperationTaskResult({}, session);
@@ -99,6 +107,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("linked task
   });
 
   describe("status buckets across downloads, platform backups and VPS backups", () => {
+    const { prefix, owner, reader, current, cancelled } = setupVpsJobs();
     const publicDownload = `${prefix}-public`;
     const privateDownload = `${prefix}-private`;
     const voided = `${prefix}-voided`;
