@@ -1,16 +1,15 @@
 import { describe, expect, it } from "vitest";
 
 import { repairSuggestions } from "../health-dashboard-helpers";
-import type { SystemHealthCheck, SystemHealthReport } from "@/lib/system-health/report";
+import { summarizeSystemHealth, type SystemHealthCheck, type SystemHealthReport } from "@/lib/system-health/report";
 
 const t = (key: string) => key;
 
 function report(checks: Array<Pick<SystemHealthCheck, "id" | "status">>): SystemHealthReport {
   const full = checks.map((check) => ({ ...check, label: check.id, message: "" }));
-  const count = (status: string) => full.filter((check) => check.status === status).length;
   return {
     generatedAt: "2026-10-10T00:00:00.000Z",
-    summary: { total: full.length, healthy: count("healthy"), warning: count("warning"), critical: count("critical"), overall: "healthy" },
+    summary: summarizeSystemHealth(full),
     checks: full,
   };
 }

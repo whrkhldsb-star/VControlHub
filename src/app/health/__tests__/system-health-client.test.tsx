@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "@/lib/http/api-client";
 import { I18nProvider } from "@/lib/i18n/provider";
+import { summarizeSystemHealth, type SystemHealthCheck } from "@/lib/system-health/report";
 import { checksByUrgency, SystemHealthClient } from "../system-health-client";
 
 vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn() } }));
@@ -32,6 +33,10 @@ const systemHealth = {
   ],
 };
 
+function withChecks(...checks: SystemHealthCheck[]) {
+  return { ...systemHealth, checks, summary: summarizeSystemHealth(checks) };
+}
+
 function renderSystem(locale: "zh" | "en" = "zh") {
   return render(
     <I18nProvider initialLocale={locale}>
@@ -59,6 +64,36 @@ describe("SystemHealthClient (split health surface)", () => {
     expect(screen.getByRole("button", { name: /重试|Retry/i })).toBeEnabled();
   });
 
+  it.each([
+    { summary: null },
+    { summary: { ...systemHealth.summary, overall: "healthy" } },
+    { checks: [null] },
+    { checks: [{ ...systemHealth.checks[0], detail: { message: "internal" } }, systemHealth.checks[1]] },
+    { checks: [{ ...systemHealth.checks[0], params: { count: {} } }, systemHealth.checks[1]] },
+    { checks: [{ ...systemHealth.checks[0], status: "stopped" }, systemHealth.checks[1]] },
+    { generatedAt: "invalid" },
+    withChecks(),
+  ])("keeps an incomplete report out of the summary and retries it (%#)", async partial => {
+    vi.mocked(api.get).mockResolvedValueOnce({ ...systemHealth, ...partial });
+    renderSystem();
+    expect(await screen.findByRole("alert")).toHaveTextContent("加载健康状态失败");
+    expect(screen.queryByText("当前整体正常")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "重试加载健康状态" }));
+    expect(await screen.findByText("数据库连接")).toBeVisible();
+  });
+
+  it("translates Apache service state and shows the report text for newer checks", async () => {
+    vi.mocked(api.get).mockResolvedValue(withChecks(
+      { id: "apache2-service", label: "Proxy", status: "healthy", message: "OK", messageCode: "running", params: { unit: "apache2.service" } },
+      { id: "new-component", label: "New component", status: "healthy", message: "Ready" },
+    ));
+    renderSystem("en");
+    expect(await screen.findByText("apache2.service is running")).toBeVisible();
+    expect(screen.getByText(/Apache reverse proxy/i)).toBeVisible();
+    expect(screen.getByText("New component")).toBeVisible();
+    expect(screen.getByText("Ready")).toBeVisible();
+  });
+
   it("refreshes the system report manually while leaving fleet polling on the VPS surface", async () => {
     renderSystem();
     expect(await screen.findByText("通知渠道配置")).toBeInTheDocument();
@@ -73,12 +108,12 @@ describe("SystemHealthClient (split health surface)", () => {
   });
 
   it("links to open incidents and names the available channels without assuming delivery", async () => {
-    const check = { id: "notification-settings", label: "", message: "", status: "healthy", params: { channels: "email,telegram" } };
-    vi.mocked(api.get).mockResolvedValue({ ...systemHealth, checks: [check] });
+    const check: SystemHealthCheck = { id: "notification-settings", label: "", message: "", status: "healthy", params: { channels: "email,telegram" } };
+    vi.mocked(api.get).mockResolvedValue(withChecks(check));
     render(<I18nProvider initialLocale="zh"><SystemHealthClient /></I18nProvider>);
     expect(screen.getByRole("link", { name: "查看未关闭告警" })).toHaveAttribute("href", "/alert-rules#incidents");
     expect(await screen.findByText(/站内通知.*邮件.*Telegram/)).toBeVisible();
-    vi.mocked(api.get).mockResolvedValue({ ...systemHealth, checks: [{ ...check, status: "warning", params: undefined }] });
+    vi.mocked(api.get).mockResolvedValue(withChecks({ ...check, status: "warning", params: undefined }));
     fireEvent.click(screen.getByRole("button", { name: "刷新" }));
     expect(await screen.findByText(/离开控制台/)).toHaveTextContent("站内通知");
     expect(screen.queryByText(/不会通知到任何人/)).toBeNull();

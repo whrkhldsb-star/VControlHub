@@ -13,17 +13,12 @@ import { ActiveIncidentsBanner } from "./active-incidents-banner";
 import { healthStatusBadgeTone, statusLabelKey } from "@/components/health/health-status";
 import { repairSuggestions } from "./health-dashboard-helpers";
 import { getDomainStatusLabel } from "@/lib/i18n/domain-labels";
-import type { SystemHealthCheck, SystemHealthReport } from "@/lib/system-health/report";
+import { isSystemHealthReport, type SystemHealthCheck, type SystemHealthReport } from "@/lib/system-health/report";
+import { labelOr } from "@/lib/i18n/core";
 import { Badge, Notice } from "@/components/ui-primitives";
 import { Toolbar, StatCard, StatGrid } from "@/components/page-shell";
 import { ActionButton, ButtonLink } from "@/components/action-button";
 import { ChevronRight, RefreshCw } from "@/components/icons";
-
-function isSystemHealthReport(value: unknown): value is SystemHealthReport {
-  if (typeof value !== "object" || value === null) return false;
-  const candidate = value as { generatedAt?: unknown; summary?: unknown; checks?: unknown };
-  return typeof candidate.generatedAt === "string" && typeof candidate.summary === "object" && Array.isArray(candidate.checks);
-}
 
 const SEVERITY: Record<string, number> = { critical: 0, warning: 1 };
 
@@ -37,7 +32,8 @@ function checkMessage(check: SystemHealthCheck, t: ReturnType<typeof useI18n>["t
     const channels = [t("alertRulesPage.channel.in_app"), ...check.params.channels.split(",").map(id => t(`alertRulesPage.channel.${id}`))];
     return t("healthPage.enabledChannels", { channels: channels.join(t("common.listSeparator")) });
   }
-  return t(`healthPage.check.${check.id}.message.${check.messageCode ?? check.status}`, check.params);
+  const id = check.id.endsWith("-service") ? "service" : check.id;
+  return labelOr(t, `healthPage.check.${id}.message.${check.messageCode ?? check.status}`, check.message, check.params);
 }
 
 export function SystemHealthClient() {
@@ -70,7 +66,7 @@ export function SystemHealthClient() {
       <Toolbar className="justify-between">
         <div className="text-xs text-[var(--text-muted)]">
           {t("healthPage.ui.lastRefresh")}{t("common.colon")}{lastRefresh || "—"}
-          {systemHealth
+          {systemHealth && !loadError
             ? systemHealth.summary.critical > 0
               ? ` · ${t("healthPage.ui.overallCritical")}`
               : systemHealth.summary.warning > 0
@@ -179,7 +175,7 @@ export function SystemHealthClient() {
                 <div key={check.id} data-inset data-health-check={check.id} data-status={check.status} className="p-3">
                   <div className="flex items-center justify-between gap-3">
                     <div className="text-sm font-medium text-[var(--text-primary)]">
-                      {t(`healthPage.check.${check.id}.label`, check.params)}
+                      {labelOr(t, `healthPage.check.${check.id}.label`, check.label, check.params)}
                     </div>
                     <Badge tone={healthStatusBadgeTone(check.status)}>
                       {t(statusLabelKey(check.status))}
