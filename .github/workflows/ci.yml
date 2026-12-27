@@ -148,21 +148,21 @@ jobs:
       NODE_ENV: test
       RUN_DATABASE_INTEGRATION_TESTS: "1"
       TEST_REDIS_URL: redis://127.0.0.1:6379
-    services: &database-test-services
-      postgres: &postgres-service
-        image: postgres:${{ matrix.pg || 16 }}-alpine
-        env:
+    services:
+      postgres:
+        image: postgres:${{ matrix.pg }}-alpine
+        env: &postgres-env
           POSTGRES_DB: vcontrolhub_ci_test
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
-        ports:
+        ports: &postgres-ports
           - 5432:5432
-        options: >-
+        options: &postgres-health >-
           --health-cmd="pg_isready -h 127.0.0.1 -U postgres -d vcontrolhub_ci_test"
           --health-interval=5s
           --health-timeout=5s
           --health-retries=20
-      redis:
+      redis: &redis-service
         image: redis:8-alpine
         ports:
           - "127.0.0.1:6379:6379"
@@ -193,7 +193,8 @@ jobs:
       - &postgres-client
         name: Match PostgreSQL client to the database service
         run: |
-          version=${{ matrix.pg || 16 }}
+          version=$(docker exec "${{ job.services.postgres.id }}" postgres --version | awk '{print int($3)}')
+          [[ "$version" =~ ^(14|16|18)$ ]]
           if [[ ! -x /usr/lib/postgresql/$version/bin/pg_dump ]]; then
             if ! apt-cache show "postgresql-client-$version" >/dev/null 2>&1; then
               sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
@@ -348,7 +349,11 @@ jobs:
       # replace them with its own probe of the fixture hosts within a run.
       HEALTH_SAMPLE_INTERVAL_MINUTES: "60"
     services:
-      postgres: *postgres-service
+      postgres: &postgres-service
+        image: postgres:16-alpine
+        env: *postgres-env
+        ports: *postgres-ports
+        options: *postgres-health
     steps:
       - *checkout
       - *setup-node
@@ -568,7 +573,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env: *database-tests-env
-    services: *database-test-services
+    services:
+      postgres: *postgres-service
+      redis: *redis-service
     steps:
       - *checkout
       - *setup-node
