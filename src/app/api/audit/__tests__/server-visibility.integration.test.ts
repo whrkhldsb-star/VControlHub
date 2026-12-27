@@ -17,6 +17,10 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("server acce
   const token = randomUUID();
   const id = () => randomUUID();
   const [allowedCommand, deniedCommand, allowedSync, deniedSync, allowedTask, deniedTask] = [id(), id(), id(), id(), id(), id()];
+  const [allowedDownload, deniedDownload, unrelatedDownload] = [id(), id(), id()];
+  const source = "https://files.example.test:8080";
+  const signed = "HTTPS://private-user:secret-password@files.example.test:8080/it's-private?signature=secret-signature";
+  const magnet = "magnet:?xt=urn:btih:secret-hash&tr=https%3A%2F%2Fprivate-tracker";
   const session: SessionPayload = {
     currentTeamId: teamId, userId, username: userId, roles: [], mustChangePassword: false,
     permissions: ["audit:read", "server:read"],
@@ -32,6 +36,12 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("server acce
     { action: "auth.login_password_ok", detail: { username: userId, ip: "203.0.113.7" }, reaches: "nothing" },
     // A durable job's id under another action is no sync job, even when the ids are equal.
     { action: "backup.retry", detail: { backupId: id(), jobId: deniedSync, deduped: false }, reaches: "nothing" },
+    { action: "download.create", detail: { serverId: visible, taskId: allowedDownload, url: signed }, reaches: "visible" },
+    { action: "download.cancel", detail: { taskId: allowedDownload, url: magnet }, reaches: "visible" },
+    { action: "download.cancel", detail: { taskId: deniedDownload, url: signed }, reaches: "denied" },
+    { action: "download.cancel", detail: { taskId: unrelatedDownload, url: signed }, reaches: "denied" },
+    { action: "download.purge", detail: { taskId: id(), url: signed }, reaches: "denied" },
+    { action: "download.dispatch_failed", detail: { succeededTaskIds: [allowedDownload], errorMessage: "Transfer failed " + signed }, reaches: "visible" },
     { action: "server.create", detail: { serverId: visible, name: "billing_50%", host: "93.184.216.51" }, reaches: "visible" },
     { action: "server.create", detail: { serverId: denied, name: "archive", host: "10.205.5.52" }, reaches: "denied" },
     { action: "server.delete", detail: { serverId: id(), name: "retired" }, reaches: "removed" },
@@ -65,6 +75,11 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("server acce
       id: serverId, teamId, name: serverId, host: serverId + ".invalid", username: "root", tags: [],
     })) });
     await prisma.userServerAccess.create({ data: { serverId: denied, userId } });
+    await prisma.downloadTask.createMany({ data: [
+      { id: allowedDownload, serverId: visible, teamId, url: magnet, targetPath: "/" },
+      { id: deniedDownload, serverId: denied, teamId, url: signed, targetPath: "/" },
+      { id: unrelatedDownload, serverId: visible, teamId: null, url: signed, targetPath: "/" },
+    ] });
     for (const [commandId, serverIds] of [[allowedCommand, [visible]], [deniedCommand, [visible, denied]]] as const) {
       await prisma.commandRequest.create({ data: {
         id: commandId, teamId, title: commandId, command: "uptime", initiatedByType: "USER", origin: "USER_UI", requesterId: userId,
@@ -128,6 +143,39 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("server acce
     const data = await csv.text();
     expect(data).toContain(allowedCommand);
     expect(data).not.toContain(deniedCommand);
+  });
+
+  it("keeps download credentials out of historical reads, searches, counts and both export formats", async () => {
+    const admin = { ...session, roles: ["admin" as const], permissions: undefined };
+    for (const reader of [session, admin]) {
+      const matches = async (search: string) => {
+        const rows = await listAuditLogs({ session: reader, search });
+        expect((await prepareAuditExport({ session: reader, search })).count).toBe(rows.total);
+        return rows.logs;
+      };
+      for (const term of ["private-user", "secret-password", "secret-signature", "it's-private", "secret-hash", "private-tracker"]) {
+        expect(await matches(term)).toEqual([]);
+      }
+      expect(await matches("Transfer failed")).toMatchObject([{ detail: { errorMessage: "Transfer failed [URL]" } }]);
+      expect(await matches("magnet:")).toMatchObject([{ detail: { url: "magnet:" } }]);
+      const byOrigin = await matches(source);
+      expect(byOrigin).toHaveLength(reader === session ? 1 : 4);
+      expect(byOrigin.every(row => row.detail.url === source)).toBe(true);
+    }
+    const headers = { authorization: `Bearer ${token}` };
+    const response = await list(new Request("http://local/api/audit?action=download.cancel", { headers }));
+    expect(await response.json()).toMatchObject({ total: 1, logs: [{ detail: { taskId: allowedDownload, url: "magnet:" } }] });
+    for (const format of ["csv", "json"]) {
+      const exported = await download(new Request("http://local/api/audit/export?search=download.&format=" + format, { headers }));
+      expect(exported.status).toBe(200);
+      const text = await exported.text();
+      expect(text).toContain(source);
+      expect(text).toContain("Transfer failed [URL]");
+      expect(text).not.toMatch(/private|secret|download\.purge/);
+      expect(text).not.toContain(deniedDownload);
+    }
+    const original = await prisma.auditLog.findFirstOrThrow({ where: { action: "download.create", teamId } });
+    expect(original.detail).toMatchObject({ url: signed });
   });
 
   it("checks the template and the live grant and keeps administrator access separate", async () => {

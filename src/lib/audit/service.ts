@@ -1,4 +1,5 @@
 import { projectPlaybookAuditEntry } from "./playbook-messages";
+import { projectDownloadAuditEntry, searchableAuditValue } from "./downloads";
 import { localizeStoredSentence } from "@/lib/i18n/stored-sentences";
 import { type ActorType, Prisma } from "@prisma/client";
 
@@ -87,7 +88,8 @@ function searchableDetailField(session?: SessionScope | null): Prisma.Sql {
  * True when the row reaches a server for which `hidden` holds: one it names (either half of a sync, each target of
  * a batch, each reading of a metric trigger) or one of the command request, sync job or scheduled task it names,
  * read now. A sync job or scheduled task deleted since leaves only the servers its rows named themselves. Each
- * lookup is gated by the key or action that calls for it and goes through an index.
+ * lookup is gated by the key or action that calls for it and goes through an index. A download batch has one
+ * destination. Where a record lacks its server, require a task of this customer to establish that destination.
  */
 function reachesServer(hidden: (id: Prisma.Sql) => Prisma.Sql): Prisma.Sql {
   return Prisma.sql`(EXISTS (SELECT 1 FROM jsonb_array_elements_text(
@@ -101,6 +103,9 @@ function reachesServer(hidden: (id: Prisma.Sql) => Prisma.Sql): Prisma.Sql {
       WHERE t."commandRequestId" = l.detail->>'commandRequestId' AND ${hidden(Prisma.sql`t."serverId"`)}))
     OR (l.action LIKE 'sync_job.%' AND EXISTS (SELECT 1 FROM sync_jobs j WHERE j.id = l.detail->>'jobId'
       AND (${hidden(Prisma.sql`j."sourceServerId"`)} OR ${hidden(Prisma.sql`j."targetServerId"`)})))
+    OR (starts_with(l.action, 'download.') AND NULLIF(l.detail->>'serverId', '') IS NULL AND NOT EXISTS (
+      SELECT 1 FROM download_tasks d WHERE d.id = COALESCE(l.detail->>'taskId', l.detail->'succeededTaskIds'->>0)
+        AND d."teamId" = l."teamId" AND NOT (${hidden(Prisma.sql`d."serverId"`)})))
     OR (l.action LIKE 'scheduled_task.%' AND EXISTS (SELECT 1 FROM scheduled_tasks task, unnest(task."serverIds") AS task_server(id)
       WHERE task.id = l.detail->>'taskId' AND ${hidden(Prisma.sql`task_server.id`)})))`;
 }
@@ -184,9 +189,9 @@ function buildAuditWhere(input: ListAuditLogsInput) {
       // Every field the record shows: an address, a server's name, a file, the start of a command. One ILIKE over
       // the whole detail text first rules out nearly every row before its fields are read (a tenth of the time on
       // a month of records); it reads a term the same only when JSON writes it unchanged.
-      Prisma.sql`(${/["\\\u0000-\u001f]/.test(input.search) ? Prisma.empty : Prisma.sql`l.detail::text ILIKE ${pattern} AND`}
+      Prisma.sql`(${/["\\\u0000-\u001f]/.test(input.search) ? Prisma.empty : Prisma.sql`(l.detail::text ILIKE ${pattern} OR starts_with(l.action, 'download.')) AND`}
         EXISTS (SELECT 1 FROM jsonb_each_text(CASE jsonb_typeof(l.detail) WHEN 'object' THEN l.detail ELSE '{}'::jsonb END)
-        AS field(key, value) WHERE field.value ILIKE ${pattern} AND ${searchableDetailField(input.session)}))`,
+        AS field(key, value) WHERE ${searchableAuditValue} ILIKE ${pattern} AND ${searchableDetailField(input.session)}))`,
     ];
     const type = normalizeActorTypeSearch(input.search);
     if (type) matches.push(Prisma.sql`l."actorType" = ${type}::"ActorType"`);
@@ -209,7 +214,7 @@ async function readEntries(input: ListAuditLogsInput, where: Prisma.Sql, limit: 
       jsonb_build_object('username', actor.username, 'displayName', actor."displayName") END AS actor
     FROM audit_logs l LEFT JOIN "User" actor ON actor.id = l."actorId"
     WHERE ${where} ORDER BY ${auditOrderBy(input)} ${limit}`);
-  const entries = rows.map(projectPlaybookAuditEntry).map(projectCommandRunEntry);
+  const entries = rows.map(projectDownloadAuditEntry).map(projectPlaybookAuditEntry).map(projectCommandRunEntry);
   return input.session ? redactHiddenCommandTitles(entries, input.session) : entries;
 }
 

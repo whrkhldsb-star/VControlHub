@@ -6,6 +6,7 @@ import type { SessionPayload } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
 import { t, type Locale } from "@/lib/i18n/service-translations";
 import { logError } from "@/lib/logging";
+import { downloadSourceLabel } from "@/lib/text/download-source";
 import { relayTempDir } from "@/lib/runtime/platform-paths";
 import { execRemoteCommand, buildSshParamsFromServer } from "@/lib/ssh/client";
 import { directEndpointChanged } from "./direct-identity";
@@ -22,6 +23,7 @@ import { downloadHistoryRemovable, parseTransferManifest, relayCleanupConfirmed 
 
 export async function cancelDownloadTask(session: SessionPayload, taskId: string, purge: boolean, locale: Locale) {
   const task = await requireDownloadTask(session, taskId, "delete", locale);
+  const auditDetail = { taskId, serverId: task.serverId, url: downloadSourceLabel(task.url) };
 
   if (purge) {
     if (task.status === "RUNNING" || task.status === "PENDING") {
@@ -32,10 +34,7 @@ export async function cancelDownloadTask(session: SessionPayload, taskId: string
     }
     const purged = await prisma.downloadTask.deleteMany({ where: { id: taskId, status: task.status, ...downloadHistoryRemovable } });
     if (!purged.count) throw new DownloadOutcomeError("CONFLICT", t("apiDownloads.finishingTransfer", locale));
-    await auditUserAction(session.userId, "download.purge", {
-      taskId,
-      url: task.url,
-    }, undefined, session.currentTeamId);
+    await auditUserAction(session.userId, "download.purge", auditDetail, undefined, task.teamId);
     return { success: true, purged: true };
   }
 
@@ -48,10 +47,7 @@ export async function cancelDownloadTask(session: SessionPayload, taskId: string
 
   const reason = encodeStructuredMessage({ code: "apiDownloads.userCancelled" });
   const finishCancel = async () => {
-    await auditUserAction(session.userId, "download.cancel", {
-      taskId,
-      url: task.url,
-    }, undefined, session.currentTeamId);
+    await auditUserAction(session.userId, "download.cancel", auditDetail, undefined, task.teamId);
     return { success: true };
   };
 

@@ -1,8 +1,9 @@
-/** Even a path segment can be a credential. Only the source's origin or protocol belongs in a notification. */
+/** Even a path segment can be a credential. Notifications and audits name only the origin or the magnet protocol. */
 export function downloadSourceLabel(url: string) {
   try {
     const parsed = new URL(url);
-    return ["http:", "https:"].includes(parsed.protocol) ? parsed.origin : parsed.protocol;
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") return parsed.origin;
+    return parsed.protocol === "magnet:" ? parsed.protocol : "download";
   } catch { return "download"; }
 }
 

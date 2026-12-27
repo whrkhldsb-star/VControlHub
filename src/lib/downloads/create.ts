@@ -9,6 +9,7 @@ import { NotFoundError } from "@/lib/errors";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { t, type Locale } from "@/lib/i18n/service-translations";
 import { logError } from "@/lib/logging";
+import { downloadSourceLabel, withoutDownloadUrls } from "@/lib/text/download-source";
 import {
   STORAGE_ACCESS_DENIED_REASONS,
   assertStorageAccess,
@@ -201,24 +202,25 @@ export async function createDownloadTasks(
         targetPath: targetRelativePath,
       });
     } catch (error) {
-      dispatchError = getErrorMessage(error, t("apiDownloads.enqueueFailed", locale));
-      logError("[DownloadAPI] Download transaction failed", error);
+      dispatchError = withoutDownloadUrls(getErrorMessage(error, t("apiDownloads.enqueueFailed", locale)));
+      logError("[DownloadAPI] Download transaction failed", dispatchError);
       break;
     }
 
     await auditUserAction(session.userId, "download.create", {
-      url: storedUrls.get(taskUrl) ?? taskUrl,
+      url: downloadSourceLabel(taskUrl),
       serverId,
-      targetPath: resolvedTargetPath,
+      targetPath: withoutDownloadUrls(resolvedTargetPath),
       taskId: task.id,
       relayMode,
-      category: category ?? "",
+      category: withoutDownloadUrls(category ?? ""),
       isBatch: isBatch ?? false,
     }, undefined, downloadTeamId);
   }
 
   if (dispatchError) {
     await auditUserAction(session.userId, "download.dispatch_failed", {
+      serverId,
       taskId: null,
       taskIds: [],
       succeededTaskIds: createdTaskIds,
