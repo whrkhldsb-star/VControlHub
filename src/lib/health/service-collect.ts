@@ -1,5 +1,5 @@
 import { counterDto, trafficBytes, type CounterDto } from "@/lib/monitoring/counters";
-import { sampledEndpoint, type HealthEndpoint, type ServerMetrics } from "@/lib/monitoring";
+import { sampledEndpoint, sampledServerScope, type HealthEndpoint, type ServerMetrics } from "@/lib/monitoring";
 import { SSH_ENDPOINT_IDENTITY_SELECT } from "@/lib/ssh/server-connection-select";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import type { SamplingClaim } from "@/lib/monitoring/sampling-claim";
@@ -19,7 +19,7 @@ import { probeBeforeSample } from "@/lib/server/sample-probe";
 import type { HealthOverview } from "./service-types";
 import type { ServerHealth } from "@/lib/monitoring";
 import { evaluateHealth } from "./service-types";
-import { liveCustomerRowsWhere, serverTeamWhere } from "@/lib/auth/team-scope";
+import { liveCustomerRowsWhere, rawServerScope, serverTeamWhere } from "@/lib/auth/team-scope";
 import type { SessionPayload } from "@/lib/auth/session";
 import { persistServerTrafficFromMetrics } from "@/lib/monitoring/server-traffic-snapshot";
 import { fullestDisk, parseUptimeSeconds } from "@/lib/public-status/normalize";
@@ -361,10 +361,11 @@ export function summarizeHealth(results: ServerHealth[], total = results.length)
 
 /** A cached or in-flight sweep may predate a transfer, endpoint edit, or grant change. */
 export async function visibleHealthOverview(session: SessionPayload, overview: HealthOverview) {
-  const endpoints = overview.servers.map(server => ({ ...server[sampledEndpoint], id: server.serverId }));
-  const visible = await prisma.server.findMany({
-    where: { AND: [serverTeamWhere(session), { OR: endpoints }] },
-    select: { id: true, metricLatest: { select: { metricsAt: true, intervalSeconds: true } } },
-  });
+  const ids = overview.servers.map(server => server.serverId);
+  const rows = await prisma.$queryRaw<{ id: string; metricsAt: Date | null; intervalSeconds: number | null }[]>`
+    SELECT s.id, l."metricsAt", l."intervalSeconds" FROM servers s
+    LEFT JOIN server_metric_latest l ON s.id = l."serverId"
+    WHERE s.id = ANY(${ids}::text[]) AND ${rawServerScope(session, "canRead")} ${sampledServerScope(overview.servers)}`;
+  const visible = rows.map(row => ({ id: row.id, metricLatest: row }));
   return summarizeHealth(await withSampleTiming(session, overview.servers, visible));
 }

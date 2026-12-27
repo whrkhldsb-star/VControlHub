@@ -26,7 +26,7 @@ vi.mock("@/lib/auth/bearer-token", () => ({
   hasBearerAuthorization: hasBearerAuthorizationMock,
   authenticateBearerForPermissions: authenticateBearerForPermissionsMock,
 }));
-vi.mock("@/lib/db", () => ({ prisma: { server: { findMany: findVisibleServers } } }));
+vi.mock("@/lib/db", () => ({ prisma: { $queryRaw: findVisibleServers } }));
 vi.mock("@/lib/health/service", async () => ({
   visibleHealthOverview: (await import("@/lib/health/service-collect")).visibleHealthOverview,
   collectAllHealth: collectAllHealthMock,
