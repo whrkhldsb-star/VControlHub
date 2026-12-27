@@ -35,7 +35,7 @@ it("claims once across related types and trims only the completed type", async (
 
   expect(await worker.runOnce()).toEqual({ type: "example.verify" });
   expect(io.claimNextJob).toHaveBeenCalledExactlyOnceWith({
-    workerId: queue.workerId, types: queue.types, leaseMs: queue.leaseMs,
+    workerId: queue.workerId, types: queue.types, leaseMs: queue.leaseMs, canClaim: expect.any(Function),
   });
   expect(io.completeJob).toHaveBeenCalledExactlyOnceWith("verify", queue.workerId, { type: "example.verify" }, 3);
   expect(io.pruneCompletedJobsByType).toHaveBeenCalledExactlyOnceWith({ type: "example.verify", keepLatest: 10 });

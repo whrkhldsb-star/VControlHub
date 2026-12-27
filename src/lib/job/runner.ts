@@ -223,7 +223,7 @@ export function defineJob<T extends JobResult, Prepared = unknown>(definition: P
     let last: { result: T | undefined } | undefined;
     try {
       while (canClaim()) {
-        const job = await claimNextJob({ workerId, types, leaseMs });
+        const job = await claimNextJob({ workerId, types, leaseMs, canClaim });
         if (!job) {
           if (last || started.length || !canClaim()) break;
           if (!retried && definition.retryOnIdle && await definition.retryOnIdle(prepared)) {

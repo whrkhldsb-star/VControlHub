@@ -38,6 +38,37 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("durable que
   });
   const claim = (workerId: string) => claimNextJob({ workerId, types: [prefix] });
 
+  it("does not claim through an old capacity waiter after a worker restart", async () => {
+    vi.stubEnv("JOB_MAX_CONCURRENT_GLOBAL", "1");
+    const run = vi.fn(async () => ({ result: true }));
+    const worker = defineJob({
+      type: prefix, workerId: "restarted", intervalMs: 60_000, delayFirstTick: true, leaseMs: 30_000, run,
+    });
+    let old: Promise<boolean> | undefined;
+    try {
+      await prisma.$transaction(async tx => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(45085, 0)`;
+        old = worker.runNext();
+        await expect.poll(async () => {
+          const [row] = await tx.$queryRaw<Array<{ waiting: boolean }>>`
+            SELECT EXISTS (SELECT FROM pg_locks WHERE locktype = 'advisory' AND NOT granted
+              AND pg_backend_pid() = ANY(pg_blocking_pids(pid))) AS waiting
+          `;
+          return row?.waiting;
+        }).toBe(true);
+        worker.stop();
+        await worker.startWorker();
+      });
+      expect(await old).toBe(false);
+      expect(run).not.toHaveBeenCalled();
+      expect(await prisma.job.count({ where: { type: prefix, attempts: { gt: 0 } } })).toBe(0);
+      expect(await worker.runNext()).toBe(true);
+    } finally {
+      worker.stop();
+      await old;
+    }
+  });
+
   it.each(["reclaim", "cancel"])("blocks stale runner cleanup after a concurrent %s", async action => {
     const workerId = "reused-worker";
     const entered = Promise.withResolvers<Claim>();

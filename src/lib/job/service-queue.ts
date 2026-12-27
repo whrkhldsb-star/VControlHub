@@ -85,7 +85,8 @@ export async function enqueueJob(
 }
 
 export async function claimNextJob(options: ClaimJobOptions) {
-  if (!jobClaimsAllowed()) return null;
+  const intakeOpen = () => jobClaimsAllowed() && options.canClaim?.() !== false;
+  if (!intakeOpen()) return null;
   const binding = beginJobClaim();
   const maxGlobal = config.job.maxConcurrentGlobal;
   const maxPerTeam = config.job.maxConcurrentPerTeam;
@@ -99,6 +100,7 @@ export async function claimNextJob(options: ClaimJobOptions) {
     if (maxGlobal > 0 || maxPerTeam > 0 || maxPerUser > 0 || maxPerNode > 0) {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(45085, 0)`;
     }
+    if (!intakeOpen()) return null;
     // Jobs may become due and other leases may expire while we wait for the pool and admission lock.
     const now = options.now ?? new Date();
     // Playbooks wait for separately claimed commands. Extraction intent rows never execute.
@@ -170,7 +172,7 @@ export async function claimNextJob(options: ClaimJobOptions) {
       });
       if (inFlightForNode >= maxPerNode) return null;
     }
-    if (!jobClaimsAllowed()) return null;
+    if (!intakeOpen()) return null;
     const claimedAt = options.now ?? new Date();
     const claimed = await tx.job.updateMany({
       where: {

@@ -61,6 +61,8 @@ export type ClaimJobOptions = {
   types?: string[];
   leaseMs?: number;
   now?: Date;
+  /** The poll that entered the transaction must still own its intake when admission opens. */
+  canClaim?: () => boolean;
 };
 
 export type PruneCompletedJobsByTypeOptions = {

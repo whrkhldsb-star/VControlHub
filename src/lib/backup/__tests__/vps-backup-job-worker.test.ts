@@ -68,7 +68,9 @@ describe("VPS backup worker", () => {
   it("renews the original attempt, records the artifact and then prunes its schedule", async () => {
     await runVpsBackupJobWorkerOnce();
     const { workerId } = io.claimNextJob.mock.calls[0]![0];
-    expect(io.claimNextJob).toHaveBeenCalledWith({ workerId, types: ["vps-backup.create"], leaseMs: 1_800_000 });
+    expect(io.claimNextJob).toHaveBeenCalledWith({
+      workerId, types: ["vps-backup.create"], leaseMs: 1_800_000, canClaim: expect.any(Function),
+    });
     expect(io.heartbeatJob).toHaveBeenCalledWith("job", workerId, expect.objectContaining({ attempts: 4, leaseMs: 1_800_000 }));
     expect(io.run).toHaveBeenCalledWith("record", {
       claim: { id: "job", workerId, attempts: 4 }, expectedTeamId: "team", expectedServerId: "server", signal: expect.any(AbortSignal),
