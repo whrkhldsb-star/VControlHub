@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RateLimitStore } from "@/lib/rate-limit/store";
 
-vi.mock("@/lib/settings/runtime", () => ({
-  getRuntimeSettingNumbers: () => { throw new Error("Settings unavailable"); },
+// Concurrent lockout checks load settings lazily. Fail the underlying read
+// so all callers exercise the fallback through the same settings module.
+vi.mock("@/lib/db", () => ({
+  prisma: { setting: { findMany: async () => { throw new Error("Settings unavailable"); } } },
 }));
 
 let store: RateLimitStore;

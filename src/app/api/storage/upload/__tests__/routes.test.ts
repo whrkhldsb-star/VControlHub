@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   guardCalls: [] as Record<string, unknown>[],
 }));
 
+vi.mock("@/lib/db", () => import("@/test/empty-settings-db"));
 vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
 
 vi.mock("@/lib/storage/upload-session", () => ({ initMediaUploadSession: mocks.initMediaUploadSession }));

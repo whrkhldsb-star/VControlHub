@@ -69,7 +69,7 @@ vi.mock("ssh2", async () => {
 vi.mock("@/lib/ssh/server-target", () => ({
   loadEnabledServerForSftp: async () => ({
     server: {},
-    ssh: { host: "203.0.113.10", port: 22, username: "alice", password: "secret", hostKeySha256: "SHA256:pinned" },
+    ssh: { host: "203.0.113.10", port: 22, username: "alice", password: "secret", hostKeySha256: "SHA256:pinned", enforceHostKeyPin: true },
     rootPath: "/home/alice",
   }),
 }));
@@ -98,7 +98,7 @@ describe("SFTP file manager listing with symbolic links", () => {
   });
 
   it("keeps the link's own size and type when its target leaves the authorized root", async () => {
-    const ssh = { host: "fixture", username: "alice", port: 22, password: "test", hostKeySha256: "pin" };
+    const ssh = { host: "fixture", username: "alice", port: 22, password: "test", hostKeySha256: "pin", enforceHostKeyPin: true };
     const { entries } = await listDirectory("srv", "/home/alice", { ssh, root: { path: "/home/alice", windows: false } });
     expect(entries.find(entry => entry.name === "notes.txt")).toMatchObject({ isSymlink: true, isFile: false, size: 9 });
     expect(entries.find(entry => entry.name === "www")?.isDirectory).toBe(true);

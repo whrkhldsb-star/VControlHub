@@ -9,6 +9,7 @@ const { withRateLimitMock, rateLimitResponseMock } = vi.hoisted(() => ({
   })),
 }));
 
+vi.mock("@/lib/db", () => import("@/test/empty-settings-db"));
 vi.mock("@/lib/auth/require-api-permission", () => ({
   requireApiPermission: vi.fn(),
 }));

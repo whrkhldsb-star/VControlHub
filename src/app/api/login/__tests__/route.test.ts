@@ -7,6 +7,7 @@ const { authenticateUserMock, createSessionTokenMock, createPending2faTokenMock,
   createPending2faTokenMock: vi.fn(async () => "pending-token"),
 }));
 
+vi.mock("@/lib/db", () => import("@/test/empty-settings-db"));
 vi.mock("@/lib/auth/service", () => ({ authenticateUser: authenticateUserMock }));
 vi.mock("@/lib/auth/session", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/auth/session")>();

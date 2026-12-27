@@ -60,7 +60,7 @@ const server = new Server({ hostKeys: [privateKey] }, (client) => {
 
 beforeAll(async () => {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  connection = { host: "127.0.0.1", port: (server.address() as { port: number }).port, username: "fixture", password, hostKeySha256 };
+  connection = { host: "127.0.0.1", port: (server.address() as { port: number }).port, username: "fixture", password, hostKeySha256, enforceHostKeyPin: true };
 });
 afterEach(async () => {
   await closeSshPool();

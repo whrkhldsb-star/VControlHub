@@ -5,6 +5,7 @@ import { buildSshParamsFromServer, createSshConfig } from "../client";
 import { encryptServerPassword, encryptSshPrivateKey } from "../ssh-key-crypto";
 import { requireApprovedSshHostKey, SshHostKeyApprovalRequiredError } from "../host-key";
 
+vi.mock("@/lib/db", () => import("@/test/empty-settings-db"));
 vi.mock("../client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../client")>();
   return {

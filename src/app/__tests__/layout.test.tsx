@@ -8,6 +8,7 @@ import { getCurrentSession } from "@/lib/auth/server-session";
 const cookieGetMock = vi.fn();
 const headerGetMock = vi.fn();
 
+vi.mock("@/lib/db", () => import("@/test/empty-settings-db"));
 vi.mock("@/lib/i18n/use-switch-locale", () => ({ useSwitchLocale: () => vi.fn() }));
 vi.mock("@/lib/preferences/cache-session", () => ({ PreferenceCacheSession: () => <div data-testid="preferences" /> }));
 

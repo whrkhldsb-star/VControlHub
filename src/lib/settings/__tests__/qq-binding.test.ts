@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("@/lib/db", () => import("@/test/empty-settings-db"));
 vi.mock("../service", () => ({ getSetting: vi.fn(async () => "stored-secret") }));
 
 import { findQqSender, linkQqAccount } from "../qq-binding";

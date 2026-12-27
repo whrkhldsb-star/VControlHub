@@ -5,6 +5,8 @@ import { describe, expect, it, vi } from "vitest";
 
 import { buildTerminalSshConfig, loadSshWsRuntimeEnv, parseSshWsRequestPath, resolveSshWsListenConfig, wsHeartbeatToleranceMs } from "../ssh-ws-proxy";
 
+vi.mock("@/lib/db", () => import("@/test/empty-settings-db"));
+
 describe("parseSshWsRequestPath", () => {
   it("extracts the pathname of ordinary requests", () => {
     expect(parseSshWsRequestPath("/rdp")).toBe("/rdp");

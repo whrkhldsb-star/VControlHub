@@ -6,6 +6,7 @@ import { SessionGateProvider } from "@/lib/auth/session-context";
 import { gateFromRoles } from "@/lib/auth/session-gate";
 import { AlertRuleListClient } from "../alert-rule-list-client";
 
+vi.mock("@/lib/db", () => import("@/test/empty-settings-db"));
 vi.mock("@/lib/auth/require-session", () => ({
   requireSession: vi.fn(async () => ({ userId: "admin", role: "admin", permissions: ["notification:manage"] })),
 }));

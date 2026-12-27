@@ -1,7 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { initMediaUploadSchema, initStorageUploadSchema } from "@/lib/upload/schema";
 import { MAX_IMAGE_UPLOAD_BYTES, MAX_TOTAL_SIZE } from "@/lib/upload/types";
+
+vi.mock("@/lib/db", () => import("@/test/empty-settings-db"));
 
 describe("upload init schemas relativePath guards", () => {
   it("normalizes media directory paths and rejects traversal", () => {

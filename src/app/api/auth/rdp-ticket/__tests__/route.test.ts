@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { customerSession, routeSession } from "@/test/route-session-mock";
 
+vi.mock("@/lib/db", () => import("@/test/empty-settings-db"));
 vi.mock("@/lib/auth/api-session", async () => {
   const { NextResponse } = await import("next/server");
   const unauthenticated = () => NextResponse.json({ error: "unauthenticated" }, { status: 401 });

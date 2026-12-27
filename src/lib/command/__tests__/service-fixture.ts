@@ -97,6 +97,7 @@ vi.mock("@/lib/ssh/known-hosts", () => ({
   scanPinnedKnownHost: vi.fn(async () => "203.0.113.20 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA_test_pinned_line"),
 }));
 vi.mock("@/lib/auth/command-execution-authz", () => ({ assertRequesterMayExecuteCommand: vi.fn(async () => ({ ok: true })) }));
+vi.mock("@/lib/notification/bus", () => ({ getNotificationBus: () => ({ mode: "local", publish: vi.fn() }) }));
 
 // Run the real dispatch on enqueue and track it through teardown so no background SSH work leaks into the next test.
 vi.mock("@/lib/command/execution-queue", async (importOriginal) => {
