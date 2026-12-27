@@ -38,6 +38,13 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("durable que
   });
   const claim = (workerId: string) => claimNextJob({ workerId, types: [prefix] });
 
+  // Completion appends its event asynchronously. Check the winning worker before cleanup can delete the job.
+  async function expectCompletion(workerId: string, type = prefix) {
+    await expect.poll(() => prisma.jobEvent.findMany({
+      where: { job: { type }, type: "completed" }, select: { workerId: true },
+    })).toEqual([{ workerId }]);
+  }
+
   it("does not claim through an old capacity waiter after a worker restart", async () => {
     vi.stubEnv("JOB_MAX_CONCURRENT_GLOBAL", "1");
     const run = vi.fn(async () => ({ result: true }));
@@ -63,6 +70,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("durable que
       expect(run).not.toHaveBeenCalled();
       expect(await prisma.job.count({ where: { type: prefix, attempts: { gt: 0 } } })).toBe(0);
       expect(await worker.runNext()).toBe(true);
+      await expectCompletion("restarted");
     } finally {
       worker.stop();
       await old;
@@ -197,6 +205,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("durable que
     try {
       expect(await sweep.runOnce()).toEqual({ swept: true });
       expect(run).toHaveBeenCalledOnce();
+      await expectCompletion("sweeper", `${prefix}-sweep`);
     } finally {
       await prisma.job.deleteMany({ where: { type: `${prefix}-sweep` } });
     }
@@ -216,6 +225,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("durable que
     expect(await completeJob(first.id, "crashed-worker", undefined, first.attempts)).toEqual({ count: 0 });
     expect(await completeJob(first.id, "replacement-worker")).toEqual({ count: 1 });
     expect(await completeJob(first.id, "replacement-worker")).toEqual({ count: 0 });
+    await expectCompletion("replacement-worker");
   });
 
   it("fences old heartbeats and terminal callbacks after the same worker reclaims its job", async () => {
@@ -237,6 +247,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("durable que
     expect(await failJobTerminal(first.id, workerId, "terminal", { attempts: first.attempts })).toEqual({ count: 0 });
     expect(await completeJob(first.id, workerId, undefined, first.attempts)).toEqual({ count: 0 });
     expect(await completeJob(second.id, workerId, undefined, second.attempts)).toEqual({ count: 1 });
+    await expectCompletion(workerId);
   });
 
   it("settles a RUNNING job only under a live lease, whatever its attempt", async () => {
@@ -258,5 +269,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("durable que
     const replacement = await claim("replacement-worker");
     expect(replacement?.id).toBe(first.id);
     expect(await completeJob(first.id, "replacement-worker")).toEqual({ count: 1 });
+    await expectCompletion("replacement-worker");
   });
 });
