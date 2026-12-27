@@ -66,11 +66,13 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("AW5 · Post
   it("S5A-P1-1 · both stale publication paths roll back all rows and audit", async () => {
     const { saveAuditedPublication } = await import("@/lib/public-status/mutations");
     const { applyNodeBatch } = await import("@/lib/public-status/nodes-admin");
+    const auditRows = () => prisma.auditLog.findMany({ where: { actorId: user }, select: { id: true }, orderBy: { id: "asc" } });
+    const before = await auditRows();
     const values = { expectedTeamId: team, displayName: "fixture", published: true, tags: [], groupName: null, region: null, note: null, sortOrder: 0, maintenance: false };
     await expect(saveAuditedPublication(foreign, values, user)).rejects.toMatchObject({ status: 409 });
     for (const action of ["publish", "publish_named"] as const) await expect(applyNodeBatch({ action, serverIds: [host, foreign], expectedOwners: { [foreign]: team, [host]: team } }, user)).rejects.toMatchObject({ status: 409 });
     expect(await prisma.publicStatusNode.count({ where: { serverId: { in: [host, foreign] } } })).toBe(0);
-    expect(await prisma.auditLog.count({ where: { actorId: user } })).toBe(0);
+    expect(await auditRows()).toEqual(before);
   });
 
   it("S5A-P1-2 · a denied target is neither listed nor tested; no delivery", async () => {
