@@ -21,6 +21,20 @@ import { FileListClient } from "../file-list-client";
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 
 describe("FileListClient", () => {
+  it.each(["list", "grid"])("toggles only the selected file from the enlarged checkbox area in %s view", (mode) => {
+    window.localStorage.setItem("app-file-view-mode", mode);
+    renderFileList({ folders: [], files: [imageFile, archiveFile] });
+    fireEvent.click(checkbox("archive.zip"));
+    const target = checkbox("cover.jpg").closest("label")!;
+    fireEvent.click(target);
+    expect(checkbox("cover.jpg")).toBeChecked();
+    expect(checkbox("archive.zip")).toBeChecked();
+    fireEvent.click(target);
+    expect(checkbox("cover.jpg")).not.toBeChecked();
+    expect(checkbox("archive.zip")).toBeChecked();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it("lets a share-only reader select multiple files without offering moves or deletion", () => {
     renderFileList({ canEditLocalFiles: false, canDelete: false, canShare: true, folders: [], files: [imageFile, archiveFile] });
     fireEvent.click(checkbox("cover.jpg"));
@@ -53,7 +67,7 @@ describe("FileListClient", () => {
     fireEvent.click(checkbox("cover.jpg"));
     rerender(<FileListClient {...props} files={[archiveFile]} selectionPage={2} />);
     expect(screen.getByText("已选 1 项")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("checkbox", { name: "全选文件" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "全选文件" }).closest("label")!);
     expect(screen.getByText("已选 2 项")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("checkbox", { name: "全选文件" }));
     expect(screen.getByText("已选 1 项")).toBeInTheDocument();

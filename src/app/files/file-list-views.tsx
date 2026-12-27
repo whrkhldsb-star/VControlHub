@@ -109,7 +109,12 @@ function EntryName({ row, className }: { row: DriveRow; className?: string }) {
     event.preventDefault();
     row.onOpen();
   };
-  const classes = cn("min-w-0 truncate text-left font-medium text-[var(--text-primary)] hover:text-[var(--accent)] focus-visible:text-[var(--accent)]", className);
+  const classes = cn(
+    "min-w-0 truncate text-left font-medium text-[var(--text-primary)] hover:text-[var(--accent)] focus-visible:text-[var(--accent)]",
+    // Grow the hit area into the surrounding space without moving the metadata.
+    "max-lg:relative max-lg:-my-3 max-lg:py-3 any-pointer-coarse:relative any-pointer-coarse:-my-3 any-pointer-coarse:py-3",
+    className,
+  );
   return row.openHref ? (
     <Link href={row.openHref} prefetch={false} onClick={onClick} className={classes} title={row.name} draggable={false}>
       {row.name}
@@ -121,17 +126,26 @@ function EntryName({ row, className }: { row: DriveRow; className?: string }) {
   );
 }
 
-function SelectBox({ row, onToggle, className }: { row: DriveRow; onToggle: (row: DriveRow) => void; className?: string }) {
+const CHECKBOX_TARGET = "grid size-4 cursor-pointer place-items-center max-lg:size-11 any-pointer-coarse:size-11";
+const LIST_CHECKBOX = cn(CHECKBOX_TARGET, "max-lg:-mx-3.5 any-pointer-coarse:-mx-3.5");
+
+function SelectBox({ row, onToggle, tile = false }: { row: DriveRow; onToggle: (row: DriveRow) => void; tile?: boolean }) {
   const { t } = useI18n();
-  if (!row.selectable || !row.id) return <span className={cn("block h-4 w-4", className)} aria-hidden="true" />;
+  if (!row.selectable || !row.id) return tile ? null : <span className="block size-4" aria-hidden="true" />;
   return (
-    <input
-      type="checkbox"
-      checked={row.selected}
-      aria-label={t("fileListClient.selectFileAria", { name: row.name })}
-      onChange={() => onToggle(row)}
-      className={cn("h-4 w-4 cursor-pointer accent-[var(--color-action)]", className)}
-    />
+    <label className={tile ? cn(
+      CHECKBOX_TARGET,
+      "absolute left-2.5 top-2.5 max-lg:left-0 max-lg:top-0 any-pointer-coarse:left-0 any-pointer-coarse:top-0",
+      !row.selected && "pointer-fine:opacity-0 pointer-fine:transition-opacity pointer-fine:group-hover:opacity-100 pointer-fine:focus-within:opacity-100",
+    ) : LIST_CHECKBOX}>
+      <input
+        type="checkbox"
+        checked={row.selected}
+        aria-label={t("fileListClient.selectFileAria", { name: row.name })}
+        onChange={() => onToggle(row)}
+        className={cn("size-4 cursor-pointer accent-[var(--color-action)]", tile && "shadow-[var(--shadow-xs)]")}
+      />
+    </label>
   );
 }
 
@@ -224,17 +238,19 @@ export function FileListView({ rows, handlers, empty, showSource, header }: {
     <div data-testid="file-table" className="min-w-0">
       {/* Same header strip as the app's tables (globals.css, Tables). */}
       <div className={cn("sticky top-0 z-10 grid min-h-10 items-center gap-3 border-b border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-4 text-[length:var(--font-label)] font-medium text-[var(--text-muted)] sm:px-5", columns)}>
-        <input
-          type="checkbox"
-          checked={header.allSelected}
-          aria-label={t("fileListClient.selectAllFiles")}
-          ref={(element) => {
-            if (element) element.indeterminate = header.someSelected;
-          }}
-          onChange={header.onToggleAll}
-          disabled={header.selectableCount === 0}
-          className="h-4 w-4 cursor-pointer accent-[var(--color-action)] disabled:cursor-not-allowed"
-        />
+        <label className={LIST_CHECKBOX}>
+          <input
+            type="checkbox"
+            checked={header.allSelected}
+            aria-label={t("fileListClient.selectAllFiles")}
+            ref={(element) => {
+              if (element) element.indeterminate = header.someSelected;
+            }}
+            onChange={header.onToggleAll}
+            disabled={header.selectableCount === 0}
+            className="size-4 cursor-pointer accent-[var(--color-action)] disabled:cursor-not-allowed"
+          />
+        </label>
         {header.selectionBar ? (
           <div className="col-span-2 min-w-0 md:col-span-3 xl:col-span-4">{header.selectionBar}</div>
         ) : (
@@ -275,8 +291,7 @@ export function FileListView({ rows, handlers, empty, showSource, header }: {
                 </span>
                 <div className="min-w-0 flex-1">
                   <div className="flex min-w-0 items-center gap-1.5">
-                    {/* A thumb-high target over the row's own height: the padding reaches into the row, the margin keeps its lines where they were. */}
-                    <EntryName row={row} className="max-lg:relative max-lg:-my-3 max-lg:py-3 any-pointer-coarse:relative any-pointer-coarse:-my-3 any-pointer-coarse:py-3" />
+                    <EntryName row={row} />
                     {row.favorite ? <Star size={13} fill="currentColor" className="shrink-0 text-[var(--chart-3)]" aria-label={t("filePreferences.favorite")} /> : null}
                   </div>
                   {row.detail ? <p className="truncate text-xs text-[var(--text-muted)]" title={row.detail}>{row.detail}</p> : null}
@@ -314,7 +329,7 @@ export function FileGridView({ rows, handlers, empty, selectionBar }: {
         <div className="sticky top-0 z-10 flex min-h-10 items-center border-b border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-4 sm:px-5">{selectionBar}</div>
       ) : null}
       {rows.length === 0 ? empty : (
-        <ul className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-3 p-4 sm:p-5">
+        <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,9.5rem),1fr))] gap-3 p-4 sm:p-5">
           {rows.map((row) => (
             <li
               key={row.key}
@@ -343,14 +358,7 @@ export function FileGridView({ rows, handlers, empty, selectionBar }: {
                   {entryMeta(row, true) || (row.kind === "folder" ? t("fileListClient.directory") : "—")}
                 </p>
               </div>
-              <SelectBox
-                row={row}
-                onToggle={handlers.onToggle}
-                className={cn(
-                  "absolute left-2.5 top-2.5 shadow-[var(--shadow-xs)]",
-                  !row.selected && "pointer-fine:opacity-0 pointer-fine:transition-opacity pointer-fine:group-hover:opacity-100 pointer-fine:focus-visible:opacity-100",
-                )}
-              />
+              <SelectBox row={row} onToggle={handlers.onToggle} tile />
               <div className={cn(
                 "absolute right-1.5 top-1.5 rounded-[var(--radius-control)] bg-[color-mix(in_srgb,var(--surface)_88%,transparent)] backdrop-blur",
                 "pointer-fine:opacity-0 pointer-fine:transition-opacity pointer-fine:group-hover:opacity-100 pointer-fine:group-focus-within:opacity-100",
