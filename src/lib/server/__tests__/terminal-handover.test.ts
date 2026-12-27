@@ -5,7 +5,6 @@ import { closeTerminalRegistry, registerTerminalSession } from "../terminal-hand
 vi.mock("@/lib/config/env", () => ({ config: { db: { url: "postgresql://localhost/terminal_test" } } }));
 vi.mock("@/lib/db", () => ({ prisma: {} }));
 vi.mock("@/lib/ssh/lifecycle-lock", () => ({ withServerInUse: (_: string, work: () => unknown) => work() }));
-vi.mock("@/lib/concurrency/advisory-lock", () => ({ getLockKeys: () => ({ k1: 1, k2: 2 }) }));
 vi.mock("pg", () => ({ Client: class { constructor() { return open(); } } }));
 
 const open = vi.fn();
@@ -30,7 +29,9 @@ it("orders registrations and releases on one connection, releasing each session 
     await Promise.resolve();
     busy = false;
   });
-  const releases = await Promise.all([1, 2, 3].map(() => registerTerminalSession("same", vi.fn())));
+  // Each registration holds a separate lock even when the transport uses the same callback.
+  const close = vi.fn();
+  const releases = await Promise.all([1, 2, 3].map(() => registerTerminalSession("same", close)));
   for (const release of releases) {
     release();
     release();
@@ -49,13 +50,40 @@ it("recovers from a refused lock but ends the connection if an unlock fails", as
   const client = connection();
   const close = vi.fn();
   await registerTerminalSession("live", close);
-  client.query.mockRejectedValueOnce(new Error("lock refused"));
+  client.query.mockRejectedValueOnce(Object.assign(new Error("lock refused"), { code: "55P03" }));
   await expect(registerTerminalSession("refused", vi.fn())).rejects.toThrow("lock refused");
   const release = await registerTerminalSession("another", vi.fn());
   client.query.mockRejectedValueOnce(new Error("unlock failed"));
   release();
   await vi.waitFor(() => expect(close).toHaveBeenCalledOnce());
   expect(client.end).toHaveBeenCalledOnce();
+});
+
+it("retires an uncertain connection before running queued work, even when its end event is delayed", async () => {
+  const old = connection();
+  const close = vi.fn();
+  await registerTerminalSession("throwing", () => { throw new Error("transport already closed"); });
+  await registerTerminalSession("live", close);
+  old.end.mockResolvedValueOnce(undefined);
+  old.query.mockRejectedValueOnce(new Error("Query read timeout"));
+  const results = await Promise.allSettled([
+    registerTerminalSession("uncertain", vi.fn()), registerTerminalSession("queued", vi.fn()),
+  ]);
+  expect(results).toMatchObject([
+    { status: "rejected", reason: { message: "Query read timeout" } },
+    { status: "rejected", reason: { message: "Terminal registry disconnected" } },
+  ]);
+  expect(old.query).toHaveBeenCalledTimes(4);
+  expect(old.end).toHaveBeenCalledOnce();
+  expect(close).toHaveBeenCalledOnce();
+
+  const fresh = connection();
+  const freshClose = vi.fn();
+  await registerTerminalSession("fresh", freshClose);
+  old.emit("end");
+  expect(freshClose).not.toHaveBeenCalled();
+  await closeTerminalRegistry();
+  expect(fresh.end).toHaveBeenCalledOnce();
 });
 
 it("discards queued registrations after disconnect and reconnects independently", async () => {
