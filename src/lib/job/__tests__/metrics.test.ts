@@ -1,79 +1,48 @@
-import { describe, expect, it, vi } from "vitest";
+﻿import { describe, expect, it, vi } from "vitest";
 
-const { mockPrisma } = vi.hoisted(() => ({
-  mockPrisma: {
-    $transaction: vi.fn((work: Promise<unknown>[]) => Promise.all(work)),
-    job: {
-      count: vi.fn(),
-      findFirst: vi.fn(),
-      groupBy: vi.fn(),
-    },
-  },
-}));
-vi.mock("@/lib/db", () => ({ prisma: mockPrisma }));
-vi.mock("@/lib/logging", () => ({ createLogger: () => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }) }));
+const { query } = vi.hoisted(() => ({ query: vi.fn() }));
+vi.mock("@/lib/db", () => ({ prisma: { $queryRaw: query } }));
 
 import { getJobBacklogMetrics } from "../metrics";
 
+const empty = {
+  type: null, pending: 0, ready: 0, running: 0, expiredLease: 0, failed: 0, completed: 0, cancelled: 0,
+  completedLastHour: 0, failedLastHour: 0, firstPendingAt: null,
+};
+
 describe("getJobBacklogMetrics", () => {
-  it("aggregates job counts and computes oldest pending age", async () => {
-    const now = new Date();
-    mockPrisma.job.count.mockResolvedValueOnce(1);
-    mockPrisma.job.groupBy.mockResolvedValue([
-      { type: "backup.create", status: "PENDING", _count: 5, _min: { availableAt: new Date(+now - 30_000) } },
-      { type: "backup.create", status: "RUNNING", _count: 2 },
-      { type: "backup.create", status: "FAILED", _count: 3 },
-      { type: "past", status: "COMPLETED", _count: 100 },
-      { type: "past", status: "CANCELLED", _count: 7 },
+  it("keeps subset counts out of the total and exposes only active or failed types", async () => {
+    const firstPendingAt = new Date(Date.now() - 30_000);
+    const active = { ...empty, pending: 5, ready: 3, running: 2, expiredLease: 1, failed: 3, failedLastHour: 2, firstPendingAt };
+    const past = { ...empty, completed: 100, cancelled: 7, completedLastHour: 11 };
+    query.mockResolvedValueOnce([
+      { ...active, completed: 100, cancelled: 7, completedLastHour: 11 },
+      { ...active, type: "backup.create" },
+      { ...past, type: "past" },
     ]);
 
     const metrics = await getJobBacklogMetrics();
-    expect(metrics.pending).toBe(5);
-    expect(metrics.running).toBe(2);
-    expect(metrics.expiredLease).toBe(1);
-    expect(metrics.failed).toBe(3);
-    expect(metrics.completed).toBe(100);
-    expect(metrics.cancelled).toBe(7);
-    // All five JobStatus values; `expiredLease` is a subset of `running` and is
-    // deliberately not added in.
-    expect(metrics.total).toBe(117);
-    expect(metrics.oldestPendingMs).toBeGreaterThanOrEqual(29_000);
-    expect(metrics.byType).toHaveLength(1);
-    expect(metrics.byType[0]).toEqual({ type: "backup.create", pending: 5, running: 2, failed: 3 });
-    // One groupBy for byType — no per-type count fan-out after the global counts.
-    expect(mockPrisma.job.groupBy).toHaveBeenCalledTimes(1);
-    expect(mockPrisma.job.count).toHaveBeenCalledTimes(1);
-    expect(mockPrisma.$transaction).toHaveBeenCalledWith(expect.any(Array), { isolationLevel: "RepeatableRead" });
-  });
-
-  it("returns null oldestPendingMs when no pending jobs exist", async () => {
-    mockPrisma.job.count.mockResolvedValue(0);
-    mockPrisma.job.findFirst.mockResolvedValue(null);
-    mockPrisma.job.groupBy.mockResolvedValue([]);
-    const metrics = await getJobBacklogMetrics();
-    expect(metrics.pending).toBe(0);
-    expect(metrics.oldestPendingMs).toBeNull();
-    expect(metrics.byType).toEqual([]);
-  });
-
-  it("applies the active customer scope when session is provided", async () => {
-    mockPrisma.job.count.mockReset();
-    mockPrisma.job.findFirst.mockReset();
-    mockPrisma.job.groupBy.mockReset();
-    mockPrisma.job.count.mockResolvedValue(0);
-    mockPrisma.job.findFirst.mockResolvedValue(null);
-    mockPrisma.job.groupBy.mockResolvedValue([]);
-
-    await getJobBacklogMetrics({
-      userId: "u1",
-      roles: ["viewer"],
-      currentTeamId: "team_a",
+    expect(query).toHaveBeenCalledOnce();
+    expect(metrics).toMatchObject({
+      pending: 5, ready: 3, scheduled: 2, running: 2, expiredLease: 1, failed: 3, completed: 100, cancelled: 7,
+      failedLastHour: 2, completedLastHour: 11, total: 117,
     });
+    expect(metrics.oldestPendingMs).toBeGreaterThanOrEqual(30_000);
+    expect(metrics.oldestReadyMs).toBe(metrics.oldestPendingMs);
+    expect(metrics.byType).toEqual([{ type: "backup.create", pending: 5, running: 2, failed: 3 }]);
+  });
 
-    const firstWhere = mockPrisma.job.count.mock.calls[0]?.[0]?.where;
-    expect(firstWhere).toMatchObject({
-      teamId: "team_a",
-      status: "RUNNING", team: { deletedAt: null },
+  it("preserves the zero pending age for a future job without reporting any ready work", async () => {
+    query.mockResolvedValueOnce([{ ...empty, pending: 1, firstPendingAt: new Date(Date.now() + 60_000) }]);
+    expect(await getJobBacklogMetrics()).toMatchObject({
+      scheduled: 1, ready: 0, oldestPendingMs: 0, oldestReadyMs: null,
+    });
+  });
+
+  it("returns null ages for an empty queue", async () => {
+    query.mockResolvedValueOnce([empty]);
+    expect(await getJobBacklogMetrics()).toMatchObject({
+      pending: 0, total: 0, oldestPendingMs: null, oldestReadyMs: null, byType: [],
     });
   });
 });

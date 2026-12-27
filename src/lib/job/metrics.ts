@@ -1,56 +1,69 @@
-import { JobStatus } from "@prisma/client";
+﻿import { Prisma } from "@prisma/client";
 
-import { activeCustomerTeamWhere, liveCustomerRowsWhere, type TeamSession } from "@/lib/auth/team-scope";
+import { rawActiveCustomerScope, rawLiveCustomerScope, type TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
 
 const logger = createLogger("job:metrics");
 
-export type JobBacklogMetrics = {
+type BacklogCounts = {
   pending: number;
+  ready: number;
   running: number;
   expiredLease: number;
   failed: number;
   completed: number;
   cancelled: number;
+  completedLastHour: number;
+  failedLastHour: number;
+};
+
+export type JobBacklogMetrics = BacklogCounts & {
+  scheduled: number;
   /** Every job row in scope, across all five JobStatus values. */
   total: number;
   oldestPendingMs: number | null;
+  oldestReadyMs: number | null;
   byType: Array<{ type: string; pending: number; running: number; failed: number }>;
 };
+
+type BacklogRow = BacklogCounts & { type: string | null; firstPendingAt: Date | null };
 
 /** Workers count every live customer. Signed-in readers also follow the current selection. */
 export async function getJobBacklogMetrics(
   session?: TeamSession | null,
 ): Promise<JobBacklogMetrics> {
   const now = new Date();
-  const scope = session ? activeCustomerTeamWhere(session) : liveCustomerRowsWhere();
-
-  const [groupedByTypeStatus, expiredLease] = await prisma.$transaction([
-    prisma.job.groupBy({ by: ["type", "status"], where: scope, _count: true, _min: { availableAt: true } }),
-    prisma.job.count({ where: { ...scope, status: JobStatus.RUNNING, leaseExpiresAt: { lt: now } } }),
-  ], { isolationLevel: "RepeatableRead" });
-  const counts = { PENDING: 0, RUNNING: 0, FAILED: 0, COMPLETED: 0, CANCELLED: 0 };
-  let oldestPendingMs: number | null = null;
-
-  const byTypeMap = new Map<string, { type: string; pending: number; running: number; failed: number }>();
-  for (const row of groupedByTypeStatus) {
-    counts[row.status] += row._count;
-    if (row.status === "PENDING" && row._min.availableAt) oldestPendingMs = Math.max(oldestPendingMs ?? 0, +now - +row._min.availableAt);
-    if (row.status === "COMPLETED" || row.status === "CANCELLED") continue;
-    const entry = byTypeMap.get(row.type) ?? { type: row.type, pending: 0, running: 0, failed: 0 };
-    if (row.status === JobStatus.PENDING) entry.pending = row._count;
-    else if (row.status === JobStatus.RUNNING) entry.running = row._count;
-    else if (row.status === JobStatus.FAILED) entry.failed = row._count;
-    byTypeMap.set(row.type, entry);
-  }
-  const byType = Array.from(byTypeMap.values())
-    .sort((a, b) => (b.pending + b.running + b.failed) - (a.pending + a.running + a.failed))
-    .slice(0, 20);
-
-  // `expiredLease` is a subset of `running`, so it is deliberately not summed.
-  const { PENDING: pending, RUNNING: running, FAILED: failed, COMPLETED: completed, CANCELLED: cancelled } = counts;
+  const since = new Date(now.getTime() - 60 * 60_000);
+  const team = Prisma.sql`j."teamId"`;
+  const scope = session ? rawActiveCustomerScope(session, team) : rawLiveCustomerScope(team);
+  // One snapshot and one scan. The empty grouping yields totals even for an empty queue.
+  const [totals, ...types] = await prisma.$queryRaw<BacklogRow[]>`
+    SELECT j.type,
+      count(*) FILTER (WHERE j.status = 'PENDING')::int AS pending,
+      count(*) FILTER (WHERE j.status = 'PENDING' AND j."availableAt" <= ${now})::int AS ready,
+      min(j."availableAt") FILTER (WHERE j.status = 'PENDING') AS "firstPendingAt",
+      count(*) FILTER (WHERE j.status = 'RUNNING')::int AS running,
+      count(*) FILTER (WHERE j.status = 'RUNNING' AND j."leaseExpiresAt" < ${now})::int AS "expiredLease",
+      count(*) FILTER (WHERE j.status = 'FAILED')::int AS failed,
+      count(*) FILTER (WHERE j.status = 'COMPLETED')::int AS completed,
+      count(*) FILTER (WHERE j.status = 'CANCELLED')::int AS cancelled,
+      count(*) FILTER (WHERE j.status = 'COMPLETED' AND j."completedAt" BETWEEN ${since} AND ${now})::int AS "completedLastHour",
+      count(*) FILTER (WHERE j.status = 'FAILED' AND j."completedAt" BETWEEN ${since} AND ${now})::int AS "failedLastHour"
+    FROM jobs j WHERE ${scope}
+    GROUP BY GROUPING SETS ((), (j.type))
+    ORDER BY GROUPING(j.type) DESC,
+      count(*) FILTER (WHERE j.status IN ('PENDING', 'RUNNING', 'FAILED')) DESC, j.type
+    LIMIT 21
+  `;
+  const { pending, ready, running, expiredLease, failed, completed, cancelled, completedLastHour, failedLastHour } = totals;
+  const oldestPendingMs = totals.firstPendingAt ? Math.max(0, now.getTime() - totals.firstPendingAt.getTime()) : null;
   const total = pending + running + failed + completed + cancelled;
+  const byType = types.flatMap(({ type, pending, running, failed }) =>
+    type !== null && pending + running + failed > 0 ? [{ type, pending, running, failed }] : []);
   logger.debug("job backlog metrics collected", { pending, running, expiredLease, failed, total });
-  return { pending, running, expiredLease, failed, completed, cancelled, total, oldestPendingMs, byType };
+  return {
+    pending, ready, scheduled: pending - ready, running, expiredLease, failed, completed, cancelled, total,
+    oldestPendingMs, oldestReadyMs: ready > 0 ? oldestPendingMs : null, completedLastHour, failedLastHour, byType,
+  };
 }

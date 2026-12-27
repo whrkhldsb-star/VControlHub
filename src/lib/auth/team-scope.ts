@@ -77,6 +77,12 @@ export function liveCustomerRowsWhere(): Record<string, unknown> {
   return { OR: [{ teamId: null }, { team: { deletedAt: null } }] };
 }
 
+/** SQL equivalent of liveCustomerRowsWhere for internal, fleet-wide reads. */
+export function rawLiveCustomerScope(teamColumn: Prisma.Sql) {
+  return Prisma.sql`NOT EXISTS
+    (SELECT 1 FROM teams owner WHERE owner.id = ${teamColumn} AND owner."deletedAt" IS NOT NULL)`;
+}
+
 /** Operational records with a Team relation exclude archived owners even
  * from an administrator's all-customer view. Null-owner legacy rows remain
  * visible only in that view. */
@@ -105,7 +111,7 @@ export function serverTeamWhere(session: TeamSession, capability: ServerAccessCa
 
 /** SQL equivalent of serverTeamWhere for queries that alias the servers table as s. */
 export function rawServerScope(session: TeamSession, field: "canRead" | "canConnect" | "canManage") {
-  const live = Prisma.sql`NOT EXISTS (SELECT 1 FROM teams t WHERE t.id = s."teamId" AND t."deletedAt" IS NOT NULL)`;
+  const live = rawLiveCustomerScope(Prisma.sql`s."teamId"`);
   if (seesAllCustomers(session)) return live;
   if (!session.currentTeamId) return Prisma.sql`FALSE`;
   if (isGlobalTeamManager(session)) return Prisma.sql`${live} AND s."teamId" = ${session.currentTeamId}`;
@@ -149,8 +155,7 @@ export function imageTeamWhere(session: TeamSession): Prisma.ImageUploadWhereInp
 
 /** SQL predicate for tenant-owned operational rows, including archived-owner exclusion. */
 export function rawActiveCustomerScope(session: TeamSession, teamColumn: Prisma.Sql) {
-  return Prisma.sql`(${rawTeamScope(session, teamColumn)}) AND NOT EXISTS
-    (SELECT 1 FROM teams owner WHERE owner.id = ${teamColumn} AND owner."deletedAt" IS NOT NULL)`;
+  return Prisma.sql`(${rawTeamScope(session, teamColumn)}) AND ${rawLiveCustomerScope(teamColumn)}`;
 }
 
 /**
