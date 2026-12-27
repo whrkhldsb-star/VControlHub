@@ -36,9 +36,10 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("an alert th
       notifyChannels, webhookUrl: base.webhookUrl,
     } });
   });
-  beforeEach(() => {
-    webhookMock.mockResolvedValue({ ok: true, response: { ok: true, status: 200 } });
-    platformSend.mockResolvedValue({ accepted: ["owner"], rejected: [] });
+  beforeEach(async () => {
+    await prisma.alertIncident.deleteMany({ where: { fingerprint } });
+    webhookMock.mockReset().mockResolvedValue({ ok: true, response: { ok: true, status: 200 } });
+    platformSend.mockReset().mockResolvedValue({ accepted: ["owner"], rejected: [] });
   });
 
   it("pushes three openings and their recoveries, then only the webhook, and counts all five", async () => {
@@ -65,7 +66,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("an alert th
   it("tells a channel that was away of the recovery once it is back, and the others only once", async () => {
     const read = () => prisma.alertIncident.findUniqueOrThrow({ where: { fingerprint } });
     const later = () => prisma.alertIncident.updateMany({ where: { fingerprint }, data: { nextNotifyAt: new Date(Date.now() - 1_000) } });
-    await prisma.alertIncident.deleteMany({ where: { fingerprint } });
     await open();
     platformSend.mockClear();
     platformSend.mockImplementation(async (channel: string) => channel === "email" ? Promise.reject(new Error("connect ECONNREFUSED")) : { accepted: ["owner"], rejected: [] });
