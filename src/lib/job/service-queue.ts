@@ -1,4 +1,4 @@
-import { JobStatus, Prisma } from "@prisma/client";
+import { type Job, JobStatus, Prisma } from "@prisma/client";
 
 import { beginJobClaim } from "./claim-context";
 import { jobClaimsAllowed } from "./drain";
@@ -136,11 +136,13 @@ export async function claimNextJob(options: ClaimJobOptions) {
     // claimers still exclude each other; the claim changes no key column.
     // PostgreSQL arrays compare null elements as equal and support a hash join.
     // Keep customer and creator in distinct positions even if the ids coincide.
-    const [row] = await tx.$queryRaw<Array<{ id: string }>>`
+    type Candidate = Pick<Job, "id" | "attempts" | "startedAt" | "createdBy" | "targetStorageNodeId">;
+    const [candidate] = await tx.$queryRaw<Candidate[]>`
       WITH running AS MATERIALIZED (
         SELECT ARRAY[r."teamId", CASE WHEN r."teamId" IS NULL THEN r."createdBy" END] AS owner, count(*) AS n
         FROM jobs r WHERE ${active} GROUP BY 1
-      ) SELECT j.id FROM jobs j LEFT JOIN running
+      ) SELECT j.id, j.attempts, j."startedAt", j."createdBy", j."targetStorageNodeId"
+      FROM jobs j LEFT JOIN running
         ON running.owner = ARRAY[j."teamId", CASE WHEN j."teamId" IS NULL THEN j."createdBy" END]
       WHERE j.attempts < j."maxAttempts"
         AND (
@@ -154,8 +156,6 @@ export async function claimNextJob(options: ClaimJobOptions) {
       FOR NO KEY UPDATE OF j SKIP LOCKED
       LIMIT 1
     `;
-    if (!row) return null;
-    const candidate = await tx.job.findUnique({ where: { id: row.id } });
     if (!candidate) return null;
     if (maxPerUser > 0 && candidate.createdBy) {
       const inFlightForUser = await tx.job.count({
@@ -174,7 +174,7 @@ export async function claimNextJob(options: ClaimJobOptions) {
     }
     if (!intakeOpen()) return null;
     const claimedAt = options.now ?? new Date();
-    const claimed = await tx.job.updateMany({
+    const [claimedJob] = await tx.job.updateManyAndReturn({
       where: {
         id: candidate.id,
         attempts: candidate.attempts,
@@ -193,8 +193,7 @@ export async function claimNextJob(options: ClaimJobOptions) {
         errorMessage: null,
       },
     });
-    if (claimed.count === 0) return null;
-    const claimedJob = await tx.job.findUniqueOrThrow({ where: { id: candidate.id } });
+    if (!claimedJob) return null;
     await recordJobEventWithClient(
       {
         jobId: claimedJob.id,

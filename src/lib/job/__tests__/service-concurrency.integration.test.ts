@@ -207,9 +207,11 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("durable que
     vi.stubEnv("JOB_MAX_CONCURRENT_PER_NODE", "1");
     const first = (await claim("crashed-worker"))!;
     expect(first).not.toBeNull();
-    await prisma.job.update({ where: { id: first.id }, data: { leaseExpiresAt: new Date(0), priority: 1 } });
+    const startedAt = new Date("2025-06-30T11:22:33.444Z");
+    const payload = { input: { key: "recover" } };
+    await prisma.job.update({ where: { id: first.id }, data: { leaseExpiresAt: new Date(0), startedAt, payload, priority: 1 } });
     const reclaimed = await claim("replacement-worker");
-    expect(reclaimed).toMatchObject({ id: first.id, attempts: 2, workerId: "replacement-worker" });
+    expect(reclaimed).toMatchObject({ id: first.id, attempts: 2, workerId: "replacement-worker", startedAt, payload });
     expect(await heartbeatJob(first.id, "crashed-worker", { attempts: first.attempts })).toEqual({ count: 0 });
     expect(await completeJob(first.id, "crashed-worker", undefined, first.attempts)).toEqual({ count: 0 });
     expect(await completeJob(first.id, "replacement-worker")).toEqual({ count: 1 });

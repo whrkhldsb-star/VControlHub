@@ -9,7 +9,6 @@ const { mockPrisma, configState } = vi.hoisted(() => ({
       create: vi.fn(),
       findFirst: vi.fn(),
       findUnique: vi.fn(),
-      findUniqueOrThrow: vi.fn(),
       updateMany: vi.fn(),
       findMany: vi.fn(),
       deleteMany: vi.fn(),
@@ -25,7 +24,7 @@ const { mockPrisma, configState } = vi.hoisted(() => ({
     },
     $transaction: vi.fn(async (callback: any) => callback(mockPrisma)),
     $executeRaw: vi.fn(async () => 1),
-    $queryRaw: vi.fn(async () => { throw new Error("queryRaw not available in unit test"); }),
+    $queryRaw: vi.fn(),
   },
   // Concurrency tests opt into specific caps.
   configState: {
@@ -51,19 +50,20 @@ vi.mock("@/lib/config/env", () => ({
 const { cancelJob, claimNextJob, completeJob, enqueueJob, failJob, failJobTerminal, heartbeatJob, pruneCompletedJobsByType, pruneTerminalJobs, pruneTerminalJobsByType, recoverStaleRunningJobs } = await import("../service");
 
 describe("durable job service", () => {
+  const candidate = { id: "job1", startedAt: null, attempts: 0, createdBy: null, targetStorageNodeId: null };
   const lastEvent = () => mockPrisma.jobEvent.create.mock.lastCall![0].data;
 
   beforeEach(() => {
     // Reset queued one-shot results too, so unused cap checks cannot leak into the next claim.
     vi.resetAllMocks();
     mockPrisma.job.findUnique.mockResolvedValue(null);
-    mockPrisma.job.findUniqueOrThrow.mockResolvedValue(null);
+    mockPrisma.job.updateManyAndReturn.mockResolvedValue([]);
     mockPrisma.job.updateMany.mockResolvedValue({ count: 0 });
     mockPrisma.job.create.mockResolvedValue({ id: "job-default" });
     mockPrisma.job.count.mockResolvedValue(0);
     mockPrisma.$transaction.mockImplementation(async (callback: any) => callback(mockPrisma));
     mockPrisma.$executeRaw.mockResolvedValue(1);
-    mockPrisma.$queryRaw.mockResolvedValue([{ id: "job1" }] as never);
+    mockPrisma.$queryRaw.mockResolvedValue([candidate]);
     configState.jobMaxConcurrentGlobal = 0;
     configState.jobMaxConcurrentPerUser = 0;
     configState.jobMaxConcurrentPerNode = 0;
@@ -98,18 +98,16 @@ describe("durable job service", () => {
 
   it("claims the oldest available pending or expired job with a worker lease", async () => {
     const now = new Date("2026-06-08T09:00:00Z");
-    mockPrisma.job.findUnique.mockResolvedValue({ id: "job1", startedAt: null });
-    mockPrisma.job.updateMany.mockResolvedValue({ count: 1 });
-    mockPrisma.job.findUniqueOrThrow.mockResolvedValue({ id: "job1", workerId: "worker-a" });
+    mockPrisma.job.updateManyAndReturn.mockResolvedValue([{ id: "job1", workerId: "worker-a", attempts: 1 }]);
 
     const claimed = await claimNextJob({ workerId: "worker-a", types: ["backup.full"], leaseMs: 60_000, now });
 
-    expect(mockPrisma.job.findUnique).toHaveBeenCalledWith({ where: { id: "job1" } });
-    expect(mockPrisma.job.updateMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: expect.objectContaining({ id: "job1" }),
+    expect(mockPrisma.job.findUnique).not.toHaveBeenCalled();
+    expect(mockPrisma.job.updateManyAndReturn).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ id: "job1", attempts: 0 }),
       data: expect.objectContaining({ workerId: "worker-a", workerHeartbeatAt: now, leaseExpiresAt: new Date("2026-06-08T09:01:00Z") }),
     }));
-    expect(claimed).toEqual({ id: "job1", workerId: "worker-a" });
+    expect(claimed).toEqual({ id: "job1", workerId: "worker-a", attempts: 1 });
     expect(lastEvent()).toMatchObject({
       type: "claimed", message: encodeStructuredMessage({ code: "jobEventsDialog.message.claimed", params: { worker: "worker-a" } }),
     });
@@ -128,10 +126,11 @@ describe("durable job service", () => {
   });
 
   it("refuses a callback that names no attempt outside its claim's binding, writing nothing", async () => {
-    await expect(heartbeatJob("job1", "worker-a", { progress: "50%" })).rejects.toThrow(/job1.*worker-a/);
-    await expect(completeJob("job1", "worker-a")).rejects.toThrow(/pass the attempt/);
+    const id = "never-claimed";
+    await expect(heartbeatJob(id, "worker-a", { progress: "50%" })).rejects.toThrow(/never-claimed.*worker-a/);
+    await expect(completeJob(id, "worker-a")).rejects.toThrow(/pass the attempt/);
     mockPrisma.job.findUnique.mockResolvedValueOnce({ attempts: 1, maxAttempts: 3 });
-    await expect(failJob("job1", "worker-a", "retry")).rejects.toThrow(/pass the attempt/);
+    await expect(failJob(id, "worker-a", "retry")).rejects.toThrow(/pass the attempt/);
     expect(mockPrisma.job.updateMany).not.toHaveBeenCalled();
   });
 
@@ -429,13 +428,14 @@ describe("durable job service", () => {
       try {
         configState.jobMaxConcurrentGlobal = 1;
         mockPrisma.$executeRaw.mockImplementationOnce(async () => { vi.setSystemTime(15_000); return 1; });
-        mockPrisma.job.findUnique.mockImplementationOnce(async () => {
+        mockPrisma.$queryRaw.mockImplementationOnce(async () => {
           vi.setSystemTime(16_000);
-          return { id: "job1", startedAt: null, attempts: 0 };
+          return [candidate];
         });
-        await claimNextJob({ workerId: "waited", leaseMs: 30_000 });
+        expect(await claimNextJob({ workerId: "waited", leaseMs: 30_000 })).toBeNull();
+        expect(mockPrisma.jobEvent.create).not.toHaveBeenCalled();
         expect(mockPrisma.job.count.mock.calls[0]![0].where.leaseExpiresAt).toEqual({ gte: new Date(15_000) });
-        expect(mockPrisma.job.updateMany.mock.calls[0]![0].data).toMatchObject({
+        expect(mockPrisma.job.updateManyAndReturn.mock.calls[0]![0].data).toMatchObject({
           startedAt: new Date(16_000), workerHeartbeatAt: new Date(16_000), leaseExpiresAt: new Date(46_000),
         });
       } finally { vi.useRealTimers(); }
@@ -443,57 +443,37 @@ describe("durable job service", () => {
 
     it("returns null when the global cap is already at the limit", async () => {
       configState.jobMaxConcurrentGlobal = 2;
-      // First count() call is the global cap check; the in-flight total is
-      // already at 2 so the claim must bail before findFirst even runs.
       mockPrisma.job.count.mockResolvedValueOnce(2);
 
       const claimed = await claimNextJob({ workerId: "w-a", types: ["download.execute"] });
 
       expect(claimed).toBeNull();
-      // We must NOT have run findFirst/updateMany, otherwise we'd be
-      // claiming past the cap.
-      expect(mockPrisma.job.findUnique).not.toHaveBeenCalled();
-      expect(mockPrisma.job.updateMany).not.toHaveBeenCalled();
+      expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
+      expect(mockPrisma.job.updateManyAndReturn).not.toHaveBeenCalled();
     });
 
     it("returns null when the per-user cap is already at the limit", async () => {
       configState.jobMaxConcurrentPerUser = 3;
-      mockPrisma.job.findUnique.mockResolvedValueOnce({
-        id: "job1",
-        startedAt: null,
-        createdBy: "u-1",
-        targetStorageNodeId: null,
-      });
+      mockPrisma.$queryRaw.mockResolvedValueOnce([{ ...candidate, createdBy: "u-1" }]);
       // Per-user check sees 3 already running for u-1.
       mockPrisma.job.count.mockResolvedValueOnce(3);
 
       const claimed = await claimNextJob({ workerId: "w-a" });
 
       expect(claimed).toBeNull();
-      expect(mockPrisma.job.findUnique).toHaveBeenCalledTimes(1);
-      expect(mockPrisma.job.updateMany).not.toHaveBeenCalled();
+      expect(mockPrisma.$queryRaw).toHaveBeenCalledOnce();
+      expect(mockPrisma.job.updateManyAndReturn).not.toHaveBeenCalled();
     });
 
     it("returns null when the per-node cap is already at the limit", async () => {
       configState.jobMaxConcurrentPerNode = 1;
-      // Global + per-user caps are both disabled (0) → only the per-node
-      // count call happens. Do NOT queue a Once for the skipped checks;
-      // a leftover Once would get consumed by the per-node call and
-      // return the wrong value.
-      mockPrisma.job.findUnique.mockResolvedValueOnce({
-        id: "job1",
-        startedAt: null,
-        createdBy: "u-1",
-        targetStorageNodeId: "node-A",
-      });
-      // The next count call is the per-node check; sees 1 already running
-      // for node-A.
+      mockPrisma.$queryRaw.mockResolvedValueOnce([{ ...candidate, targetStorageNodeId: "node-A" }]);
       mockPrisma.job.count.mockResolvedValueOnce(1);
 
       const claimed = await claimNextJob({ workerId: "w-a" });
 
       expect(claimed).toBeNull();
-      expect(mockPrisma.job.updateMany).not.toHaveBeenCalled();
+      expect(mockPrisma.job.updateManyAndReturn).not.toHaveBeenCalled();
     });
 
     it("claims the job when under every configured cap", async () => {
@@ -504,43 +484,27 @@ describe("durable job service", () => {
         .mockResolvedValueOnce(3) // global check: 3 in-flight, cap=5, OK
         .mockResolvedValueOnce(0) // per-user check: 0 in-flight for u-1, cap=2, OK
         .mockResolvedValueOnce(0); // per-node check: 0 in-flight for node-A, cap=1, OK
-      mockPrisma.job.findUnique.mockResolvedValueOnce({
-        id: "job1",
-        startedAt: null,
-        createdBy: "u-1",
-        targetStorageNodeId: "node-A",
-      });
-      mockPrisma.job.updateMany.mockResolvedValueOnce({ count: 1 });
-      mockPrisma.job.findUniqueOrThrow.mockResolvedValueOnce({ id: "job1", workerId: "w-a" });
+      mockPrisma.$queryRaw.mockResolvedValueOnce([{ ...candidate, createdBy: "u-1", targetStorageNodeId: "node-A" }]);
+      mockPrisma.job.updateManyAndReturn.mockResolvedValueOnce([{ id: "job1", workerId: "w-a" }]);
 
       const claimed = await claimNextJob({ workerId: "w-a" });
 
       expect(claimed).toEqual({ id: "job1", workerId: "w-a" });
       // All three cap counts must have run before the claim.
       expect(mockPrisma.job.count).toHaveBeenCalledTimes(3);
-      expect(mockPrisma.job.updateMany).toHaveBeenCalledTimes(1);
+      expect(mockPrisma.job.updateManyAndReturn).toHaveBeenCalledOnce();
     });
 
     it("skips the per-user check for system jobs without a createdBy", async () => {
       configState.jobMaxConcurrentPerUser = 1;
-      mockPrisma.job.findUnique.mockResolvedValueOnce({
-        id: "job-sys",
-        startedAt: null,
-        createdBy: null, // system job (alert.evaluate / scheduled-task.tick)
-        targetStorageNodeId: null,
-      });
-      // No count call happens — claim goes straight to updateMany.
-      mockPrisma.job.updateMany.mockResolvedValueOnce({ count: 1 });
-      mockPrisma.job.findUniqueOrThrow.mockResolvedValueOnce({ id: "job-sys", workerId: "w-a" });
+      mockPrisma.$queryRaw.mockResolvedValueOnce([{ ...candidate, id: "job-sys" }]);
+      mockPrisma.job.updateManyAndReturn.mockResolvedValueOnce([{ id: "job-sys", workerId: "w-a" }]);
 
       const claimed = await claimNextJob({ workerId: "w-a" });
 
       expect(claimed).toEqual({ id: "job-sys", workerId: "w-a" });
-      // Zero count calls: global cap disabled, per-user skipped (no
-      // createdBy), per-node skipped (no targetStorageNodeId). The
-      // claim should go straight to updateMany.
-      expect(mockPrisma.job.count).toHaveBeenCalledTimes(0);
-      expect(mockPrisma.job.updateMany).toHaveBeenCalledTimes(1);
+      expect(mockPrisma.job.count).not.toHaveBeenCalled();
+      expect(mockPrisma.job.updateManyAndReturn).toHaveBeenCalledOnce();
     });
   });
 
