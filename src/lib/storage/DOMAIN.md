@@ -69,6 +69,7 @@ Outside this domain, use `@/lib/storage/agent` for the file Agent protocol and w
 9. **Versions.**
    - The current body is snapshotted before every overwrite when possible. This is best-effort: a file over the size cap, or one that is missing, gets no snapshot.
    - A move or rename keeps the file id. Listing and downloading require read access to both the current file and the snapshot's recorded node and path. Restoring requires write access to the current file and read access to the snapshot. Recheck both under the overwrite lock before creating a restore point.
+   - A restore rechecks the node's connection and root after acquiring the write lock. Its restore point and overwrite use the same locked target, including the inherited SFTP endpoint or the paired Agent's root identity.
    - Blobs are written with `flag: "wx"`.
    - Version rows cascade on delete but blob files do not, so purge them explicitly.
    - A restore verifies the blob checksum. It refuses when it cannot snapshot the current content first, unless the caller explicitly allows that.

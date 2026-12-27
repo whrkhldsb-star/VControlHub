@@ -22,19 +22,11 @@ function resetStore() {
   store.seq = 0;
 }
 
-const {
-  assertAccessMock,
-  readBufferMock,
-  writeBufferMock,
-  getNodeMock,
-  statMock,
-  fileLockEvents,
-} = vi.hoisted(() => ({
+const { assertAccessMock, readBufferMock, writeBufferMock, statMock, fileLockEvents } = vi.hoisted(() => ({
   fileLockEvents: [] as string[],
   assertAccessMock: vi.fn(),
   readBufferMock: vi.fn(),
   writeBufferMock: vi.fn(),
-  getNodeMock: vi.fn(),
   statMock: vi.fn(),
 }));
 
@@ -56,8 +48,8 @@ vi.mock("@/lib/storage/access-control", async (original) => ({
   }),
 }));
 
-vi.mock("@/lib/storage/file-content", () => ({
-  getStorageFileNode: getNodeMock,
+vi.mock("@/lib/storage/file-content", async original => ({
+  ...await original<typeof import("../file-content")>(),
   readStorageFileBuffer: readBufferMock,
   writeStorageFileBuffer: writeBufferMock,
 }));
@@ -368,6 +360,40 @@ describe("file-versions service", () => {
     expect(release).toHaveBeenCalledTimes(1);
     expect(writeBufferMock).not.toHaveBeenCalled();
     expect(store.versions.size).toBe(1);
+  });
+
+  it.each([
+    [{ driver: "SFTP", server: { host: "old.example" } }, { server: { host: "new.example" } }],
+    [{ driver: "AGENT", agentFileShare: { rootIdentity: "first" } }, { agentFileShare: { rootIdentity: "second" } }],
+    [{ driver: "WEBDAV", webdavConfigEncrypted: "previous" }, { webdavConfigEncrypted: "next" }],
+  ])("refuses a different backend on the same node after waiting for the lock (%j)", async (initial, change) => {
+    const mod = await import("../file-versions");
+    const { lockStorageFileOverwrite } = await import("../file-overwrite-lock");
+    const entry = store.entries.get("fe_1");
+    Object.assign(entry.storageNode, initial);
+    const snap = await mod.snapshotFileVersionBeforeOverwrite({ fileEntryId: entry.id, reason: "EDIT" });
+    const release = vi.fn(async () => {});
+    vi.mocked(lockStorageFileOverwrite).mockImplementationOnce(async () => {
+      store.entries.set(entry.id, { ...entry, storageNode: { ...entry.storageNode, ...change } });
+      return release;
+    });
+    await expect(mod.restoreFileVersion({ fileEntryId: entry.id, versionId: snap!.id, session, allowWithoutRestorePoint: true }))
+      .rejects.toMatchObject({ status: 409 });
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(store.versions.size).toBe(1);
+    expect(writeBufferMock).not.toHaveBeenCalled();
+  });
+
+  it("pins the same paired Agent root for reading the restore point and publishing the version", async () => {
+    const mod = await import("../file-versions");
+    const entry = store.entries.get("fe_1");
+    Object.assign(entry.storageNode, { driver: "AGENT", agentFileShare: { rootIdentity: "paired" } });
+    const snap = await mod.snapshotFileVersionBeforeOverwrite({ fileEntryId: entry.id, reason: "EDIT" });
+    await mod.restoreFileVersion({ fileEntryId: entry.id, versionId: snap!.id, session });
+    const node = readBufferMock.mock.lastCall![0];
+    expect(node.expectedRoot).toBe("paired");
+    expect(statMock.mock.lastCall![0].storageNode).toBe(node);
+    expect(writeBufferMock.mock.lastCall![0]).toBe(node);
   });
 
   it("skips oversize automatic snapshots BEFORE reading the body", async () => {

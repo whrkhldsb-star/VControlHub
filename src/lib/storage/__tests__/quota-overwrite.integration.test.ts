@@ -11,11 +11,13 @@ vi.hoisted(() => { vi.stubEnv("DB_POOL_SIZE", "2"); });
 afterAll(() => vi.unstubAllEnvs());
 
 import type { SessionPayload } from "@/lib/auth/session";
+import { acquireAdvisoryLock, getLockKeys } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
-import { ForbiddenError, NotFoundError } from "@/lib/errors";
+import { ConflictError, ForbiddenError, NotFoundError } from "@/lib/errors";
 
 import { assertStorageAccess, releaseStorageQuotaGuard } from "../access-control";
 import { getFileVersionForDownload, listFileVersions, restoreFileVersion, snapshotFileVersionBeforeOverwrite } from "../file-versions";
+import { updateStorageNode } from "../node-update";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 /**
@@ -133,6 +135,38 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("storage gra
     expect(await text((await getFileVersionForDownload(version)).stream)).toBe("xxxxxxxx");
     await restoreFileVersion(version);
     expect(readFileSync(join(root, "public/report.txt"), "utf8")).toBe("xxxxxxxx");
+  });
+
+  it.each(["root", "metadata"])("rechecks the target when node %s changes while waiting for quota", async change => {
+    const name = `restore-${change}.txt`;
+    await grant(name, { quotaBytes: 100 });
+    const entry = await file(name, 8);
+    const version = await snapshotFileVersionBeforeOverwrite({ fileEntryId: entry.id, reason: "MANUAL" });
+    await file(name, 3);
+    const other = join(root, "replacement");
+    mkdirSync(other, { recursive: true });
+    writeFileSync(join(other, name), "untouched");
+
+    const { k1, k2 } = getLockKeys("storage-quota", prefix);
+    const release = await acquireAdvisoryLock("storage-quota", prefix);
+    const restore = restoreFileVersion({ session, fileEntryId: entry.id, versionId: version!.id }).catch(error => error);
+    try {
+      await expect.poll(() => prisma.$queryRaw`
+        SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND objsubid = 2
+          AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+          AND classid::bigint = ${k1} AND objid::bigint = ${k2 >>> 0}`, { timeout: 5000 }).toHaveLength(1);
+      if (change === "root") await updateStorageNode({ storageNodeId: prefix, basePath: other });
+      else await prisma.storageNode.update({ where: { id: prefix }, data: { name: "renamed", lastHealthCheckAt: new Date() } });
+    } finally {
+      await release();
+      await restore;
+      await updateStorageNode({ storageNodeId: prefix, name: prefix, basePath: root });
+    }
+    if (change === "root") expect(await restore).toBeInstanceOf(ConflictError);
+    else expect(await restore).toMatchObject({ restored: { id: version!.id } });
+    expect(readFileSync(join(other, name), "utf8")).toBe("untouched");
+    expect(readFileSync(join(root, name), "utf8")).toBe(change === "root" ? "xxx" : "xxxxxxxx");
+    expect(await prisma.fileVersion.count({ where: { fileEntryId: entry.id } })).toBe(change === "root" ? 1 : 2);
   });
 
   it("restoring a version that would exceed the grant quota is refused; one that fits is applied", async () => {

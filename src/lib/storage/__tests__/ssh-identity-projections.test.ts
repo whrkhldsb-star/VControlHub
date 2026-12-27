@@ -116,7 +116,6 @@ describe("storage node loaders keep the SSH identity fields resolveStorageSshCre
       "src/lib/storage/sftp-stale-inventory.ts",
       "src/lib/storage/node-health.ts",
       "src/lib/storage/restore-measurement.ts",
-      "src/lib/storage/file-versions.ts",
       "src/lib/media/service.ts",
       "src/lib/files/thumbnail.ts",
       "src/lib/storage/file-content.ts",
@@ -127,5 +126,7 @@ describe("storage node loaders keep the SSH identity fields resolveStorageSshCre
       // An inline copy of the credential fields is how a loader lost origin and agentTokenHash before.
       expect(source, file).not.toMatch(/sshKey: \{ select: SSH_KEY_CREDENTIAL_SELECT \}/);
     }
+    const versions = readFileSync(path.join(process.cwd(), "src/lib/storage/file-versions.ts"), "utf8");
+    expect(versions).toContain("storageNode: { select: storageFileNodeSelect }");
   });
 });

@@ -14,6 +14,7 @@ import * as crypto from "node:crypto";
 import { createReadStream } from "node:fs";
 import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 import type { FileVersion, FileVersionReason } from "@prisma/client";
 import { activeCustomerTeamWhere } from "@/lib/auth/team-scope";
@@ -37,9 +38,10 @@ import {
 } from "./access-control";
 import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
 import { statBackingObject } from "@/lib/storage/fs-backend";
-import { readStorageFileBuffer, writeStorageFileBuffer, type StorageFileNode } from "@/lib/storage/file-content";
+import { readStorageFileBuffer, storageFileNodeSelect, writeStorageFileBuffer, type StorageFileNode } from "./file-content";
+import { usesFileShareBinding } from "./drivers/capabilities";
+import { isCaseInsensitiveStorageNode } from "./path-utils";
 import { t } from "@/lib/i18n/service-translations";
-import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
 import { blobAbsolutePath, enforceRetention } from "./version-blobs";
 export { purgeFileEntryVersionDirectories, purgeStorageNodeVersionBlobs } from "./version-blobs";
 
@@ -81,19 +83,12 @@ function toView(row: FileVersion & {
   };
 }
 
-const versionNodeSelect = {
-  id: true,
-  driver: true,
-  basePath: true,
-  webdavConfigEncrypted: true,
-  host: true,
-  port: true,
-  username: true,
-  teamId: true,
-  hostKeySha256: true,
-  serverId: true,
-  server: { select: SSH_CONNECTION_SERVER_SELECT },
-} as const;
+// The Agent can be paired again between the stat, the snapshot read and publication.
+function versionTarget(node: StorageFileNode) {
+  if (!usesFileShareBinding(node.driver)) return node;
+  const expectedRoot = node.agentFileShare?.rootIdentity;
+  return expectedRoot ? { ...node, expectedRoot } : null;
+}
 
 async function resolveAccessibleFileEntry(input: {
   fileEntryId: string;
@@ -103,7 +98,7 @@ async function resolveAccessibleFileEntry(input: {
 }) {
   const entry = await prisma.fileEntry.findUnique({
     where: { id: input.fileEntryId, storageNode: activeCustomerTeamWhere(input.session) },
-    include: { storageNode: { select: { ...versionNodeSelect, name: true } } },
+    include: { storageNode: { select: storageFileNodeSelect } },
   });
   if (!entry || entry.isDeleted) {
     throw new NotFoundError(t("backend.storage.fileEntryNotFound"));
@@ -120,7 +115,8 @@ async function resolveAccessibleFileEntry(input: {
   if (!access.allowed) {
     throw new ForbiddenError(storageAccessDeniedCopy(access.reason));
   }
-  await assertNotRecycled(entry.storageNodeId, entry.relativePath, input.operation, entry.storageNode.driver, undefined, input.assertHeld);
+  const caseInsensitive = isCaseInsensitiveStorageNode(entry.storageNode);
+  await assertNotRecycled(entry.storageNodeId, entry.relativePath, input.operation, entry.storageNode.driver, caseInsensitive, input.assertHeld);
   return entry;
 }
 
@@ -133,28 +129,33 @@ async function nextVersionNumber(fileEntryId: string): Promise<number> {
   return (latest?.versionNumber ?? 0) + 1;
 }
 
-/**
- * Snapshot the *current* on-disk body of a file entry before overwrite.
- * Best-effort: size over cap / missing file / read errors return null (caller continues).
- */
-export async function snapshotFileVersionBeforeOverwrite(input: {
+type SnapshotOptions = {
   assertHeld?: () => void;
-  fileEntryId: string;
   userId?: string | null;
   reason: FileVersionReason;
   note?: string | null;
   maxBytes?: number;
+};
+
+/** Best-effort: size over cap, missing file or read errors return null. */
+export async function snapshotFileVersionBeforeOverwrite(input: SnapshotOptions & {
+  fileEntryId: string;
   /** Also snapshot a recycle-bin entry (its bytes are still at its path). */
   includeDeleted?: boolean;
 }): Promise<FileVersionView | null> {
-  const maxBytes = input.maxBytes ?? await getRuntimeSettingNumber("storage.fileVersionMaxBytes");
   const entry = await prisma.fileEntry.findUnique({
     where: { id: input.fileEntryId },
-    include: { storageNode: { select: versionNodeSelect } },
+    include: { storageNode: { select: storageFileNodeSelect } },
   });
   if (!entry || (entry.isDeleted && !input.includeDeleted) || entry.entryType !== "FILE") return null;
+  const node = versionTarget(entry.storageNode);
+  return node ? snapshotEntry(entry, node, input) : null;
+}
 
-  const node = entry.storageNode as StorageFileNode;
+async function snapshotEntry(
+  entry: Awaited<ReturnType<typeof resolveAccessibleFileEntry>>, node: StorageFileNode, input: SnapshotOptions,
+): Promise<FileVersionView | null> {
+  const maxBytes = input.maxBytes ?? await getRuntimeSettingNumber("storage.fileVersionMaxBytes");
 
   // Size pre-check BEFORE buffering: reading a multi-GB overwrite source into
   // memory only to discard it over the cap would OOM the control plane. The
@@ -371,16 +372,17 @@ export async function restoreFileVersion(input: VersionRequest & {
   let restorePoint: FileVersionView | null;
   try {
     const { entry } = await resolveAccessibleVersion(input, "write", quota.assertHeld);
-    if (entry.storageNodeId !== initial.storageNodeId || entry.relativePath !== initial.relativePath) {
+    // An administrator can rebind the same node while the restore waits for quota or the path lock.
+    const node = versionTarget(entry.storageNode);
+    if (!node || entry.storageNodeId !== initial.storageNodeId || entry.relativePath !== initial.relativePath ||
+        !isDeepStrictEqual(entry.storageNode, initial.storageNode)) {
       throw new ConflictError(t("apiCopy.files.op.changed"));
     }
-    const node = entry.storageNode as StorageFileNode;
 
-    // Snapshot current body as RESTORE_POINT before overwriting.
+    // Snapshot and write through the same locked target, including any inherited SFTP endpoint.
     quota.assertHeld();
-    restorePoint = await snapshotFileVersionBeforeOverwrite({
+    restorePoint = await snapshotEntry(entry, node, {
       assertHeld: quota.assertHeld,
-      fileEntryId: entry.id,
       userId: input.session.userId,
       reason: "RESTORE_POINT",
       note: `Before restore to v${version.versionNumber}`,

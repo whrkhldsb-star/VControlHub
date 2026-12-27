@@ -51,7 +51,8 @@ vi.mock("@/lib/storage/access-control", () => ({
   releaseStorageQuotaGuard: vi.fn(async () => undefined),
 }));
 
-vi.mock("@/lib/storage/file-content", () => ({
+vi.mock("@/lib/storage/file-content", async original => ({
+  ...await original<typeof import("../file-content")>(),
   getStorageFileNode: getNodeMock,
   writeStorageFileFromLocalPath: writeBufferMock,
 }));
