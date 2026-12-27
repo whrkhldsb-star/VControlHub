@@ -20,6 +20,7 @@ export type SingletonIntervalWorkerTickReason = "startup" | "interval";
 export type SingletonIntervalWorkerTick = (
   state: SingletonIntervalWorkerState,
   reason: SingletonIntervalWorkerTickReason,
+  intervalMs: number,
 ) => void;
 
 export type SingletonIntervalWorkerStartResult = {
@@ -96,13 +97,13 @@ export function createSingletonIntervalWorker(config: {
 
       const begin = (intervalMs: number) => {
         const timer = setInterval(() => {
-          if (state.timer === timer) config.tick(state, "interval");
+          if (state.timer === timer) config.tick(state, "interval", intervalMs);
         }, intervalMs);
         state.timer = timer;
         state.started = true;
         try {
           timer.unref?.();
-          if (!config.delayFirstTick) config.tick(state, "startup");
+          if (!config.delayFirstTick) config.tick(state, "startup", intervalMs);
           // A startup callback can synchronously stop or replace this timer.
           if (state.timer === timer) config.onStarted?.(state, intervalMs);
           return state;

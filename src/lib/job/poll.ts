@@ -1,4 +1,5 @@
 import { createLogger } from "@/lib/logging";
+import { createPollSchedule } from "@/lib/workers/poll-health";
 import { createSingletonIntervalWorker } from "@/lib/workers/singleton-interval-worker";
 import { beginJobWork, jobClaimsAllowed } from "./drain";
 import type { Claim } from "./claim-context";
@@ -39,18 +40,18 @@ function createPollCycle() {
 
 export function poll<T>(options: PollOptions, tick: (context: PollContext) => Promise<T | undefined>) {
   let cycle = createPollCycle();
+  let schedule: ReturnType<typeof createPollSchedule> | undefined;
   const worker = createSingletonIntervalWorker({
     globalKey: options.globalKey ?? `__vcontrolhubJob:${options.workerId}:${options.type}`,
     resolveIntervalMs: typeof options.intervalMs === "number" ? () => options.intervalMs as number : options.intervalMs,
     delayFirstTick: options.delayFirstTick,
     onStarted: (_, intervalMs) => options.onStarted?.(intervalMs),
-    tick(_, reason) {
+    tick(state, reason, intervalMs) {
       if (!jobClaimsAllowed()) return;
-      if (options.onTick) {
-        const work = beginJobWork();
-        void options.onTick().catch(reportError).finally(work.finish);
-      }
-      void runOnce(reason, options.drainOnTick).catch(reportError);
+      const { signal } = state.intake ??= new AbortController();
+      if (signal !== schedule?.signal) schedule = createPollSchedule(options.type, intervalMs, signal);
+      if (options.onTick) void runIndependentTick(options.onTick);
+      if (!signal.aborted && schedule.ready()) void runOnce(reason, options.drainOnTick, undefined, schedule).catch(reportError);
     },
   });
 
@@ -58,7 +59,14 @@ export function poll<T>(options: PollOptions, tick: (context: PollContext) => Pr
     logger.error("Job poll failed", error, { type: options.type });
   }
 
-  async function runOnce(reason = "manual", drain = false, limit?: number) {
+  async function runIndependentTick(callback: () => Promise<void>) {
+    const work = beginJobWork();
+    try { await callback(); }
+    catch (error) { reportError(error); }
+    finally { work.finish(); }
+  }
+
+  async function runOnce(reason = "manual", drain = false, limit?: number, scheduled?: typeof schedule) {
     if (cycle.stopping || !jobClaimsAllowed()) return;
     const { pending, shutdown } = cycle;
     const state = worker.getState() as ReturnType<typeof worker.getState> & { activeClaims?: Set<Claim> };
@@ -73,6 +81,7 @@ export function poll<T>(options: PollOptions, tick: (context: PollContext) => Pr
     const concurrency = Number.isFinite(requested) ? Math.max(1, Math.trunc(requested)) : 1;
     const capacity = concurrency - active.size;
     if (capacity <= 0) return;
+    const report = scheduled?.begin();
     state.running = true;
     // Closing intake is immediate. Already claimed work keeps its lease through the grace period.
     const intake = state.intake ??= new AbortController();
@@ -89,7 +98,7 @@ export function poll<T>(options: PollOptions, tick: (context: PollContext) => Pr
     }
     deadline.addEventListener("abort", finish, { once: true });
     try {
-      return await tick({
+      const result = await tick({
         deadline, reason, drain, capacity,
         canClaim: () => !intake.signal.aborted && jobClaimsAllowed() && !deadline.aborted,
         claimed() {
@@ -99,6 +108,8 @@ export function poll<T>(options: PollOptions, tick: (context: PollContext) => Pr
         },
         track(claim, attempt) {
           if (deadline.aborted) return attempt;
+          // A successful claim can start a job lasting hours. Report recovery at admission.
+          report?.("success");
           active.add(claim);
           function expire() {
             active.delete(claim);
@@ -114,6 +125,11 @@ export function poll<T>(options: PollOptions, tick: (context: PollContext) => Pr
           });
         },
       });
+      report?.("success");
+      return result;
+    } catch (error) {
+      report?.("failure");
+      throw error;
     } finally {
       deadline.removeEventListener("abort", finish);
       finish();
