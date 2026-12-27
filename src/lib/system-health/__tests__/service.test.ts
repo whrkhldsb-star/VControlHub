@@ -20,7 +20,8 @@ vi.mock("node:child_process", () => ({
   default: { execFile: mockExecFile },
 }));
 
-const { collectSystemHealthChecks, summarizeSystemHealth, resetSystemHealthCachesForTests } = await import("../service");
+const { summarizeSystemHealth } = await import("../report");
+const { collectSystemHealthChecks, resetSystemHealthCachesForTests } = await import("../service");
 
 type ExecFileCallback = (error: Error | null, stdout?: string, stderr?: string) => void;
 

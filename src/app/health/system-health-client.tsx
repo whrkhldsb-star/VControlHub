@@ -13,7 +13,7 @@ import { ActiveIncidentsBanner } from "./active-incidents-banner";
 import { healthStatusBadgeTone, statusLabelKey } from "@/components/health/health-status";
 import { repairSuggestions } from "./health-dashboard-helpers";
 import { getDomainStatusLabel } from "@/lib/i18n/domain-labels";
-import type { SystemHealthCheck, SystemHealthReport } from "@/lib/system-health/service";
+import type { SystemHealthCheck, SystemHealthReport } from "@/lib/system-health/report";
 import { Badge, Notice } from "@/components/ui-primitives";
 import { Toolbar, StatCard, StatGrid } from "@/components/page-shell";
 import { ActionButton, ButtonLink } from "@/components/action-button";

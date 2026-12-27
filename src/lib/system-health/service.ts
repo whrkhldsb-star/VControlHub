@@ -14,32 +14,7 @@ import { runHealthCheckCommand } from "./command-runner";
 import { unwritableDataDirectories } from "./data-directories";
 import { databaseConnectionRoom } from "./database-connections";
 import { deploymentServiceChecks } from "./deployment-services";
-
-export type SystemHealthStatus = "healthy" | "warning" | "critical";
-
-export type SystemHealthCheck = {
-  id: string;
-  label: string;
-  status: SystemHealthStatus;
-  message: string;
-  detail?: string;
-  params?: Record<string, string | number>;
-  messageCode?: string;
-};
-
-export type SystemHealthSummary = {
-  total: number;
-  healthy: number;
-  warning: number;
-  critical: number;
-  overall: SystemHealthStatus;
-};
-
-export type SystemHealthReport = {
-  generatedAt: string;
-  summary: SystemHealthSummary;
-  checks: SystemHealthCheck[];
-};
+import { summarizeSystemHealth, type SystemHealthCheck, type SystemHealthReport } from "./report";
 
 /**
  * The installer names the units after APP_SLUG (deploy/install.sh
@@ -62,18 +37,6 @@ async function serviceChecks(platform: NodeJS.Platform = process.platform) {
 
 function safeExecFile(file: string, args: string[]): Promise<string | null> {
   return runHealthCheckCommand({ file, args });
-}
-
-export function summarizeSystemHealth(checks: SystemHealthCheck[]): SystemHealthSummary {
-  const summary = checks.reduce(
-    (acc, check) => {
-      acc[check.status] += 1;
-      return acc;
-    },
-    { total: checks.length, healthy: 0, warning: 0, critical: 0, overall: "healthy" as SystemHealthStatus },
-  );
-  summary.overall = summary.critical > 0 ? "critical" : summary.warning > 0 ? "warning" : "healthy";
-  return summary;
 }
 
 async function checkDataDirectories(projectRoot: string, platform: NodeJS.Platform = process.platform): Promise<SystemHealthCheck> {

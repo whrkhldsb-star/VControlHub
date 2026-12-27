@@ -1,6 +1,6 @@
 import { liveCustomerRowsWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
-import { summarizeSystemHealth, type SystemHealthCheck, type SystemHealthStatus } from "@/lib/system-health/service";
+import { summarizeSystemHealth, type SystemHealthCheck, type SystemHealthStatus } from "@/lib/system-health/report";
 import { getAppSlug } from "@/lib/settings/app-identity";
 import { scheduleStorageNodeHealthProbe } from "@/lib/storage";
 

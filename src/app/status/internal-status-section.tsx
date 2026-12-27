@@ -11,7 +11,7 @@ import { canReadInternalStatus } from "@/lib/uptime/access";
 import { isGlobalTeamManager } from "@/lib/auth/team-scope";
 import { currentCustomerLabel } from "@/lib/team/service";
 import { Badge } from "@/components/ui-primitives";
-import type { SystemHealthCheck } from "@/lib/system-health/service";
+import type { SystemHealthCheck } from "@/lib/system-health/report";
 import {
   calculateWeightedSla,
   calculateWindowCoverage,

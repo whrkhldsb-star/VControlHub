@@ -35,7 +35,7 @@ const SURFACES: Record<string, readonly string[]> = {
     "config-format", "config-schema", "export-serialization", "export-service", "export-step-up", "import-actor", "import-failure", "import-issue-text",
     "import-service", "platform-admin",
   ],
-  "system-health": ["service"],
+  "system-health": ["report", "service"],
   webdav: ["auth", "handler", "public-origin", "request-rewrite"],
 };
 
