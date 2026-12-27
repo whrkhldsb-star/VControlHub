@@ -40,6 +40,12 @@ describe("repairSuggestions", () => {
     expect(repairSuggestions(unavailable, t).map(item => item.id)).toEqual(["inventory"]);
   });
 
+  it.each([["server", "action"], ["role", "role"], ["database", "database"]])("addresses the binding %s limit", (limiting, key) => {
+    const failing = report([{ id: "database-connections", status: "warning" }]);
+    failing.checks[0]!.params = { room: 8, needed: 73, limiting };
+    expect(repairSuggestions(failing, t)[0]?.action).toBe(`healthPage.repair.connections.${key}`);
+  });
+
   it("lists critical advice first and takes the worst status of the covered checks", () => {
     const advice = repairSuggestions(report([
       { id: "data-directories", status: "warning" },

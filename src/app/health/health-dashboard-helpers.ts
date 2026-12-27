@@ -46,12 +46,15 @@ export const repairSuggestions = (
   const suggestions = ADVICE.flatMap((advice): RepairSuggestion[] => {
     const failing = report.checks.filter((check) => check.status !== "healthy" && advice.covers(check));
     if (failing.length === 0) return [];
+    const params = failing[0]!.params;
+    const limit = advice.id === "connections" && params?.limiting;
+    const action = limit === "role" || limit === "database" ? limit : "action";
     return [{
       id: advice.id,
       label: t(`healthPage.repair.${advice.id}.label`),
       description: t(`healthPage.repair.${advice.id}.${advice.issueKey}`),
       // The units as this install names them (they follow APP_SLUG), the directories and the service's account.
-      action: t(`healthPage.repair.${advice.id}.action`, { ...failing[0]!.params, units: failing.map((check) => check.params?.unit).filter(Boolean).join(" / ") }),
+      action: t(`healthPage.repair.${advice.id}.${action}`, { ...params, units: failing.map((check) => check.params?.unit).filter(Boolean).join(" / ") }),
       status: failing.some((check) => check.status === "critical") ? "critical" : "warning",
       href: advice.href,
     }];

@@ -249,7 +249,10 @@ jobs:
 
       - name: Verify database recovery on additional supported versions
         if: matrix.pg != 16
-        run: npx vitest run scripts/__tests__/restore-drill.integration.test.ts src/lib/backup/__tests__/restore-atomicity.integration.test.ts
+        run: >-
+          npx vitest run scripts/__tests__/restore-drill.integration.test.ts
+          src/lib/backup/__tests__/restore-atomicity.integration.test.ts
+          src/lib/system-health/__tests__/database-connections.integration.test.ts
 
       # Each file works in a copy of this database (src/test/own-database.ts).
       - name: Prepare disposable WebDAV provider

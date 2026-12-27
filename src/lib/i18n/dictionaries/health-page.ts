@@ -104,8 +104,10 @@ export const zh: Record<string, string> = {
 
   // Repair: database connections
   "healthPage.repair.connections.label": "给数据库留够连接数",
-  "healthPage.repair.connections.description": "连接不够时，任务一多，页面和备份都会报“too many clients already”。把 postgresql.conf 里的 max_connections 调大并重启 PostgreSQL；或者在环境文件里调小 DB_POOL_SIZE，再重启平台。",
-  "healthPage.repair.connections.action": "ALTER SYSTEM SET max_connections = 200;",
+  "healthPage.repair.connections.description": "高峰时连接不足，页面和备份可能失败。核对其他客户端的占用，以及每个实例的 DB_POOL_SIZE 和 DATABASE_URL 连接池参数。",
+  "healthPage.repair.connections.action": "核对 PostgreSQL 的 max_connections 和预留连接数，评估内存后再调整上限",
+  "healthPage.repair.connections.database": "检查当前数据库的 CONNECTION LIMIT 和同一数据库中其他账号的连接数",
+  "healthPage.repair.connections.role": "检查服务账号的 CONNECTION LIMIT 和它在其他数据库中占用的连接数",
 
   // Repair: audit records
   "healthPage.repair.audit.label": "核对审计日志的缺口",
@@ -296,8 +298,10 @@ export const en: Record<string, string> = {
 
   // Repair: database connections
   "healthPage.repair.connections.label": "Leave the database enough connections",
-  "healthPage.repair.connections.description": "Without enough, pages and backups answer “too many clients already” as soon as there is much to do. Raise max_connections in postgresql.conf and restart PostgreSQL, or lower DB_POOL_SIZE in the environment file and restart the platform.",
-  "healthPage.repair.connections.action": "ALTER SYSTEM SET max_connections = 200;",
+  "healthPage.repair.connections.description": "Pages and backups can fail at peak load. Check other clients and each instance’s DB_POOL_SIZE and DATABASE_URL pool options.",
+  "healthPage.repair.connections.action": "Review PostgreSQL max_connections and reserved slots. Check available memory before raising the server limit.",
+  "healthPage.repair.connections.database": "Review the database CONNECTION LIMIT and connections held by other roles in this database.",
+  "healthPage.repair.connections.role": "Review the service role’s CONNECTION LIMIT and its connections to other databases.",
 
   // Repair: audit records
   "healthPage.repair.audit.label": "Look into the gap in the audit log",
