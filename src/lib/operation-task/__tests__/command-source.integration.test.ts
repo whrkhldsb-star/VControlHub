@@ -40,6 +40,16 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("tasks by wh
     await command("agent-1", 0, { origin: "API", policyEvidence: evidence("Nightly Agent"), title: secretCommand, command: secretCommand });
     await command("agent-2", 1, { origin: "API", policyEvidence: evidence("Nightly Agent"), status: "FAILED" });
     await command("assistant", 2, { origin: "AI_CHAT", initiatedByType: "ASSISTANT" });
+    for (const [dispatchOrder, name] of ["a-web", "b-web", "c-web", "d-db", "off-limits"].entries()) {
+      await prisma.commandTarget.create({ data: {
+        commandRequest: { connect: { id: `${prefix}-agent-2` } },
+        dispatchOrder, status: dispatchOrder < 3 ? "FAILED" : "COMPLETED",
+        server: { create: {
+          name, teamId: teamA, host: "target.invalid", username: "fixture",
+          ...(name === "off-limits" && { userAccess: { create: { userId: owner, canRead: false } } }),
+        } },
+      } });
+    }
     // The same token's name in another customer.
     await command("elsewhere", 3, { origin: "API", policyEvidence: evidence("Nightly Agent"), teamId: teamB });
     // Then a busy morning by hand: more than a page.
@@ -70,6 +80,17 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("tasks by wh
     expect(ids(byHand.tasks).sort()).toEqual(["by-hand-0", "by-hand-1", "by-hand-2", "by-hand-3", "by-hand-4"]);
     expect(byHand.counts.all).toBe(5);
     expect(ids((await listOperationTaskResult({ limit: 50 }, requester)).tasks)).toContain("backup");
+  });
+
+  it("finds a visible target outside the first three and keeps the other failures in the summary", async () => {
+    const lookup = async (q: string, reader = requester) => (await listOperationTaskResult({ q, limit: 1 }, reader)).tasks;
+    const [task] = await lookup(" D-DB ");
+    expect(task?.sourceId).toBe(`${prefix}-agent-2`);
+    expect(task?.targetEvidence?.map(target => target.label)).toEqual(["a-web", "b-web", "d-db"]);
+    expect(task?.targetSummary).toMatchObject({ total: 4, failed: 3, completed: 1 });
+    expect(await lookup("off-limits")).toEqual([]);
+    expect(await lookup("d-db", customerManager)).toEqual([]);
+    expect(await lookup("d-db", { ...requester, permissions: ["task:read", "command:read"] })).toEqual([]);
   });
 
   it("[B4] finds a task by the name of the token it came through, and names the token on the row", async () => {

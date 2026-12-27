@@ -23,10 +23,9 @@ import type {
  * The sources' own queries answer most of this before their limit; here the rows are held to it as the reader sees them.
  * A search finds what stands on the page and nothing else: a title that is withheld must not be told by trying words.
  */
-function filterOperationTasks(tasks: OperationTask[], filters: OperationTaskListFilters, t: TFn) {
+function filterOperationTasks(tasks: OperationTask[], filters: OperationTaskListFilters, t: TFn, needle: string) {
   const statuses = normalizeStatusFilter(filters.status);
   const taskType = normalizeTaskTypeFilter(filters.taskType);
-  const needle = filters.q?.trim().toLowerCase() ?? "";
   return tasks.filter((task) => {
     if (statuses && !statuses.has(task.status)) return false;
     if (taskType && task.taskType !== taskType) return false;
@@ -132,9 +131,10 @@ export async function listOperationTaskResult(options: OperationTaskListOptions,
   const locale = await getServerLocale();
   const t = await serviceT(locale);
   const sources = await readOperationTaskSources(options, session, limit, t);
-  const tasks = await projectOperationTasks(sources, session, locale);
+  const needle = options.q?.trim().toLowerCase() ?? "";
+  const tasks = await projectOperationTasks(sources, session, locale, needle);
 
-  const filteredTasks = sortOperationTasks(filterOperationTasks(tasks, options, t), options.sort)
+  const filteredTasks = sortOperationTasks(filterOperationTasks(tasks, options, t, needle), options.sort)
     .slice(0, limit);
   return {
     tasks: filteredTasks,

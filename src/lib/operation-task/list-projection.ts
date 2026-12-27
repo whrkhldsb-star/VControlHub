@@ -69,8 +69,17 @@ const SHOWN_TARGETS = 3;
 type CommandTarget = CommandTaskRow["targets"][number];
 
 /** Failed targets first, then what still runs; the ones that went well last. */
-const shownTargets = (targets: CommandTarget[]) =>
-  [...targets].sort(compareTargetGroups).slice(0, SHOWN_TARGETS);
+function shownTargets(targets: CommandTarget[], needle: string) {
+  const ordered = targets.sort(compareTargetGroups);
+  const preview = ordered.slice(0, SHOWN_TARGETS);
+  // The final search checks exactly what the row discloses. Reserve one slot
+  // for a matching server even when three earlier targets failed.
+  if (needle && ordered.length > SHOWN_TARGETS) {
+    const match = ordered.find(target => target.server.name.toLowerCase().includes(needle));
+    if (match && !preview.includes(match)) preview[SHOWN_TARGETS - 1] = match;
+  }
+  return preview;
+}
 
 function shortenLogLine(line: string) {
   return line.length > 180 ? `${line.slice(0, 177)}...` : line;
@@ -116,6 +125,7 @@ function quotedOutput(targets: CommandTarget[], tails: Map<string, OutputTail>) 
 async function projectCommands(
   { commandRows, canReadCommands, canReadServers, canApproveCommands }: Sources,
   session: TeamSession,
+  needle: string,
 ): Promise<OperationTask[]> {
   const canCreateCommands = !session || sessionHasPermission(session, "command:create");
   const canReadBody = (requesterId: string | null | undefined) =>
@@ -133,7 +143,7 @@ async function projectCommands(
     return {
       ...item,
       targetSummary: summarizeTargets(targets),
-      targets: shownTargets(targets),
+      targets: shownTargets(targets, needle),
       executionLogs: allowDetails ? (item.executionLogs ?? []) : [],
     };
   });
@@ -218,10 +228,10 @@ async function projectJobs({ jobs }: Sources, session: TeamSession, locale: Loca
   }));
 }
 
-export async function projectOperationTasks(sources: Sources, session: TeamSession, locale: Locale): Promise<OperationTask[]> {
+export async function projectOperationTasks(sources: Sources, session: TeamSession, locale: Locale, needle: string): Promise<OperationTask[]> {
   const { downloads, syncJobs, backups, deployments, canReadCommands } = sources;
   const canViewStorageConnection = !session || sessionHasPermission(session, "storage:manage-node");
-  const commands = await projectCommands(sources, session);
+  const commands = await projectCommands(sources, session, needle);
   const jobs = await projectJobs(sources, session, locale);
   return [
     ...jobs,
