@@ -47,9 +47,13 @@ export type SystemHealthReport = {
  * assume. Fixed "vcontrolhub-" names made every install under another slug
  * report its three services as stopped (critical) while they were running.
  */
+function insideCompose() {
+  return process.env.VCONTROLHUB_DEPLOY_MODE?.trim().toLowerCase() === "compose";
+}
+
 async function serviceChecks(platform: NodeJS.Platform = process.platform) {
   // The Compose entrypoint supervises its own processes. There are no host systemd units in the image.
-  if (process.env.VCONTROLHUB_DEPLOY_MODE?.trim().toLowerCase() === "compose") return [];
+  if (insideCompose()) return [];
   const cgroup = platform === "linux" ? await readFile("/proc/self/cgroup", "utf8").catch(() => "") : "";
   const apache = platform === "linux" && await access("/etc/apache2/sites-enabled/next-proxy.conf").then(() => true, () => false);
   return deploymentServiceChecks({ platform, appSlug: config.app.appSlug || "vcontrolhub",
@@ -72,14 +76,14 @@ export function summarizeSystemHealth(checks: SystemHealthCheck[]): SystemHealth
   return summary;
 }
 
-async function checkDataDirectories(projectRoot: string): Promise<SystemHealthCheck> {
+async function checkDataDirectories(projectRoot: string, platform: NodeJS.Platform = process.platform): Promise<SystemHealthCheck> {
   const refused = await unwritableDataDirectories(projectRoot);
   const check = { id: "data-directories", label: "Data directories" };
   if (!refused.length) return { ...check, status: "healthy", message: "Backups, images and the file history can be written", messageCode: "healthy" };
-  const paths = refused.join(" ");
+  const paths = refused.join("\n");
   return {
     ...check, status: "warning", message: `The service's account cannot write to ${paths}`, detail: paths,
-    params: { count: refused.length, paths, user: processAccount() }, messageCode: "warning",
+    params: { count: refused.length, paths, user: processAccount(), platform: insideCompose() ? "compose" : platform }, messageCode: "warning",
   };
 }
 
@@ -188,7 +192,7 @@ export async function collectSystemHealthChecks(options: { projectRoot?: string;
   const projectRoot = options.projectRoot ?? process.cwd();
   const checks = await databaseChecks(options.session);
 
-  checks.push(await checkDataDirectories(projectRoot));
+  checks.push(await checkDataDirectories(projectRoot, options.platform));
 
   const serviceResults = await Promise.all((await serviceChecks(options.platform)).map(async (service): Promise<SystemHealthCheck> => {
     const state = await safeExecFile(service.file, service.args);

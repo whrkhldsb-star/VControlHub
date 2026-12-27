@@ -189,7 +189,7 @@ export function SystemHealthClient() {
                     {checkMessage(check, t)}
                   </p>
                   {check.detail ? (
-                    <p className="mt-1 break-all text-xs text-[var(--text-muted)]">
+                    <p className="mt-1 break-all whitespace-pre-line text-xs text-[var(--text-muted)]">
                       {check.detail}
                     </p>
                   ) : null}

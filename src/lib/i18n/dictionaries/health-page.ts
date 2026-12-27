@@ -98,9 +98,11 @@ export const zh: Record<string, string> = {
   "healthPage.repair.db.action": "验证 DATABASE_URL、数据库进程和 Prisma 连接",
 
   // Repair: directories
-  "healthPage.repair.directories.label": "把数据目录交给服务账号",
-  "healthPage.repair.directories.description": "目录属于别的系统账号，常见于早期用 root 运行过的安装。在控制台所在的主机上执行下面的命令即可，不需要重启。",
-  "healthPage.repair.directories.action": "sudo chown -R {user}: {paths}",
+  "healthPage.repair.directories.label": "检查数据目录的写入权限",
+  "healthPage.repair.directories.description": "先确认下方列出的路径指向目录，所在磁盘可写。目录尚未创建时，请检查上级目录的权限。",
+  "healthPage.repair.directories.action": "为服务账号 {user} 授予所列目录的写入和访问权限",
+  "healthPage.repair.directories.win32": "在所列目录的“属性 → 安全”中，为服务账号 {user} 授予修改权限",
+  "healthPage.repair.directories.compose": "检查所列路径对应的数据卷是否以可写方式挂载，并核对容器内服务账号 {user} 的 UID 和 GID",
 
   // Repair: database connections
   "healthPage.repair.connections.label": "给数据库留够连接数",
@@ -173,7 +175,7 @@ export const zh: Record<string, string> = {
   "healthPage.check.storage-inventory.message.warning": "尚未配置存储节点",
   "healthPage.check.storage-inventory.message.unavailable": "无法读取存储节点",
   "healthPage.check.data-directories.message.healthy": "备份、图片和文件历史的目录都可以写入",
-  "healthPage.check.data-directories.message.warning": "服务账号 {user} 写不进 {count} 个目录，要存到那里的备份、图片或文件历史会丢失",
+  "healthPage.check.data-directories.message.warning": "服务账号 {user} 无法写入 {count} 个目录，备份、图片或文件历史可能无法保存。",
   "healthPage.check.next-service.message.running": "{unit} 正在运行",
   "healthPage.check.next-service.message.state": "{unit} 当前状态为 {state}",
   "healthPage.check.next-service.message.unreadable": "{unit} 状态暂不可读",
@@ -292,9 +294,11 @@ export const en: Record<string, string> = {
   "healthPage.repair.db.action": "Verify DATABASE_URL, database process, and Prisma connectivity",
 
   // Repair: directories
-  "healthPage.repair.directories.label": "Give the data directories to the service's account",
-  "healthPage.repair.directories.description": "They belong to another system account, often because an early installation ran as root. Run the command below on the console's own host; nothing needs a restart.",
-  "healthPage.repair.directories.action": "sudo chown -R {user}: {paths}",
+  "healthPage.repair.directories.label": "Check write access to data directories",
+  "healthPage.repair.directories.description": "Verify each path listed below is a directory on a writable disk. For missing directories, check the parent folder’s permissions.",
+  "healthPage.repair.directories.action": "Give the service account {user} write and search permissions on the listed directories.",
+  "healthPage.repair.directories.win32": "In Properties → Security for the listed directories, grant Modify to the service account {user}.",
+  "healthPage.repair.directories.compose": "Check that the volumes for the listed paths are writable and verify the UID and GID of {user} inside the container.",
 
   // Repair: database connections
   "healthPage.repair.connections.label": "Leave the database enough connections",
@@ -368,7 +372,7 @@ export const en: Record<string, string> = {
   "healthPage.check.storage-inventory.message.warning": "No storage nodes configured",
   "healthPage.check.storage-inventory.message.unavailable": "Unable to read storage nodes",
   "healthPage.check.data-directories.message.healthy": "Backups, images and the file history can be written",
-  "healthPage.check.data-directories.message.warning": "The service's account {user} cannot write to {count} {count|directory|directories}; backups, images or file history kept there are lost",
+  "healthPage.check.data-directories.message.warning": "The service account {user} cannot write to {count} {count|directory|directories}. Backups, images or file history may fail to save.",
   "healthPage.check.next-service.message.running": "{unit} is running",
   "healthPage.check.next-service.message.state": "{unit} is currently {state}",
   "healthPage.check.next-service.message.unreadable": "{unit} status is temporarily unreadable",

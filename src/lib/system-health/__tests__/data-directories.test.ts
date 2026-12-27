@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -36,6 +36,15 @@ afterEach(async () => {
 
 it("finds nothing where the service can write everywhere", async () => {
   expect(await unwritableDataDirectories(root)).toEqual([]);
+});
+
+it("refuses a writable executable file in place of a data directory or its parent", async () => {
+  const file = at("not a directory");
+  await writeFile(file, "", { mode: 0o777 });
+  vi.stubEnv("BACKUP_DIR", file);
+  expect(await unwritableDataDirectories(root)).toEqual([file]);
+  vi.stubEnv("BACKUP_DIR", path.join(file, "new"));
+  expect(await unwritableDataDirectories(root)).toEqual([path.join(file, "new")]);
 });
 
 it("names a directory another account owns once, not each folder in it", async () => {

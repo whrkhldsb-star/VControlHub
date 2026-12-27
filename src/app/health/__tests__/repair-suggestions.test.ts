@@ -57,12 +57,15 @@ describe("repairSuggestions", () => {
 });
 
 describe("the directory advice", () => {
-  it("is the command that gives the directories to the service's account", async () => {
+  it.each([["linux", "写入"], ["win32", "安全"], ["compose", "卷"]])("addresses the service account on %s", async (platform, hint) => {
+    const { interpolate } = await import("@/lib/i18n/core");
     const { zh } = await import("@/lib/i18n/dictionaries/health-page");
     const failing = report([{ id: "data-directories", status: "warning" }]);
-    failing.checks[0]!.params = { count: 1, user: "console", paths: "/var/lib/console/file-versions" };
-    const [advice] = repairSuggestions(failing, (key, vars) => Object.entries(vars ?? {}).reduce((text, [name, value]) => text.split(`{${name}}`).join(String(value)), zh[key as keyof typeof zh] ?? key));
-    expect(advice).toMatchObject({ id: "directories", action: "sudo chown -R console: /var/lib/console/file-versions" });
+    failing.checks[0]!.params = { count: 1, platform, user: "console", paths: "/var/lib/console/file versions" };
+    const [advice] = repairSuggestions(failing, (key, vars) => interpolate(zh[key] ?? key, vars));
+    expect(advice?.action).toContain("console");
+    expect(advice?.action).toContain(hint);
+    expect(advice?.action).not.toContain("chown");
   });
 });
 

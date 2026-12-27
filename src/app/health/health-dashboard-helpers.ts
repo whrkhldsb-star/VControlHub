@@ -37,6 +37,12 @@ const ADVICE: AdviceDefinition[] = [
   { id: "notifications", issueKey: "description", href: "/settings#notifications", covers: (check) => check.id === "notification-settings" && check.messageCode !== "unavailable" },
 ];
 
+function actionKey(id: string, params: SystemHealthCheck["params"]) {
+  if (id === "connections" && (params?.limiting === "role" || params?.limiting === "database")) return params.limiting;
+  if (id === "directories" && (params?.platform === "win32" || params?.platform === "compose")) return params.platform;
+  return "action";
+}
+
 /** Advice for the checks that are not healthy, worst first; empty when all pass. */
 export const repairSuggestions = (
   report: SystemHealthReport | null | undefined,
@@ -47,8 +53,7 @@ export const repairSuggestions = (
     const failing = report.checks.filter((check) => check.status !== "healthy" && advice.covers(check));
     if (failing.length === 0) return [];
     const params = failing[0]!.params;
-    const limit = advice.id === "connections" && params?.limiting;
-    const action = limit === "role" || limit === "database" ? limit : "action";
+    const action = actionKey(advice.id, params);
     return [{
       id: advice.id,
       label: t(`healthPage.repair.${advice.id}.label`),
