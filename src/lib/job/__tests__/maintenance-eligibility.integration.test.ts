@@ -24,7 +24,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("maintenance
       { ...row, id: ids[3], type: "retired-" + prefix },
     ] });
     await abandonOrphanPendingJobs({ limit: 1 });
-    const states = await prisma.job.findMany({ where: { title: prefix }, select: { id: true, status: true, completedAt: true } });
+    const states = await prisma.job.findMany({ where: { id: { in: ids } }, select: { id: true, status: true, completedAt: true } });
     expect(states.filter(row => row.status === "CANCELLED")).toEqual([{ id: ids[3], status: "CANCELLED", completedAt: expect.any(Date) }]);
     expect(states.filter(row => row.status === "PENDING")).toHaveLength(3);
   });

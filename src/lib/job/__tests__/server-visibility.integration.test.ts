@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { SessionPayload } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
 import { listOperationTaskResult } from "@/lib/operation-task/service";
@@ -11,64 +11,58 @@ import { QUICK_SERVICE_JOB_TYPE } from "../quick-service-target";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("live access to server-targeted jobs", () => {
-  const id = randomUUID();
-  const session: SessionPayload = {
-    userId: id, username: id, roles: [], permissions: ["task:read"], currentTeamId: id, mustChangePassword: false,
-  };
-  const owner = { teamId: id, createdBy: id };
-  const list = () => listOperationTaskResult({ limit: 20 }, session);
-  beforeAll(async () => {
+  async function fixture() {
     assertDisposableTestDatabase();
+    const id = randomUUID();
+    const session: SessionPayload = {
+      userId: id, username: id, roles: [], permissions: ["task:read"], currentTeamId: id, mustChangePassword: false,
+    };
+    const owner = { teamId: id, createdBy: id };
+    const list = () => listOperationTaskResult({ limit: 20 }, session);
     await prisma.team.create({ data: { id, name: id, slug: id } });
     await prisma.user.create({ data: { id, username: id, passwordHash: "fixture" } });
     await prisma.server.create({ data: { id, teamId: id, name: id, host: "visibility.invalid", username: "fixture" } });
-  });
+    return { id, owner, session, list };
+  }
 
   it("checks live grants on every download attempt's journal, list and totals", async () => {
+    const { id, owner, session, list } = await fixture();
     const task = await prisma.downloadTask.create({ data: { ...owner, serverId: id, url: "https://example.test/file", targetPath: "/file" } });
     const data = { ...owner, type: "download.execute", title: id, targetServerId: id, payload: { taskId: task.id } };
     const first = await prisma.job.create({ data: { ...data, status: "FAILED", events: { create: { type: "failed", message: "retry" } } } });
     const retry = await prisma.job.create({ data });
     await prisma.downloadTask.update({ where: { id: task.id }, data: { jobId: retry.id } });
     const grant = { userId: id, serverId: id };
-    try {
-      await expect(requireJobForEvents(first.id, session)).resolves.toMatchObject({ id: first.id });
-      await expect(requireJobForEvents(retry.id, session)).resolves.toMatchObject({ id: retry.id });
-      const visible = await list();
-      expect(visible.tasks.map(row => row.sourceId)).toContain(first.id);
-      expect(visible.counts).toMatchObject({ all: 2, failed: 1 });
-      await prisma.userServerAccess.create({ data: { ...grant, canRead: false } });
-      await expect(requireJobForEvents(first.id, session)).rejects.toMatchObject({ status: 404 });
-      await expect(requireJobForEvents(retry.id, session)).rejects.toMatchObject({ status: 404 });
-      const revoked = await list();
-      expect(revoked.tasks).toEqual([]);
-      expect(revoked.counts).toMatchObject({ all: 0, failed: 0 });
-    } finally {
-      await prisma.userServerAccess.deleteMany({ where: grant });
-      await prisma.downloadTask.delete({ where: { id: task.id } });
-      await prisma.job.deleteMany({ where: { teamId: id } });
-    }
+    await expect(requireJobForEvents(first.id, session)).resolves.toMatchObject({ id: first.id });
+    await expect(requireJobForEvents(retry.id, session)).resolves.toMatchObject({ id: retry.id });
+    const visible = await list();
+    expect(visible.tasks.map(row => row.sourceId)).toContain(first.id);
+    expect(visible.counts).toMatchObject({ all: 2, failed: 1 });
+    await prisma.userServerAccess.create({ data: { ...grant, canRead: false } });
+    await expect(requireJobForEvents(first.id, session)).rejects.toMatchObject({ status: 404 });
+    await expect(requireJobForEvents(retry.id, session)).rejects.toMatchObject({ status: 404 });
+    const revoked = await list();
+    expect(revoked.tasks).toEqual([]);
+    expect(revoked.counts).toMatchObject({ all: 0, failed: 0 });
   });
 
   it("hides remote work without a target even from its requester", async () => {
+    const { id, owner, session, list } = await fixture();
     const types = ["download.execute", QUICK_SERVICE_JOB_TYPE, "vps_backup.create", "vps-backup.create"];
     const unbound = types.map(type => ({ type, payload: {} }));
     // The server a job names in its payload was deleted: the foreign key went, the payload kept it.
     const deleted = [...types, "playbook.run"].map(type => ({ type, payload: { serverId: randomUUID(), instanceKey: id } }));
     const jobs = await Promise.all([...unbound, ...deleted].map(({ type, payload }) =>
       prisma.job.create({ data: { ...owner, type, title: id, payload } })));
-    try {
-      for (const job of jobs) await expect(requireJobForEvents(job.id, session)).rejects.toMatchObject({ status: 404 });
-      expect(await readQuickServiceJobStates(jobs.map(job => job.id), session)).toEqual([]);
-      const page = await list();
-      expect(page.tasks).toEqual([]);
-      expect(page.counts.all).toBe(0);
-    } finally {
-      await prisma.job.deleteMany({ where: { teamId: id } });
-    }
+    for (const job of jobs) await expect(requireJobForEvents(job.id, session)).rejects.toMatchObject({ status: 404 });
+    expect(await readQuickServiceJobStates(jobs.map(job => job.id), session)).toEqual([]);
+    const page = await list();
+    expect(page.tasks).toEqual([]);
+    expect(page.counts.all).toBe(0);
   });
 
   it("checks the target's grants on every surface and keeps a deleted server's jobs hidden", async () => {
+    const { id, owner, session, list } = await fixture();
     const payload = { action: "start" as const, slug: id, instanceKey: id, serverId: id };
     const { job } = await enqueueQuickServiceJob({ title: id, ...owner, payload });
     expect(job.targetServerId).toBe(id);
