@@ -543,6 +543,8 @@ describe("download execution durable job worker", () => {
       expect(claimNextJobMock).toHaveBeenCalledTimes(3);
       transfers.resolve();
       await expect(Promise.all(running)).resolves.toEqual([true, true, true]);
+      expect(completeJobMock).toHaveBeenCalledTimes(3);
+      expect(failJobMock).not.toHaveBeenCalled();
       claimNextJobMock.mockResolvedValueOnce(job("fourth"));
       expect(await runDownloadExecutionJobWorkerOnce()).toBe(true);
     });

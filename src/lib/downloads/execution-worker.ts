@@ -160,7 +160,6 @@ export async function enqueueDownloadExecutionJob(input: {
 }
 
 async function loadTaskRow(taskId: string) {
-  const { prisma } = await import("@/lib/db");
   return prisma.downloadTask.findUnique({
     where: { id: taskId },
     include: { server: { include: { sshKey: true, storageNode: true, agentFileShares: { select: { node: true } } } } },
@@ -273,7 +272,6 @@ async function handleClaimedJob({ job, claim, signal, reportProgress }: JobConte
           writesTo: { storageNodeId: task.server.storageNode.id, relativePath: targetRelativePath },
         }, assertStorageAccess);
     if (refusal) {
-      const { prisma } = await import("@/lib/db");
       await prisma.downloadTask.updateMany({
         where: { id: task.id, jobId: job.id, status: { in: ["PENDING", "RUNNING"] } },
         data: { status: "FAILED", errorMessage: limitStoredMessage(refusal) },
