@@ -33,10 +33,12 @@ type PollContext = {
   track: <T>(claim: Claim, attempt: Promise<T>) => Promise<T>;
 };
 
+function createPollCycle() {
+  return { pending: new Set<Promise<void>>(), shutdown: new AbortController(), stopping: false };
+}
+
 export function poll<T>(options: PollOptions, tick: (context: PollContext) => Promise<T | undefined>) {
-  const pending = new Set<Promise<void>>();
-  let stopping = false;
-  let shutdown = new AbortController();
+  let cycle = createPollCycle();
   const worker = createSingletonIntervalWorker({
     globalKey: options.globalKey ?? `__vcontrolhubJob:${options.workerId}:${options.type}`,
     resolveIntervalMs: typeof options.intervalMs === "number" ? () => options.intervalMs as number : options.intervalMs,
@@ -57,7 +59,8 @@ export function poll<T>(options: PollOptions, tick: (context: PollContext) => Pr
   }
 
   async function runOnce(reason = "manual", drain = false, limit?: number) {
-    if (stopping || !jobClaimsAllowed()) return;
+    if (cycle.stopping || !jobClaimsAllowed()) return;
+    const { pending, shutdown } = cycle;
     const state = worker.getState() as ReturnType<typeof worker.getState> & { activeClaims?: Set<Claim> };
     if (state.running) {
       options.onBusy?.(reason);
@@ -71,41 +74,60 @@ export function poll<T>(options: PollOptions, tick: (context: PollContext) => Pr
     const capacity = concurrency - active.size;
     if (capacity <= 0) return;
     state.running = true;
+    // Closing intake is immediate. Already claimed work keeps its lease through the grace period.
+    const intake = state.intake ??= new AbortController();
     const work = beginJobWork();
     const deadline = AbortSignal.any([work.deadline, shutdown.signal]);
     const finished = Promise.withResolvers<void>();
     pending.add(finished.promise);
     let ownsGuard = true;
+    function finish() {
+      if (!pending.delete(finished.promise)) return;
+      if (ownsGuard && !intake.signal.aborted) state.running = false;
+      finished.resolve();
+      work.finish();
+    }
+    deadline.addEventListener("abort", finish, { once: true });
     try {
       return await tick({
         deadline, reason, drain, capacity,
-        canClaim: () => !stopping && jobClaimsAllowed() && !deadline.aborted,
+        canClaim: () => !intake.signal.aborted && jobClaimsAllowed() && !deadline.aborted,
         claimed() {
-          if (concurrency === 1 || drain || deadline.aborted) return;
+          if (concurrency === 1 || drain || intake.signal.aborted || deadline.aborted) return;
           ownsGuard = false;
           state.running = false;
         },
         track(claim, attempt) {
+          if (deadline.aborted) return attempt;
           active.add(claim);
-          return attempt.finally(() => active.delete(claim));
+          function expire() {
+            active.delete(claim);
+            if (shutdown.signal.aborted && options.onHandoff) {
+              // A stalled handoff write cannot extend the caller's shutdown deadline.
+              void Promise.resolve().then(() => options.onHandoff?.(claim)).catch(reportError);
+            }
+          }
+          deadline.addEventListener("abort", expire, { once: true });
+          return attempt.finally(() => {
+            deadline.removeEventListener("abort", expire);
+            active.delete(claim);
+          });
         },
       });
     } finally {
-      if (ownsGuard && !deadline.aborted) state.running = false;
-      pending.delete(finished.promise);
-      finished.resolve();
-      work.finish();
+      deadline.removeEventListener("abort", finish);
+      finish();
     }
   }
 
   function startWorker(overrides?: { intervalMs?: number }) {
-    stopping = false;
-    if (shutdown.signal.aborted) shutdown = new AbortController();
+    if (cycle.stopping) cycle = createPollCycle();
     return worker.start(overrides);
   }
 
   async function drain(timeoutMs: number) {
-    stopping = true;
+    cycle.stopping = true;
+    const { pending, shutdown } = cycle;
     worker.stopForTests();
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -113,14 +135,7 @@ export function poll<T>(options: PollOptions, tick: (context: PollContext) => Pr
         Promise.all(pending).then(() => true),
         new Promise<false>(resolve => { timer = setTimeout(() => resolve(false), timeoutMs); }),
       ]);
-      if (!drained) {
-        shutdown.abort();
-        // A stalled handoff write cannot extend the caller's shutdown deadline.
-        const state = worker.getState() as { activeClaims?: Set<Claim> };
-        for (const claim of state.activeClaims ?? []) {
-          void Promise.resolve().then(() => options.onHandoff?.(claim)).catch(reportError);
-        }
-      }
+      if (!drained) shutdown.abort();
       return drained;
     } finally {
       clearTimeout(timer);

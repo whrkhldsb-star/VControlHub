@@ -124,6 +124,93 @@ it("does not dispatch a claim returned after the shutdown deadline", async () =>
   expect(io.failJob).not.toHaveBeenCalled();
 });
 
+it("does not let a stopped poll resume intake or release its successor's guard", async () => {
+  const old = Promise.withResolvers<void>();
+  const current = Promise.withResolvers<void>();
+  const beforePoll = vi.fn(async () => {}).mockReturnValueOnce(old.promise).mockReturnValueOnce(current.promise);
+  const worker = defineJob({ ...queue, delayFirstTick: true, beforePoll, async run() { return { result: true }; } });
+  try {
+    const first = worker.runNext();
+    worker.stop();
+    await worker.startWorker();
+    const second = worker.runNext();
+    old.resolve();
+    expect(await first).toBe(false);
+    expect(await worker.runNext()).toBe(false);
+    expect(beforePoll).toHaveBeenCalledTimes(2);
+    expect(io.claimNextJob).not.toHaveBeenCalled();
+    current.resolve();
+    expect(await second).toBe(true);
+  } finally {
+    old.resolve();
+    current.resolve();
+    worker.stop();
+  }
+});
+
+it("a hung callback past its drain deadline occupies no slot in a restarted worker", async () => {
+  const entered = Promise.withResolvers<void>();
+  const late = Promise.withResolvers<void>();
+  io.claimNextJob.mockResolvedValueOnce({ ...job, id: "new" });
+  const worker = defineJob({
+    ...queue, delayFirstTick: true,
+    async run({ job: row }) {
+      if (row.id === job.id) {
+        entered.resolve();
+        await late.promise;
+      }
+      return { result: row.id };
+    },
+  });
+  const first = worker.runOnce();
+  try {
+    await entered.promise;
+    const drain = worker.drain(10_000);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(await drain).toBe(false);
+    await worker.startWorker();
+    expect(await worker.runOnce()).toBe("new");
+    const nextDrain = worker.drain(10_000);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(await nextDrain).toBe(true);
+  } finally {
+    late.resolve();
+    await first;
+    worker.stop();
+  }
+  expect(io.completeJob).toHaveBeenCalledExactlyOnceWith("new", queue.workerId, "new", job.attempts);
+});
+
+it("hands off only the draining generation if another poll has already started", async () => {
+  const old = Promise.withResolvers<void>();
+  const current = Promise.withResolvers<void>();
+  const handoff = vi.fn(async () => {});
+  io.claimNextJob.mockResolvedValueOnce({ ...job, id: "new" });
+  const worker = defineJob({
+    ...queue, concurrency: 2, delayFirstTick: true, onHandoff: handoff,
+    async run({ job: row }) {
+      await (row.id === job.id ? old : current).promise;
+      return { result: row.id };
+    },
+  });
+  const first = worker.runOnce();
+  const drain = worker.drain(100);
+  await worker.startWorker();
+  const second = worker.runOnce();
+  try {
+    await vi.advanceTimersByTimeAsync(100);
+    expect(await drain).toBe(false);
+    expect(handoff).toHaveBeenCalledExactlyOnceWith(claim);
+    current.resolve();
+    expect(await second).toBe("new");
+  } finally {
+    old.resolve();
+    current.resolve();
+    await Promise.all([first, second]);
+    worker.stop();
+  }
+});
+
 it("propagates an interrupted settlement without a competing failure or post-commit effects", async () => {
   const interrupted = new Error("commit response lost");
   io.completeJob.mockRejectedValueOnce(interrupted);

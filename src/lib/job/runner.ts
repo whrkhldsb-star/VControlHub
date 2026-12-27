@@ -4,7 +4,7 @@ import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
 import type { Claim } from "./claim-context";
-import { beginJobWork, jobClaimsAllowed } from "./drain";
+import { beginJobWork } from "./drain";
 import { LeaseLostError, runWithLeaseHeartbeat } from "./heartbeat-runner";
 import { poll, type PollOptions } from "./poll";
 import {
@@ -288,10 +288,10 @@ export function defineSweep<T extends JobResult>(definition: PollOptions & Attem
       result: await definition.run(context),
     }),
   };
-  return poll(definition, async ({ deadline, reason }) => {
+  return poll(definition, async ({ deadline, reason, canClaim }) => {
     const release = await acquireAdvisoryLock(definition.lockNamespace, "global-tick");
     try {
-      if (!jobClaimsAllowed() || deadline.aborted) return;
+      if (!canClaim()) return;
       const now = new Date();
       const existing = await prisma.job.findFirst({
         where: { type, status: "RUNNING", leaseExpiresAt: { gt: now } },
@@ -305,7 +305,7 @@ export function defineSweep<T extends JobResult>(definition: PollOptions & Attem
           workerId: null, workerHeartbeatAt: null, leaseExpiresAt: null,
         },
       });
-      if (!jobClaimsAllowed() || deadline.aborted) return;
+      if (!canClaim()) return;
       // No queue consumer handles sweep rows. A crash must exhaust this attempt.
       const startedAt = new Date();
       const job = await prisma.job.create({

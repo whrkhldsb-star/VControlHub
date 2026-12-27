@@ -198,10 +198,7 @@ describe("startWorkerLifecycle", () => {
 });
 
 describe("stopWorkerLifecycle", () => {
-  // A job keeps its state under its type, and one that missed the deadline stays marked as running: a type per test.
-  let jobs = 0;
-  const options = { type: "", workerId: "test-worker", intervalMs: 1_000, leaseMs: 30_000 };
-  beforeEach(() => { options.type = `test.drain.${jobs += 1}`; });
+  const options = { type: "test.drain", workerId: "test-worker", intervalMs: 1_000, leaseMs: 30_000 };
 
   it.each(["scan", "cleanup"])("drains an outstanding sync %s before closing the runtime", async held => {
     vi.useFakeTimers();
