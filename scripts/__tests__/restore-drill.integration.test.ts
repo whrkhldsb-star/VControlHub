@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomBytes } from "node:crypto";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import pg from "pg";
@@ -36,12 +36,20 @@ it.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")(
       expect(Number(counts.admins)).toBeGreaterThan(0);
       expect(Number(counts.users)).toBeGreaterThan(0);
       await expect(rehearseRestore({ ...options, checksum: "0".repeat(64) })).rejects.toThrow(/Isolated restore/);
+      await source.query(`UPDATE "User" SET status='DISABLED'`);
+      const disabled = join(scratch, "disabled.sql.gz");
+      await runBinary(process.execPath, ["scripts/backup.mjs", disabled], { env });
+      await expect(rehearseRestore({ ...options, archive: disabled, checksum: await sha256File(disabled) }))
+        .rejects.toThrow(/No usable platform administrator/);
       const owned = await source.query("SELECT datname FROM pg_database WHERE datdba = $1::regrole", [role]);
       expect(owned.rows).toEqual([]);
       expect((await source.query("SELECT count(*) FROM \"User\"")).rows[0].count).toBe(counts.users);
     } finally {
       try { await source.query("DROP ROLE IF EXISTS " + role); }
-      finally { await source.end(); }
+      finally {
+        await source.end();
+        await rm(scratch, { recursive: true, force: true });
+      }
     }
   }, 180_000,
 );

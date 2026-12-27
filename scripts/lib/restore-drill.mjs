@@ -38,19 +38,28 @@ async function withDatabase(maintenance, schema, work) {
   const target = new URL(maintenance);
   target.pathname = "/" + name;
   target.searchParams.set("schema", schema);
-  await withClient(maintenance, async client => {
+  const legacyCustomSchema = await withClient(maintenance, async client => {
     const { rows: [role] } = await client.query(
-      "SELECT rolcreatedb AND NOT rolsuper AND NOT rolcreaterole AS allowed FROM pg_roles WHERE rolname = current_user"
+      "SELECT rolcreatedb AND NOT rolsuper AND NOT rolcreaterole AS allowed, current_setting('server_version_num')::int AS version FROM pg_roles WHERE rolname = current_user"
     );
     if (!role?.allowed) throw new Error("The drill role needs CREATEDB without superuser or CREATEROLE");
-    await client.query("CREATE DATABASE " + name + " TEMPLATE template0");
+    // Before PostgreSQL 15 the database owner did not own public. A dedicated
+    // instance can revoke public CREATE in template1 for custom-schema drills.
+    const legacy = role.version < 150000 && schema !== "public";
+    await client.query("CREATE DATABASE " + name + " TEMPLATE " + (legacy ? "template1" : "template0"));
+    return legacy;
   });
   try {
     await withClient(target, async client => {
       await client.query("REVOKE CONNECT ON DATABASE " + name + " FROM PUBLIC");
       // A database owner's writable public schema would violate the restore's
       // sibling-schema check for a non-public backup. Only this empty DB is ours.
-      if (schema !== "public") await client.query("DROP SCHEMA public");
+      if (legacyCustomSchema) {
+        const { rows } = await client.query("SELECT FROM pg_namespace WHERE nspname='public' AND has_schema_privilege(oid, 'CREATE')");
+        if (rows.length) throw new Error("For a custom schema on PostgreSQL 14, revoke public CREATE in the drill instance's template1");
+      } else if (schema !== "public") {
+        await client.query("DROP SCHEMA public");
+      }
     });
     return await work(target);
   } finally {
@@ -91,16 +100,22 @@ async function verifyHistory(client, root, signal) {
   }
 }
 
-async function verifyBusinessData(target, schema, history, signal) {
+class DrillFailure extends Error {}
+
+async function verifyBusinessData(target, schema, history, signal, migrated) {
   return withClient(target, async client => {
     await client.query('SET search_path TO "' + schema.replaceAll('"', '""') + '", pg_catalog');
+    const usable = migrated ? ` AND (u.status='ACTIVE' OR (u.status='PENDING_PASSWORD_RESET' AND u."mustChangePassword"))
+        AND u."passwordHash" NOT IN ('', 'DISABLED_IMPORT_RESET')
+        AND (NOT u."twoFactorEnabled" OR NULLIF(u."twoFactorSecret", '') IS NOT NULL)
+        AND NOT EXISTS (SELECT FROM team_members member WHERE member."userId"=u.id)` : "";
     const { rows: [counts] } = await client.query(
       'SELECT (SELECT count(*) FROM "User") AS users, (SELECT count(*) FROM servers) AS servers, ' +
       '(SELECT count(*) FROM "StorageNode") AS storage, ' +
       '(SELECT count(*) FROM "UserRole" ur JOIN "User" u ON u.id=ur."userId" ' +
-      'JOIN "Role" r ON r.id=ur."roleId" WHERE r.key=$1) AS admins', ["admin"]
+      'JOIN "Role" r ON r.id=ur."roleId" WHERE r.key=$1' + usable + ') AS admins', ["admin"]
     );
-    if (!Number(counts.admins)) throw new Error("No restored administrator");
+    if (!Number(counts.admins)) throw new DrillFailure("No usable platform administrator in the restored database");
     return { ...counts, ...(history && { versions: await verifyHistory(client, history, signal) }) };
   });
 }
@@ -127,7 +142,7 @@ async function restoreInto({ appDir, archive, type, target, temp, env, signal, c
   signal.throwIfAborted();
   await runBinary(process.execPath, [restore, ...args], { cwd: root, env: child, signal });
   // Check ownership before the seed can create a replacement administrator.
-  await verifyBusinessData(target, applicationSchema(child), null, signal);
+  await verifyBusinessData(target, applicationSchema(child), null, signal, false);
   const key = (await readEnvFile(path.join(root, ".env.local")))?.ENCRYPTION_KEY;
   if (key) child.ENCRYPTION_KEY = key;
   signal.throwIfAborted();
@@ -135,7 +150,7 @@ async function restoreInto({ appDir, archive, type, target, temp, env, signal, c
     cwd: appDir, env: child, signal,
   });
   signal.throwIfAborted();
-  return verifyBusinessData(target, applicationSchema(child), type === "FULL" ? history : null, signal);
+  return verifyBusinessData(target, applicationSchema(child), type === "FULL" ? history : null, signal, true);
 }
 
 /** @param {{type:string, archive:string, appDir:string, checksum:string, env?:NodeJS.ProcessEnv, signal?:AbortSignal, timeoutMs?:number}} options */
@@ -149,8 +164,9 @@ export async function rehearseRestore({ type, archive, appDir, checksum, env = p
     return await withDatabase(drillConnection(env), applicationSchema(env), async target => {
       try {
         return await restoreInto({ appDir, archive, type, target, temp, env, signal, checksum });
-      } catch {
+      } catch (error) {
         signal.throwIfAborted();
+        if (error instanceof DrillFailure) throw error;
         // PostgreSQL and individual migration errors may include row values.
         throw new Error("Isolated restore, release migration or business data verification failed");
       }
