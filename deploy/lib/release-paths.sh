@@ -97,6 +97,11 @@ require_release_source() {
 # drivers or repository metadata destined for publication to the build account.
 copy_build_inputs() {
   local source=$1 stage=$2 name file
+  # The unprivileged build receives a commit ID, never the checkout's .git.
+  if [[ -d ${source}/.git ]]; then
+    VCH_BUILD_COMMIT="$(git -C "${source}" rev-parse --verify HEAD)"
+    export VCH_BUILD_COMMIT
+  fi
   while IFS= read -r name; do
     [[ ! -d ${source}/${name} ]] || cp -a -- "${source}/${name}" "${stage}/"
   done < "${SCRIPT_DIR}/lib/release-directories.txt"

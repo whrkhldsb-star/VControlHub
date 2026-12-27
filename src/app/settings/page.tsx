@@ -8,6 +8,7 @@ import { isGlobalTeamManager } from "@/lib/auth/team-scope";
 import { listAllServerPickerOptions } from "@/lib/server/option-pages";
 
 import { UnifiedSettingsPageClient } from "./unified-settings-page-client";
+import { runningBuildLabel } from "@/lib/system/build-info";
 import { PageShell } from "@/components/page-shell";
 
 export const dynamic = "force-dynamic";
@@ -57,6 +58,7 @@ export default async function SettingsPage() {
         settingUpdateMetadata={settingUpdateMetadata}
         canManage={canManage}
         isPlatformAdmin={isPlatformAdmin}
+        buildLabel={isPlatformAdmin ? await runningBuildLabel() : null}
         canManagePolicyOverrides={canManagePolicyOverrides}
         policyPreviewServers={policyPreviewServers}
         defaultPageOptions={defaultPageOptions}

@@ -146,6 +146,12 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'npm ci failed' }
     & npm.cmd run prisma:generate
     if ($LASTEXITCODE -ne 0) { throw 'Prisma generation failed' }
+    $sourceGit = Join-Path $appDir '.git'
+    if ((Test-Path -LiteralPath $sourceGit) -and (Get-Command git.exe -ErrorAction SilentlyContinue)) {
+      $revision = & git.exe -C $appDir rev-parse --verify HEAD
+      if ($LASTEXITCODE -or $revision -notmatch '^(?:[a-f0-9]{40}|[a-f0-9]{64})$') { throw 'Cannot identify the source revision' }
+      $env:VCH_BUILD_COMMIT = $revision
+    }
     & npm.cmd run build
     if ($LASTEXITCODE -ne 0) { throw 'Next.js build failed' }
     & npm.cmd run build:runtime

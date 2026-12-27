@@ -23,6 +23,7 @@ prisma/migrations/**/*.sql text eol=lf
 # These generated snapshots are compared byte-for-byte by ci-local.sh.
 /src/generated/route-catalog.json text eol=lf
 /README.md text eol=lf
+/scripts/lib/build-info.mjs export-subst
 
 *.tsbuildinfo export-ignore
 *.log export-ignore

@@ -11,7 +11,7 @@ export function runtimeAssets(scripts) {
     "server", "worker", "ssh-ws-proxy", "seed", "seal-stored-secrets", "upload-recovery-backup", ...tools,
   ]);
   return [
-    ".next/BUILD_ID", "node_modules/.prisma/client/index.js", "node_modules/next/package.json",
+    ".next/BUILD_ID", ".next/vch-release.json", "node_modules/.prisma/client/index.js", "node_modules/next/package.json",
     "node_modules/@prisma/client/package.json", "node_modules/prisma/build/index.js",
     "prisma/schema.prisma", "prisma.config.ts", "src/generated/route-catalog.json",
     "deploy/check-upgrade-migrations.mjs", "scripts/release-migrate.mjs",

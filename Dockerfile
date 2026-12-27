@@ -7,6 +7,7 @@ RUN npm ci --no-audit --no-fund && npm cache clean --force
 
 # ── Stage 2: Build ────────────────────────────────────────────────
 FROM deps AS builder
+ARG VCH_BUILD_COMMIT
 WORKDIR /app
 COPY . .
 ENV DATABASE_URL=postgresql://build:build@127.0.0.1:1/vcontrolhub_build

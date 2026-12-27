@@ -9,6 +9,8 @@
     "dev": "next dev",
     "prebuild": "npm run route:verify",
     "build": "node scripts/guard-live-next-build.mjs && node scripts/run-with-build-memory.mjs next/dist/bin/next build --webpack",
+    "postbuild": "node scripts/lib/build-info.mjs",
+    "postbuild:turbopack": "node scripts/lib/build-info.mjs",
     "build:runtime": "esbuild src/server.ts src/worker.ts src/ssh-ws-proxy.ts prisma/seed.ts scripts/upload-recovery-backup.ts scripts/reset-password.ts scripts/reset-2fa.ts scripts/upload-recovery.ts scripts/seal-stored-secrets.ts scripts/admin-consistency-check.ts --bundle --platform=node --target=node22 --format=cjs --outdir=dist --entry-names=[name] --packages=external --tsconfig=tsconfig.json && esbuild next.config.ts --format=esm --outfile=dist/next.config.mjs",
     "postinstall": "node scripts/patch-minimatch-legacy.mjs",
     "start": "node dist/server.js",

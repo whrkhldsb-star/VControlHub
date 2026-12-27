@@ -31,6 +31,7 @@ type Props = {
   canManage: boolean;
   /** Built-in `admin` role — required by the config import/export surface. */
   isPlatformAdmin?: boolean;
+  buildLabel?: string | null;
   /** Platform administrator (global team manager): may manage layered approval policy overrides. */
   canManagePolicyOverrides?: boolean;
   /** The servers the approval-policy preview picks from (platform administrators only). */
@@ -118,6 +119,7 @@ export function UnifiedSettingsPageClient({
   settingUpdateMetadata = {},
   canManage,
   isPlatformAdmin = false,
+  buildLabel,
   canManagePolicyOverrides = false,
   policyPreviewServers,
   defaultPageOptions = DEFAULT_PAGE_OPTIONS,
@@ -222,7 +224,9 @@ export function UnifiedSettingsPageClient({
         eyebrow={t("settingsPage.unified.eyebrow")}
         title={t("settingsPage.unified.title")}
         description={t("settingsPage.unified.description")}
-      />
+      >
+        {isPlatformAdmin && buildLabel ? <span className="font-mono text-xs text-[var(--text-muted)]">{buildLabel}</span> : null}
+      </PageHeader>
 
       {showTabs ? (
         <SegmentedTabs

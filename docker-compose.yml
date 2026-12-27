@@ -16,7 +16,10 @@ services:
       retries: 10
 
   app:
-    build: .
+    build:
+      context: .
+      args:
+        VCH_BUILD_COMMIT: ${VCH_BUILD_COMMIT:-}
     restart: unless-stopped
     # src/server.ts drains for 15 s; Docker's default 10 s would SIGKILL mid-drain.
     stop_grace_period: 25s
