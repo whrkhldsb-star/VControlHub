@@ -1,4 +1,5 @@
 import { PrismaPg } from "@prisma/adapter-pg";
+import { Prisma } from "@prisma/client";
 import type pg from "pg";
 
 import { resolveDatabaseConnectionString } from "../config/connection-string";
@@ -38,11 +39,30 @@ type PgTransaction = Awaited<ReturnType<PgAdapter["startTransaction"]>>;
  */
 function orderedTransaction(tx: PgTransaction): PgTransaction {
   let pending: Promise<unknown> | null = Promise.resolve();
-  function run<T>(operation: () => Promise<T>, release = false): Promise<T> {
-    if (!pending) return Promise.reject(new Error("PostgreSQL transaction already closed"));
+  function run<T>(operation: () => Promise<T>): Promise<T> {
+    if (!pending) return Promise.reject(new Prisma.PrismaClientKnownRequestError(
+      "PostgreSQL transaction already closed", { code: "P2028", clientVersion: Prisma.prismaVersion.client },
+    ));
     // A failure belongs to its own caller. Savepoint recovery and rollback must still run.
     const result = pending.then(operation, operation);
-    pending = release ? null : result;
+    pending = result;
+    return result;
+  }
+
+  // Own the terminal SQL via Prisma's implicit-commit protocol. Otherwise, while ROLLBACK
+  // waits behind a blocked statement, a nested write can arrive after it and run in autocommit.
+  function finish(command: "COMMIT" | "ROLLBACK") {
+    const result = run(async () => {
+      if (!tx.options.usePhantomQuery) {
+        try { await tx.executeRaw({ sql: command, args: [], argTypes: [] }); }
+        catch (error) {
+          await tx.rollback();
+          throw error;
+        }
+      }
+      return command === "COMMIT" ? tx.commit() : tx.rollback();
+    });
+    pending = null;
     return result;
   }
 
@@ -53,14 +73,14 @@ function orderedTransaction(tx: PgTransaction): PgTransaction {
   return {
     provider: tx.provider,
     adapterName: tx.adapterName,
-    options: tx.options,
+    options: { ...tx.options, usePhantomQuery: true },
     queryRaw: query => run(() => tx.queryRaw(query)),
     executeRaw: query => run(() => tx.executeRaw(query)),
     createSavepoint: savepoint(tx.createSavepoint),
     rollbackToSavepoint: savepoint(tx.rollbackToSavepoint),
     releaseSavepoint: savepoint(tx.releaseSavepoint),
-    commit: () => run(() => tx.commit(), true),
-    rollback: () => run(() => tx.rollback(), true),
+    commit: () => finish("COMMIT"),
+    rollback: () => finish("ROLLBACK"),
   };
 }
 

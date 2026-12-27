@@ -16,7 +16,7 @@ The URL parameters in `DATABASE_URL` override their respective Prisma inputs ind
 
 All pools are process globals, however many bundles load their modules. A single lock call can cover several paths or ancestors on one client: take them together. A holder that asks the storage pool for a second client can find every slot with holders that wait like itself. Transaction helpers such as `lockForTransaction(tx, …)` use the caller's connection. Metadata and authorization queries during a lock can still require `P` at the same time.
 
-Each Prisma transaction sends its statements to its one PostgreSQL client in submission order, including split writes and relation reads. A failed statement still lets a rollback or savepoint recovery proceed. The adapter releases the client after the last statement settles. Separate transactions and pool queries can run concurrently.
+Each Prisma transaction sends its statements to its one PostgreSQL client in submission order, including split writes and relation reads. A failed statement still lets a rollback or savepoint recovery proceed. The adapter stops accepting statements as soon as Prisma asks to commit or roll back, even if an earlier statement still waits for a lock. It issues the terminal SQL after those statements settle and then releases the connection. This keeps the remaining steps of a timed-out nested write out of autocommit. Separate transactions and pool queries can run concurrently.
 
 A process that ends closes its pools ([server.ts](../../server.ts), [worker.ts](../../worker.ts), [gateway.ts](../../ssh-ws-proxy/gateway.ts)): idle connections at once, held ones as soon as they are returned, at most two seconds later.
 

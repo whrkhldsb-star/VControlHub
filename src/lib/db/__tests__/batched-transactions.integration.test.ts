@@ -1,9 +1,12 @@
 // @vitest-environment node
-import type { ClientBase } from "pg";
+import { PrismaClient } from "@prisma/client";
+import { Client, type ClientBase } from "pg";
 import { describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 import { createPrismaPgAdapter } from "../pg-adapter";
+
+const statement = (sql: string) => ({ sql, args: [], argTypes: [] });
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("PostgreSQL adapter transactions", () => {
   it("queues statements and release behind a blocked query while a second transaction can proceed", async () => {
@@ -12,40 +15,114 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("PostgreSQL 
     const adapter = await createPrismaPgAdapter(process.env.DATABASE_URL!, {
       max: 2, onConnect: client => { clients.push(client); },
     }).connect();
-    const statement = (sql: string) => ({ sql, args: [], argTypes: [] });
     const lock = statement("SELECT pg_advisory_xact_lock(1)");
     try {
       const holder = await adapter.startTransaction();
-      try {
-        await holder.executeRaw(lock);
-        const tx = await adapter.startTransaction();
-        const sent = vi.spyOn(clients[1]!, "query");
-        // With usePhantomQuery=false Prisma submits the SQL before it returns the connection.
-        const batch = Promise.allSettled([
-          tx.executeRaw(lock),
-          tx.createSavepoint!("recover"),
-          tx.executeRaw(statement("SELECT 1/0")),
-          tx.rollbackToSavepoint!("recover"),
-          tx.queryRaw(statement("SELECT 42")),
-          tx.releaseSavepoint!("recover"),
-          tx.executeRaw(statement("COMMIT")),
-          tx.commit(),
-        ]);
-        await holder.queryRaw(statement("SELECT 1"));
-        const callsWhileBlocked = sent.mock.calls.length;
-        const releasedWhileBlocked = adapter.underlyingDriver().idleCount;
-        await holder.executeRaw(statement("ROLLBACK"));
-        const results = await batch;
-        expect(callsWhileBlocked).toBe(1);
-        expect(releasedWhileBlocked).toBe(0);
-        expect(results.filter(result => result.status === "rejected")).toEqual([results[2]]);
-        expect(results[4]).toMatchObject({ status: "fulfilled", value: { rows: [[42]] } });
-        await expect(tx.queryRaw(statement("SELECT 1"))).rejects.toThrow(/closed/);
-      } finally {
-        await holder.rollback();
-      }
+      await holder.executeRaw(lock);
+      const tx = await adapter.startTransaction();
+      const sent = vi.spyOn(clients[1]!, "query");
+      const batch = Promise.allSettled([
+        tx.executeRaw(lock),
+        tx.createSavepoint!("recover"),
+        tx.executeRaw(statement("SELECT 1/0")),
+        tx.rollbackToSavepoint!("recover"),
+        tx.queryRaw(statement("SELECT 42")),
+        tx.releaseSavepoint!("recover"),
+        tx.commit(),
+      ]);
+      await holder.queryRaw(statement("SELECT 1"));
+      const callsWhileBlocked = sent.mock.calls.length;
+      const releasedWhileBlocked = adapter.underlyingDriver().idleCount;
+      await holder.rollback();
+      const results = await batch;
+      expect(callsWhileBlocked).toBe(1);
+      expect(releasedWhileBlocked).toBe(0);
+      expect(results.filter(result => result.status === "rejected")).toEqual([results[2]]);
+      expect(results[4]).toMatchObject({ status: "fulfilled", value: { rows: [[42]] } });
+      await expect(tx.queryRaw(statement("SELECT 1"))).rejects.toMatchObject({ code: "P2028" });
     } finally {
       await adapter.dispose();
+    }
+  });
+
+  it("returns the connection and preserves the database error when COMMIT itself fails", async () => {
+    assertDisposableTestDatabase();
+    const adapter = await createPrismaPgAdapter(process.env.DATABASE_URL!, { max: 1 }).connect();
+    try {
+      const tx = await adapter.startTransaction();
+      await tx.executeRaw(statement(`CREATE TEMP TABLE deferred_probe (
+        id int PRIMARY KEY, parent int REFERENCES deferred_probe(id) DEFERRABLE INITIALLY DEFERRED
+      )`));
+      await tx.executeRaw(statement("INSERT INTO deferred_probe VALUES (1, 2)"));
+      await expect(tx.commit()).rejects.toMatchObject({ cause: { originalCode: "23503" } });
+      expect(adapter.underlyingDriver().idleCount).toBe(1);
+      expect(await adapter.queryRaw(statement("SELECT to_regclass('pg_temp.deferred_probe') IS NULL")))
+        .toMatchObject({ rows: [[true]] });
+    } finally {
+      await adapter.dispose();
+    }
+  });
+
+  it.each(["interactive", "array"])("keeps a nested insert inside an expired %s transaction", async kind => {
+    assertDisposableTestDatabase();
+    // Release the row lock precisely when Prisma asks for rollback. The UPDATE can then
+    // finish and the same query plan tries its nested INSERT after the rollback request.
+    const closing = Promise.withResolvers<boolean>();
+    const factory = createPrismaPgAdapter(process.env.DATABASE_URL!, { max: 1, statement_timeout: 15_000 });
+    const client = new PrismaClient({ adapter: {
+      ...factory,
+      async connect() {
+        const adapter = await factory.connect();
+        return {
+          ...adapter,
+          async startTransaction(isolation) {
+            const tx = await adapter.startTransaction(isolation);
+            return {
+              ...tx,
+              rollback() {
+                closing.resolve(true);
+                return tx.rollback();
+              },
+            };
+          },
+        };
+      },
+    } });
+    const holder = new Client({ connectionString: process.env.DATABASE_URL });
+    await holder.connect();
+    try {
+      const id = "blocked-" + kind;
+      await client.job.create({ data: { id, type: "timeout", title: "before", payload: {} } });
+      const pid = () => client.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+      const before = await pid();
+      await holder.query("BEGIN");
+      await holder.query("SELECT id FROM jobs WHERE id = $1 FOR UPDATE", [id]);
+      const update = {
+        where: { id },
+        data: { title: "after", events: { create: { type: "timeout", message: "late write" } } },
+      };
+      // Prisma can run a one-element array as an ordinary query without a batch deadline.
+      const earlier = { id: id + "-earlier", type: "timeout", title: "uncommitted", payload: {} };
+      const work = kind === "array"
+        ? client.$transaction([client.job.create({ data: earlier }), client.job.update(update)])
+        : client.$transaction(async tx => {
+          await tx.job.create({ data: earlier });
+          return tx.job.update(update);
+        });
+      const result = work.catch(error => error);
+      const rollbackRequested = await Promise.race([closing.promise, result.then(() => false)]);
+      const waiting = await holder.query("SELECT wait_event_type FROM pg_stat_activity WHERE pid = $1", [before[0]!.pid]);
+      await holder.query("ROLLBACK");
+      expect(rollbackRequested).toBe(true);
+      expect(waiting.rows[0]?.wait_event_type).toBe("Lock");
+      await expect(result).resolves.toMatchObject({ code: "P2028" });
+      expect(await pid()).toEqual(before);
+      expect(await client.job.count({ where: { id: earlier.id } })).toBe(0);
+      expect(await client.job.findUniqueOrThrow({ where: { id }, include: { events: true } }))
+        .toMatchObject({ title: "before", events: [] });
+    } finally {
+      await holder.end();
+      await client.$disconnect();
     }
   });
 
