@@ -54,7 +54,11 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("backup setu
       ...schedule, serverId: server.id, paths: [], backupType: "nginx-config",
     } });
     expect((await getBackupSetup(account)).activeSchedule).toBe(false);
-    await prisma.server.update({ where: { id: server.id }, data: { enabled: true } });
+    const allCustomers = { ...account, currentTeamId: null };
+    await prisma.server.update({ where: { id: server.id }, data: { enabled: true, teamId: archived } });
+    expect((await getBackupSetup(allCustomers)).activeSchedule).toBe(false);
+    await prisma.server.update({ where: { id: server.id }, data: { teamId: primary } });
+    expect((await getBackupSetup(allCustomers)).activeSchedule).toBe(true);
     expect((await getBackupSetup(account)).activeSchedule).toBe(true);
     expect((await getBackupSetup({ ...account, currentTeamId: other })).activeSchedule).toBe(false);
     await prisma.vpsBackupSchedule.update({ where: { id: vps.id }, data: { status: "PAUSED" } });

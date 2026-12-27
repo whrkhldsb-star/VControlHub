@@ -89,6 +89,12 @@ vi.mock("@/lib/notification/service", () => ({
   getUnreadCount: vi.fn(async () => 0),
 }));
 
+vi.mock("@/lib/backup/service", () => ({
+  getBackupSetup: vi.fn(async () => ({
+    activeSchedule: true, backupId: null, failedBackupId: null, backupRunning: false, drill: null,
+  })),
+}));
+
 vi.mock("@/lib/dashboard/attention-queries", () => ({
   dashboardCommands: vi.fn(async () => ({ requests: [], pendingApprovals: 0, review: { count: 0, latest: null } })),
   openIncidentSummary: vi.fn(async () => ({ count: 2, latest: { title: "CPU", serverName: "hk-prod-1", metric: "cpu_usage" } })),
@@ -122,12 +128,6 @@ vi.mock("@/lib/db", () => ({
     alertRule: {
       count: vi.fn(async () => 1),
     },
-    backupSchedule: {
-      count: vi.fn(async () => 1),
-    },
-    vpsBackupSchedule: {
-      count: vi.fn(async () => 0),
-    },
     server: {
       count: vi.fn(async () => 1),
     },
@@ -142,6 +142,7 @@ vi.mock("@/lib/db", () => ({
 import { api } from "@/lib/http/api-client";
 import Dashboard from "../page";
 import { requireSession } from "@/lib/auth/require-session";
+import { getBackupSetup } from "@/lib/backup/service";
 import { listServerProfiles } from "@/lib/server/service";
 import { getStorageOverview } from "@/lib/storage";
 import { prisma } from "@/lib/db";
@@ -197,7 +198,7 @@ describe("Dashboard", () => {
     await Dashboard();
     for (const query of [listServerProfiles, getStorageOverview, dashboardCommands,
       prisma.auditLog.findMany, downloadSummary, prisma.scheduledTask.count,
-      prisma.alertRule.count, prisma.backupSchedule.count, prisma.vpsBackupSchedule.count, prisma.server.count,
+      prisma.alertRule.count, getBackupSetup, prisma.server.count,
       openIncidentSummary, failedTaskSummary]) {
       expect(query).not.toHaveBeenCalled();
     }
@@ -223,7 +224,7 @@ describe("Dashboard", () => {
     expect(prisma.auditLog.findMany).not.toHaveBeenCalled();
   });
 
-  it("scopes VPS backup schedule and priced server setup counts with serverTeamWhere", async () => {
+  it("loads backup setup only for the platform administrator and scopes priced servers to each viewer", async () => {
     const { serverTeamWhere } = await import("@/lib/auth/team-scope");
 
     // Platform admin in all-customers mode: serverTeamWhere excludes soft-deleted teams.
@@ -237,11 +238,7 @@ describe("Dashboard", () => {
     };
     vi.mocked(requireSession).mockResolvedValueOnce(adminSession);
     await Dashboard();
-    expect(prisma.vpsBackupSchedule.count).toHaveBeenCalledWith({
-      where: {
-        server: serverTeamWhere(adminSession),
-      },
-    });
+    expect(getBackupSetup).toHaveBeenCalledWith(adminSession);
     expect(prisma.server.count).toHaveBeenCalledWith({
       where: {
         ...serverTeamWhere(adminSession),
@@ -249,18 +246,20 @@ describe("Dashboard", () => {
       },
     });
 
-    // Customer member with cost:read: serverTeamWhere enforces per-server ACL.
+    // A stale backup permission cannot grant a customer access to platform backups.
     vi.mocked(prisma.server.count).mockClear();
+    vi.mocked(getBackupSetup).mockClear();
     const customerSession = {
       userId: "reader",
       username: "reader",
       roles: [] as never[],
-      permissions: ["cost:read" as const],
+      permissions: ["cost:read" as const, "backup:read" as const],
       currentTeamId: "team_1",
       mustChangePassword: false,
     };
     vi.mocked(requireSession).mockResolvedValueOnce(customerSession);
     await Dashboard();
+    expect(getBackupSetup).not.toHaveBeenCalled();
     expect(prisma.server.count).toHaveBeenCalledWith({
       where: {
         ...serverTeamWhere(customerSession),
