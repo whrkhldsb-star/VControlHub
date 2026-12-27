@@ -187,9 +187,10 @@ export async function jobStatusOverrides(rows: LinkedJob[], session: TeamSession
     }
   }
   const links = await visibleDownloadLinks(transfers, session);
-  transfers.forEach(({ row, downloadTask }, index) => {
+  transfers.forEach(({ row }, index) => {
     const sourceLinks = links[index];
-    if (!sourceLinks) return;
+    const { downloadTask } = row;
+    if (!sourceLinks || !downloadTask) return;
     const { status, updatedAt } = downloadTask;
     const same = row.status === status;
     const progress = "id" in downloadTask ? downloadProgress(downloadTask) : downloadTask.progress;
