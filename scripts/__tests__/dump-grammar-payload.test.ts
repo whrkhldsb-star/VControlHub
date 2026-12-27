@@ -8,13 +8,30 @@ it.each(["UTF8", "LATIN1", "SQL_ASCII", "WIN1252", "SJIS", "BIG5"])('checks the 
   else await expect(run()).resolves.toEqual(input);
 });
 
+async function keepsStatement(dump: string) {
+  const filtered = createPsqlMetaCommandFilter({ targetSchema: "public" })([Buffer.from(dump)]);
+  return Buffer.concat(await Array.fromAsync(filtered)).toString().trim() === dump.trim();
+}
+
+it("keeps PostgreSQL 18's named NOT NULL constraints after column renames", async () => {
+  const restore = (constraint: string) => keepsStatement(`CREATE TABLE public.app_source_apps (
+    id text NOT NULL,
+    source_id text CONSTRAINT ${constraint},
+    sync_count integer DEFAULT 0 CONSTRAINT old_count_not_null NOT NULL
+);\n`);
+  await expect(restore('"app_source_apps_sourceId_not_null" NOT NULL')).resolves.toBe(true);
+  for (const invalid of ["missing_clause", "NOT NULL", "other CHECK (false)", "other NOT NULL DEFAULT now()"]) {
+    await expect(restore(invalid), invalid).rejects.toThrow("Unrecognized or unsafe SQL");
+  }
+});
+
 // A list of times is dumped with its default cast twice, and a restore called the whole dump unsafe.
 it("takes the default of every array column as pg_dump writes it, and no other expression in its place", async () => {
-  const restore = async (type: string, value: string) => {
-    const dump = `CREATE TABLE public.incidents (\n    id text NOT NULL,\n    openings ${type}[] DEFAULT ${value} NOT NULL,\n    held boolean DEFAULT false NOT NULL\n);\n`;
-    const kept = Buffer.concat(await Array.fromAsync(createPsqlMetaCommandFilter({ targetSchema: "public" })([Buffer.from(dump)])));
-    return kept.toString().trim() === dump.trim();
-  };
+  const restore = (type: string, value: string) => keepsStatement(`CREATE TABLE public.incidents (
+    id text NOT NULL,
+    openings ${type}[] DEFAULT ${value} NOT NULL,
+    held boolean DEFAULT false NOT NULL
+);\n`);
   const time = "timestamp(3) without time zone";
   await expect(restore(time, `(ARRAY[]::timestamp without time zone[])::${time}[]`)).resolves.toBe(true);
   await expect(restore("text", "ARRAY[]::text[]")).resolves.toBe(true);

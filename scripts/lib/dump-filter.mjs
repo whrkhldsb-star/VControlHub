@@ -120,7 +120,9 @@ function inspectDumpStatement(sql, schema, enums, functions) {
       else if (typeof peek() === "string" && peek().toUpperCase() === "ARRAY") array();
       else literal();
     }
-    if (take("NOT")) need("NULL");
+    // Since PostgreSQL 18 a renamed column can retain its original NOT NULL constraint name.
+    if (take("CONSTRAINT")) { ident(); need("NOT"); need("NULL"); }
+    else if (take("NOT")) need("NULL");
   };
   let action = "keep";
   if (take("COPY")) {
