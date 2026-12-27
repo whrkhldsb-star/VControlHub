@@ -1,31 +1,28 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { createSessionToken, revokeSessionToken, verifySessionToken } from "../session";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("live session projection (PostgreSQL driver)", () => {
-  const prefix = `session-${randomUUID()}`, team = prefix + "-team", admin = prefix + "-admin", customer = prefix + "-customer";
-  let selected: string, all: string, member: string;
-  let ready = false;
   const mint = (userId: string, currentTeamId: string | null) => createSessionToken({ userId, username: userId, roles: [], mustChangePassword: false, currentTeamId });
-  beforeAll(async () => {
+
+  async function createSessions() {
     assertDisposableTestDatabase();
-    ready = true;
+    const prefix = `session-${randomUUID()}`, team = prefix + "-team", admin = prefix + "-admin", customer = prefix + "-customer";
     const role = await prisma.role.upsert({ where: { key: "admin" }, create: { key: "admin", name: "admin" }, update: {} });
     await prisma.team.create({ data: { id: team, slug: team, name: team } });
     await prisma.identityTemplate.create({ data: { id: prefix, name: prefix, permissions: ["server:read"] } });
     await prisma.user.create({ data: { id: admin, username: admin, passwordHash: "original", roles: { create: { roleId: role.id } } } });
     await prisma.user.create({ data: { id: customer, username: customer, passwordHash: "original", teamMembership: { create: { identityTemplateId: prefix, teamId: team } } } });
-    [selected, all, member] = await Promise.all([mint(admin, team), mint(admin, null), mint(customer, null)]);
-  });
-  afterAll(async () => {
-    if (!ready) return;
-  });
+    const [selected, all, member] = await Promise.all([mint(admin, team), mint(admin, null), mint(customer, null)]);
+    return { prefix, team, admin, customer, selected, all, member };
+  }
 
   it("uses at most three actual driver SELECTs for a selected admin, all-customer admin, and customer", async () => {
+    const { selected, all, member, team } = await createSessions();
     // Count pg.Client calls, not Prisma promises or SELECT tokens inside a subquery.
     const queries = vi.spyOn(pg.Client.prototype, "query");
     try {
@@ -40,6 +37,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("live sessio
   });
 
   it("reflects the next committed change to every source of session authority", async () => {
+    const { prefix, team, admin, customer, selected, all, member } = await createSessions();
     expect((await verifySessionToken(member)).permissions).toContain("server:read");
     await prisma.identityTemplate.update({ where: { id: prefix }, data: { permissions: ["storage:read"] } });
     const changed = await verifySessionToken(member);
