@@ -4,7 +4,9 @@ import { missingAuditRecords } from "@/lib/audit/service";
 import { prisma } from "@/lib/db";
 import { config } from "@/lib/config/env";
 import { configuredPlatformChannels } from "@/lib/notification/platform-channels";
-import { serverTeamWhere, activeCustomerTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
+import { getWorkerRuntimeHealth } from "@/lib/workers/runtime-health";
+import { sessionHasPermission } from "@/lib/auth/authorization";
+import { serverTeamWhere, activeCustomerTeamWhere, isGlobalTeamManager, type TeamSession } from "@/lib/auth/team-scope";
 import { processAccount } from "@/lib/runtime/platform-paths";
 import { runningBuildLabel } from "@/lib/system/build-info";
 import { runHealthCheckCommand } from "./command-runner";
@@ -45,6 +47,8 @@ export type SystemHealthReport = {
  * report its three services as stopped (critical) while they were running.
  */
 async function serviceChecks(platform: NodeJS.Platform = process.platform) {
+  // The Compose entrypoint supervises its own processes. There are no host systemd units in the image.
+  if (process.env.VCONTROLHUB_DEPLOY_MODE?.trim().toLowerCase() === "compose") return [];
   const cgroup = platform === "linux" ? await readFile("/proc/self/cgroup", "utf8").catch(() => "") : "";
   const apache = platform === "linux" && await access("/etc/apache2/sites-enabled/next-proxy.conf").then(() => true, () => false);
   return deploymentServiceChecks({ platform, appSlug: config.app.appSlug || "vcontrolhub",
@@ -95,6 +99,24 @@ async function checkDatabaseConnections(): Promise<SystemHealthCheck[]> {
   }];
 }
 
+/** A running service can still have a stalled queue consumer. Check all live instances of each worker. */
+async function checkWorkers(session?: TeamSession): Promise<SystemHealthCheck[]> {
+  if (!session || !isGlobalTeamManager(session) || !sessionHasPermission(session, "task:read")) return [];
+  const workers = await getWorkerRuntimeHealth().catch(() => null);
+  const check = { id: "worker-heartbeats", label: "Background worker heartbeats" };
+  if (!workers) return [{ ...check, status: "warning", message: "Worker status unavailable", messageCode: "unavailable" }];
+  const missing = workers.filter(worker => !worker.healthy);
+  const total = workers.length;
+  const healthy = total - missing.length;
+  const status = !missing.length ? "healthy" : healthy ? "warning" : "critical";
+  return [{
+    ...check, status, messageCode: status, message: `${healthy} of ${total} workers healthy`,
+    params: { healthy, total },
+    // The identifiers match the worker logs. Hostnames, process IDs and raw errors stay out of the report.
+    ...(missing.length && { detail: missing.map(worker => worker.id).join(", ") }),
+  }];
+}
+
 async function checkAuditRecords(): Promise<SystemHealthCheck[]> {
   // Of the last 30 days, as the sentences say.
   const count = await missingAuditRecords(new Date(Date.now() - 30 * 24 * 60 * 60_000)).catch(() => null);
@@ -116,7 +138,12 @@ export async function collectSystemHealthChecks(options: { projectRoot?: string;
     checks.push({ id: "database", label: "Database connection", status: "critical", message: "Database is unavailable", detail: sanitizeDetail(error instanceof Error ? error.message : String(error)), messageCode: "critical" });
   }
 
-  checks.push(...await checkDatabaseConnections(), ...await checkAuditRecords());
+  if (checks[0]?.status === "healthy") {
+    const [connections, audit, workers] = await Promise.all([
+      checkDatabaseConnections(), checkAuditRecords(), checkWorkers(options.session),
+    ]);
+    checks.push(...connections, ...audit, ...workers);
+  }
 
   // An administrator who looks at one customer counts that customer's.
   const serverScope = options.session ? serverTeamWhere(options.session) : {};

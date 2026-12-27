@@ -8,6 +8,7 @@ const { mockPrisma, mockExecFile } = vi.hoisted(() => ({
     $queryRaw: vi.fn(),
     server: { count: vi.fn() },
     storageNode: { count: vi.fn() },
+    workerRuntime: { findMany: vi.fn(async () => [] as Array<Record<string, unknown>>) },
     setting: { findMany: vi.fn() },
   },
   mockExecFile: vi.fn(),
@@ -40,6 +41,35 @@ describe("system health service", () => {
   });
 
   afterEach(() => { vi.unstubAllEnvs(); });
+
+  it("checks real worker heartbeats inside Compose and omits the host service manager", async () => {
+    vi.stubEnv("VCONTROLHUB_DEPLOY_MODE", "compose");
+    const session = { userId: "admin", roles: ["admin" as const], currentTeamId: null };
+    const { checks } = await collectSystemHealthChecks({ session, platform: "linux" });
+    expect(checks.some(check => check.id.endsWith("-service"))).toBe(false);
+    expect(mockExecFile.mock.calls.some(([file]) => file === "systemctl")).toBe(false);
+    expect(checks.find(check => check.id === "worker-heartbeats")).toMatchObject({ status: "critical", params: { healthy: 0 } });
+    mockPrisma.workerRuntime.findMany.mockResolvedValueOnce([{
+      workerId: "backup", status: "RUNNING", instanceId: "private-host", lastError: "private error",
+      startedAt: new Date(), lastHeartbeatAt: new Date(),
+    }]);
+    const result = await collectSystemHealthChecks({ session });
+    const workers = result.checks.find(check => check.id === "worker-heartbeats");
+    expect(workers).toMatchObject({ status: "warning", params: { healthy: 1 } });
+    expect(workers?.detail?.split(", ")).not.toContain("backup");
+    expect(JSON.stringify(workers)).not.toContain("private");
+  });
+
+  it("reserves platform worker details for administrators with task access", async () => {
+    for (const session of [
+      { userId: "customer", roles: [], currentTeamId: "team", permissions: ["task:read" as const] },
+      { userId: "admin", roles: ["admin" as const], currentTeamId: null, permissions: ["health:read" as const] },
+    ]) {
+      const report = await collectSystemHealthChecks({ session });
+      expect(report.checks.some(check => check.id === "worker-heartbeats")).toBe(false);
+    }
+    expect(mockPrisma.workerRuntime.findMany).not.toHaveBeenCalled();
+  });
 
   it("collects portable deployment and runtime checks without exposing secrets", async () => {
     const result = await collectSystemHealthChecks({ projectRoot: process.cwd() });

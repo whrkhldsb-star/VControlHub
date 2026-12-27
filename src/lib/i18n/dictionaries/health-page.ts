@@ -113,8 +113,11 @@ export const zh: Record<string, string> = {
   "healthPage.repair.audit.action": "在审计日志里查看这段时间，再到服务日志里搜索 audit write failed",
 
   // Repair: services
+  "healthPage.repair.workers.label": "检查后台任务进程",
+  "healthPage.repair.workers.description": "查看下方未正常上报的任务名称，在 Worker 日志中查找同名记录，核对数据库连接。恢复后刷新自检。",
+  "healthPage.repair.workers.action": "查看任务积压和过期租约",
   "healthPage.repair.services.label": "核对核心服务",
-  "healthPage.repair.services.descriptionCritical": "优先确认 Next.js、SSH WebSocket 与 Caddy 是否都在运行。",
+  "healthPage.repair.services.descriptionCritical": "查看列出的服务或计划任务的运行状态和最近一次启动日志。",
   "healthPage.repair.services.action": "验证 {units}",
 
   // Repair: resources and notifications
@@ -135,6 +138,11 @@ export const zh: Record<string, string> = {
   "healthPage.check.storage-inventory.label": "云盘存储节点",
   "healthPage.check.data-directories.label": "数据目录",
   "healthPage.check.next-service.label": "Next.js 服务",
+  "healthPage.check.worker-heartbeats.label": "后台任务心跳",
+  "healthPage.check.worker-heartbeats.message.healthy": "全部 {total} 个后台任务均正常上报",
+  "healthPage.check.worker-heartbeats.message.warning": "{total} 个后台任务中有 {healthy} 个正常，以下任务异常或心跳过期",
+  "healthPage.check.worker-heartbeats.message.critical": "全部 {total} 个后台任务均未正常上报",
+  "healthPage.check.worker-heartbeats.message.unavailable": "暂时无法读取后台任务心跳",
   "healthPage.check.worker-service.label": "后台 Worker 服务",
   "healthPage.check.ssh-ws-service.label": "SSH WebSocket 服务",
   "healthPage.check.caddy-service.label": "Caddy 反代服务",
@@ -289,8 +297,11 @@ export const en: Record<string, string> = {
   "healthPage.repair.audit.action": "Look at that time in the audit log, then search the service logs for “audit write failed”",
 
   // Repair: services
+  "healthPage.repair.workers.label": "Check background workers",
+  "healthPage.repair.workers.description": "Look up the affected workers listed below in the worker log and check database connectivity. Refresh after recovery.",
+  "healthPage.repair.workers.action": "Check the queue and expired leases",
   "healthPage.repair.services.label": "Verify core services",
-  "healthPage.repair.services.descriptionCritical": "First confirm Next.js, SSH WebSocket, and Caddy are all running.",
+  "healthPage.repair.services.descriptionCritical": "Check the listed services or scheduled tasks and their latest startup logs.",
   "healthPage.repair.services.action": "Verify {units}",
 
   // Repair: resources and notifications
@@ -312,6 +323,11 @@ export const en: Record<string, string> = {
   "healthPage.check.storage-inventory.label": "Cloud storage nodes",
   "healthPage.check.data-directories.label": "Data directories",
   "healthPage.check.next-service.label": "Next.js service",
+  "healthPage.check.worker-heartbeats.label": "Worker heartbeats",
+  "healthPage.check.worker-heartbeats.message.healthy": "All {total} workers are reporting in",
+  "healthPage.check.worker-heartbeats.message.warning": "{healthy} of {total} workers are healthy. Check the workers listed below.",
+  "healthPage.check.worker-heartbeats.message.critical": "None of the {total} workers are reporting in",
+  "healthPage.check.worker-heartbeats.message.unavailable": "Worker heartbeats are temporarily unavailable",
   "healthPage.check.worker-service.label": "Background worker service",
   "healthPage.check.ssh-ws-service.label": "SSH WebSocket service",
   "healthPage.check.caddy-service.label": "Caddy reverse proxy service",
