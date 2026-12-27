@@ -237,6 +237,12 @@ Git 安装在菜单和 `deploy/upgrade.sh` 中使用同一套版本选择。下�
 
 脚本读取目标数据库的 Prisma 迁移记录，只自动执行可识别的增量 DDL。待执行迁移包含删表、删列、清空或改写数据、动态 SQL，或迁移记录无法核实时，升级在停服前退出；评审过的迁移旁有 `reviewed.sha256`（`npm run prisma:approve -- <迁移名>` 写入其 SQL 的摘要），同样自动执行，SQL 改动后需重新评审。
 
+### 从 0.3.0 升级到 0.4.0
+
+1. 先做完整备份，另行保管当时的 `ENCRYPTION_KEY`。四个增量迁移分别为 `ai_messages` 增加可空的 `generationExpiresAt`，为 `traffic_snapshots`、`notifications` 和 `alert_incidents` 建立索引。大表建索引会阻塞写入，请为维护窗口和磁盘空间留余量。
+2. Linux 使用上面的升级脚本。Windows 在目标版本目录以管理员身份运行 `.\deploy\windows\install.ps1`。Compose 在目标版本目录运行 `docker compose up -d --build app`，保留 `RUN_MIGRATIONS_ON_START=true`。手动管理数据库时，在已安装依赖、生成 Prisma Client 并加载目标环境的新版本目录执行 `node scripts/release-migrate.mjs --pre-migrate-backup --seed`。
+3. 登录后在设置中核对版本和构建提交（如有），检查 Worker 心跳、任务中心和备份演练报告。换回旧程序会保留已执行的迁移。需要回退数据库时，停服并用升级前的版本恢复配套快照。
+
 ### 统一发布迁移（`scripts/release-migrate.mjs`）
 
 Docker 入口脚本、`deploy/install.sh`、`deploy/upgrade.sh`、Windows 的 `deploy/windows/publish-release.ps1`、便携部署包的 `deploy.sh` 和恢复脚本 `scripts/restore.mjs` 都通过 `node scripts/release-migrate.mjs` 处理数据库，容器、Linux 与 Windows 部署升级后的数据状态一致。命令依次执行：
@@ -273,6 +279,7 @@ Docker 入口脚本、`deploy/install.sh`、`deploy/upgrade.sh`、Windows 的 `d
 | `--backup-dir <目录>` | 快照写入的目录；默认 `BACKUP_DIR`，未设置时为发布目录下的 `backups` |
 | `--snapshot-record <文件>` | 把本次快照的路径写入该文件，供安装器回滚时提示 |
 | `--skip-migrate` | 只在锁内运行 seed，需与 `--seed` 同时使用 |
+| `--verify-restored-secrets` | 隔离恢复演练使用。即使没有待封存的数据，也要验证已封存凭据能否解密。与 `--skip-migrate` 互斥 |
 | `--rotate-encryption-key` | 单独使用。在发布锁内检查并重新加密所有已存凭据，最后报告仍需旧密钥的值数 |
 | `--allow-unreviewed` | 运维人员已人工审阅待执行 SQL 时，放行预检拒绝的未审阅迁移 |
 
@@ -441,8 +448,16 @@ Cron 示例：
 
 ## 回滚建议
 
-`deploy/upgrade.sh` 失败时自己换回旧代码和先前运行的服务；成功后换下的程序保存在 `$APP_DIR/dist.releases/`（最近 3 份），升级前的数据库是备份目录里最新的 `pre-migrate-*.sql.gz` 快照（见上文“统一发布迁移”）。
+`deploy/upgrade.sh` 失败时会换回旧代码和先前运行的服务。成功后换下的程序保存在 `$APP_DIR/dist.releases/`（最近 3 份）。若本次升级生成了迁移前快照，请按升级日志核对对应的 `pre-migrate-*.sql.gz` 文件（见上文“统一发布迁移”）。
 
+### 备份演练与离线恢复
+
+在 Worker 上按[演练库配置](../docs/windows-development.md#在线演练)设置 `BACKUP_DRILL_DATABASE_URL`，即可在线演练数据库或完整备份。报告中“隔离数据库导入”通过才表示实际导入过。普通完整备份可只带密钥校验值，单独的 SQL 转储没有密钥校验。`BACKUP_INCLUDE_ENV=true` 或 `--restore-snapshot` 生成的归档可能含原始密钥和配置，须按密钥保管。
+
+1. 在备份页选择“恢复 → 校验并生成步骤”，保存命令。核对目标数据库和应用 schema（默认 `public`），准备支持 `\restrict` 的 `psql`（14.19+、15.14+、16.10+、17.6+ 或 18+）。
+2. 停止所有实例上的 Web、Worker、SSH WebSocket、备份定时器和正在执行的备份，断开其他数据库客户端，保持 PostgreSQL 运行。按页面命令生成恢复前安全快照，确认成功后再调整密钥或导入。systemd 的停止和启动命令需在同一终端运行，以便恢复原定时器状态。
+3. 原生安装从带密钥的完整包恢复全部内容时，只合并 `ENCRYPTION_KEY`，保留目标连接和其他设置。仅恢复数据库、归档只带校验值或使用自定义配置文件时，先将安装和运行环境中的密钥与备份配对。Compose 请在宿主机 `.env` 和覆盖它的环境变量中核对密钥。
+4. 恢复命令需要 `CONFIRM_RESTORE=1`。非 systemd 部署手动确认所有实例已停止后，另设 `VCONTROLHUB_SERVICE_UNITS=none`。遇到 `PARTIAL RESTORE` 或 `DATABASE RESTORED, NOT UPGRADED` 时保持停服，按[用户指南第 13.4 节](../docs/project-overview-and-user-guide.zh-CN.md#134-实际恢复)处理。确认文件和迁移都已完成再启动服务，Compose 恢复数据库后执行 `docker compose up -d --force-recreate app`。
 
 ### Optional: AList WebDAV rclone mount
 
@@ -462,7 +477,7 @@ The unit intentionally runs `rclone mount` in the foreground (`Type=simple`, no 
 
 Linux 安装和升级请从管理员控制的源码和安装目录运行。服务账户只需写入数据目录。若旧安装的程序或配置仍由服务账户持有，请停服、保存并核对环境文件和数据，用可信发布包恢复程序及维护脚本，并将程序、配置和父目录交由 root 管理。构建在单独的低权限账户下执行。
 
-Windows 的 SYSTEM 任务从受保护的 `.vch-releases/current` 启动。发布器在停服期间切换完整程序和配置，保留原地的数据目录，并在首次发布时将检出目录的旧数据路径联接到运行目录。请使用 SYSTEM 或 Administrators 所有、普通账户只读的安装目录、源码及 Node.js 工具链。首次从直接引用检出目录的旧任务升级时，用 `-PreviousRelease` 指定原版本的完整受保护副本，包括原来的运行脚本、辅助脚本、依赖、静态资源、构建产物和环境配置。该副本的数据路径须指向原安装的持久目录。后续升级失败时，发布器恢复上个版本的全部程序文件和任务定义；成功时换下的程序以随机名保存在 `.vch-releases` 下，只保留最近 3 份。每个版本使用发布时复制的环境配置。修改数据库或监听端口后，请用更新的 `.env.local` 重新发布，安装器会在迁移前报告与当前进程冲突的键名。
+Windows 的 SYSTEM 任务从受保护的 `.vch-releases/current` 启动，读取安装根目录的 `.env.local`。发布器在停服期间切换完整程序和配置，保留原地的数据目录，并在首次发布时将检出目录的旧数据路径联接到运行目录。请使用 SYSTEM 或 Administrators 所有、普通账户只读的安装目录、源码及 Node.js 工具链。首次从直接引用检出目录的旧任务升级时，用 `-PreviousRelease` 指定原版本的完整受保护副本，包括原来的运行脚本、辅助脚本、依赖、静态资源、构建产物和环境配置。该副本的数据路径须指向原安装的持久目录。后续升级失败时，发布器恢复上个版本的全部程序文件和任务定义。成功时换下的程序以随机名保存在 `.vch-releases` 下，只保留最近 3 份。修改数据库或监听端口后，请用更新的 `.env.local` 重新发布，安装器会在迁移前报告与当前进程冲突的键名。
 
 ### 预算告警投递回执
 

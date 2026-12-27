@@ -6,11 +6,21 @@ All notable changes to VControlHub are documented here. Versions follow Semantic
 
 ## [0.4.0] - Release candidate
 
-- **Recovery drills can import real backups.** Configure a separate PostgreSQL maintenance login on the worker to restore into a temporary database, apply the current migrations and verify administrator relationships and file history. Reports show which checks ran. Offline recovery also preserves service ownership of new uploads.
-- **Operators can see what is waiting.** The task center reports queue age, scheduled work, expired leases and hourly outcomes. A server’s recent activity links its commands, incidents and backups within the viewer’s permissions. Batch actions let operators review selections across pages.
-- **Customers can share capacity with limits.** Optional per-customer settings bound concurrent jobs, upload reservations and download rates. Alert evaluation batches channel grants and indexes targets once per sample.
-- **Installation and upgrades share a release channel.** Linux installations use stable release tags by default. Set `UPGRADE_REF=main` to follow development or specify an exact tag. Platform administrators can see the built version and revision in Settings.
-- **Upgrade notes.** Take a full backup and retain its encryption key. Apply the migrations with the release installer. The release includes a new incident timeline index. The database drill and customer limits are optional.
+### Upgrading from 0.3.0
+
+1. Take a full backup and save its `ENCRYPTION_KEY` separately. Allow time and disk space for index builds on large databases.
+2. Use the release installer or rebuild the Compose app with startup migrations enabled. Linux installs and upgrades default to stable tags. Use `UPGRADE_REF=main` for development builds.
+3. Sign in, check the installed version in Settings and verify the worker heartbeat.
+
+Four migrations add a nullable `generationExpiresAt` column for AI messages and indexes for traffic retention, unread notifications and server incidents. Rolling back the application leaves those migrations in place.
+
+### Changes
+
+- **Backup drills.** Set `BACKUP_DRILL_DATABASE_URL` on the worker for an optional import into a disposable database on a separate PostgreSQL instance. The drill applies migrations, checks for a usable administrator account, verifies that credentials decrypt and checks file history for full backups. Offline recovery preserves the target database connection and local settings when installing the archived encryption key.
+- **Download privacy.** Downloads and Task Center retry by original task ID. The server rechecks permissions and retrieves the source. Ordinary accounts see only the site origin or `magnet:` in lists, including for older links.
+- **Operations.** Task Center shows queue age, scheduled work, expired leases and hourly outcomes. Server activity links commands, incidents and backups within the viewer’s permissions. Operators can review batch selections across pages.
+- **Reliability under load.** Optional per-customer limits cover concurrent jobs, upload reservations and download rates. Workers recheck leases before dispatch. Stale incidents no longer block alert recovery, and traffic retention handles midnight and daylight-saving changes.
+- **Windows.** The release installer checks runtime files before switching versions. CI exercises installation, login, the SSH gateway and worker heartbeats against a temporary PostgreSQL cluster.
 
 ## [0.3.0] - 2026-12-25
 

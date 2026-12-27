@@ -7,7 +7,7 @@ VControlHub 的生产部署目标历来是 Debian/Ubuntu（systemd + Caddy + apt
 | 组件 | 要求 | 说明 |
 | --- | --- | --- |
 | Node.js | 22 LTS | `build:runtime` 以 `--target=node22` 打包；锁定的工具链 要求 Node 22.22.2+（22.x）、24.15+（24.x）或 26+ |
-| PostgreSQL | 15+ | Windows 安装包、便携版（zip）或远程实例均可 |
+| PostgreSQL | 14+ | Windows 安装包、便携版（zip）或远程实例均可。备份和恢复还需要本机客户端工具，版本要求见下文 |
 | Git | 任意近期版本 | 可选，仅克隆代码需要 |
 | aria2 | 可选 | 仅影响“中转下载（aria2 磁力/直链）”功能，见下文 |
 | Docker Desktop | 可选 | 仅影响 hub-host Docker 管理功能，见下文 |
@@ -94,7 +94,7 @@ Windows Server 2019/2022/2025 或受支持的 Windows 10/11 可启用 Microsoft 
 | RDP 远程桌面网关 | ❌ 默认关闭 | 依赖 guacd（guacamole-server，无 Windows 原生版本）。`RDP_ENABLED` 默认非 `true`，不开即无影响；guacd 连接固定 `127.0.0.1`、端口可用 `GUACD_PORT` 覆盖，确需使用可在 WSL2 内运行 guacd 并把端口转发到本机回环 |
 | 纳管 Windows RDP 服务器（作为被管对象） | ⚠️ 需 guacd | 连接远端 Windows 服务器的 3389 端口；管理端 Windows 主机需另行运行 guacd（例如 WSL2），Linux 管理端按现有部署配置 |
 | 纳管 Windows 云盘 | ✅ 需 OpenSSH Server | SFTP 浏览、中转预览与下载；托管直连网关需管理员权限，公网建议配 HTTPS 反代 |
-| `deploy/windows/install.ps1` | ⚠️ 需实机验收 | 已通过 PowerShell 语法检查；生产构建、迁移与开机任务仍需在目标 Windows 版本上端到端验证，PostgreSQL 和 HTTPS 反代需预先准备 |
+| `deploy/windows/install.ps1` | ✅ 支持 | Windows CI 在临时 PostgreSQL 上执行 `-SkipTasks` 安装，启动三个进程并检查登录、SSH 网关和 Worker 心跳。SYSTEM 开机任务及 HTTPS 反代需在目标主机验收 |
 | `deploy/upgrade.sh`、`deploy.sh`、Linux `install.sh`、`bootstrap.sh`、Makefile、`scripts/*.sh` | ❌ 不适用 | Linux 部署/CI 专用脚本（依赖 bash/apt/systemd） |
 | `ci:local`、`dast:baseline`、`release:package` | ❌ 不适用 | 同上，bash 脚本入口 |
 
@@ -106,24 +106,49 @@ Windows Server 2019/2022/2025 或受支持的 Windows 10/11 可启用 Microsoft 
 
 ## 备份与恢复（Windows 与 Linux 统一入口）
 
-要实际验证备份能否升级，在 Worker 环境配置 `BACKUP_DRILL_DATABASE_URL`，例如 `postgresql://drill:…@drill-db:5432/postgres?sslmode=verify-full`。使用独立 PostgreSQL 实例和专用登录角色，授予 `CREATEDB`，禁用 `SUPERUSER` 和 `CREATEROLE`。应用账号和演练账号应使用不同用户名。在 PostgreSQL 14 上演练非 public 架构时，需先由管理员在专用演练实例的 template1 库执行 `REVOKE CREATE ON SCHEMA public FROM PUBLIC`。预留足以放下压缩包、副本、解压文件和临时数据库的空间。
-
-在备份页运行演练，或在已加载安装环境的终端运行 `node scripts/restore-drill.mjs FULL backups/full.tar.gz <备份记录中的SHA256>`。数据库备份使用 `DATABASE`。程序在临时目录和随机新库中运行离线恢复、当前版本迁移及业务校验，完整包还会核对历史文件摘要。报告显示隔离导入结果。未配置演练库或仅备份文件时，页面执行文件和格式校验。异常断电后可在专用实例检查演练账号名下的 `vch_drill_*` 残留库，确认任务已结束再清理。
-
-
-备份和恢复在 Linux 和 Windows 上是同一个程序（`scripts/backup.mjs` / `scripts/restore.mjs`）：它在 PATH 中查找 pg_dump、psql 和 tar，Windows 上还会查找 Program Files 里的 PostgreSQL 目录。命令行也是同样的入口：
+安装 `tar`、主版本不低于源数据库的 `pg_dump`，并用 `psql --version` 确认客户端支持 `\restrict`（14.19+、15.14+、16.10+、17.6+ 或 18+）。脚本优先查找 `PATH`，Windows 上还会检查 `Program Files\PostgreSQL` 下的安装目录。日常备份可在运行目录执行以下任一命令。计划任务安装请先按下文设置 `ENV_FILE`，指向安装根目录的 `.env.local`。
 
 ```powershell
 npm run backup -- --full                       # 完整备份（数据库 + 文件）
 npm run backup -- --files backups/files.tar.gz # 仅文件
 npm run backup                                 # 仅数据库，输出到 backups/
-npm run restore -- database backups/database.sql.gz
-npm run restore -- full backups/full.tar.gz all .
 ```
 
-- 退出码、日志前缀（`[backup]` / `[restore]`）与 bash 版保持一致，产物（gzip SQL / tar.gz 归档）格式互通。
-- 恢复操作是破坏性的：需要环境变量 `CONFIRM_RESTORE=1`（应用内恢复会自动带上）。
-- Linux 部署可以继续使用 bash 脚本，也可以用同一组 npm 命令——两者产物格式一致。
+### 在线演练
+
+在执行演练的 Worker 上配置 `BACKUP_DRILL_DATABASE_URL`，例如 `postgresql://drill:…@drill-db:5432/postgres?sslmode=verify-full`。连接必须指向维护库 `/postgres`，查询参数仅支持 `sslmode`。使用独立 PostgreSQL 实例，专用账号须与应用账号用户名不同，权限为 `LOGIN CREATEDB NOSUPERUSER NOCREATEROLE`。在 PostgreSQL 14 上演练非 public 架构时，需先由管理员在专用演练实例的 `template1` 库执行 `REVOKE CREATE ON SCHEMA public FROM PUBLIC`。为压缩包、副本、解压文件和临时数据库预留空间。
+
+在备份页运行演练，或在已加载安装环境的终端运行 `node scripts/restore-drill.mjs FULL backups/full.tar.gz <备份记录中的64位小写SHA256>`。数据库备份使用 `DATABASE`。报告中“隔离数据库导入”通过表示临时库实际完成了导入。程序还会运行当前版本迁移，检查平台管理员和已封存的凭据，完整包另核对历史文件摘要。未配置演练库或仅备份文件时，页面执行摘要与格式检查。异常断电后可检查演练账号名下的 `vch_drill_*` 残留库，确认任务已结束再清理。
+
+### Windows 离线恢复
+
+先在备份页选择“恢复 → 校验并生成步骤”，保存离线命令。停止每台主机上的 `VControlHub Web`、`VControlHub Worker` 和 `VControlHub SSH WS` 计划任务及其他备份任务，确认相关进程已退出，断开其他数据库客户端，保持 PostgreSQL 运行。
+
+下面以计划任务安装、默认备份目录和完整恢复为例。在新开的管理员 PowerShell 中替换安装路径及备份文件名。任务从安装根目录读取 `.env.local`，程序在 `.vch-releases\current` 下运行。手动启动的实例请改用实际运行目录和配置文件。
+
+```powershell
+$install = 'C:\VControlHub'
+Set-Location -LiteralPath "$install\.vch-releases\current" -ErrorAction Stop
+$env:ENV_FILE = "$install\.env.local"
+$snapshot = 'backups\pre-restore-' + [guid]::NewGuid().ToString('N') + '.tar.gz'
+node scripts/backup.mjs --full --restore-snapshot $snapshot
+if ($LASTEXITCODE -ne 0) { throw '安全快照失败，请保持停服并排查' }
+```
+
+安全快照可能含密钥，须妥善保管。确认快照成功后，核对目标数据库和备份时的 `ENCRYPTION_KEY`。完整包只带校验值时，先把原密钥同步到安装根目录、当前发布目录的 `.env.local` 和实际使用的运行配置。带原密钥的完整包恢复全部内容时，脚本会合并密钥并保留目标连接设置。
+
+```powershell
+try {
+  $env:CONFIRM_RESTORE = '1'
+  $env:VCONTROLHUB_SERVICE_UNITS = 'none'
+  node scripts/restore.mjs full backups/full.tar.gz all .
+  if ($LASTEXITCODE -ne 0) { throw '恢复未完成，请保持停服并检查日志' }
+} finally {
+  Remove-Item Env:CONFIRM_RESTORE, Env:VCONTROLHUB_SERVICE_UNITS, Env:ENV_FILE -ErrorAction SilentlyContinue
+}
+```
+
+若只恢复独立 SQL 备份，先手动核对原密钥，再把上面的恢复命令替换为 `node scripts/restore.mjs database backups/database.sql.gz .`。恢复完成并确认迁移成功后再启动原计划任务，检查登录和 Worker 心跳。异常处理见[用户指南第 13.4 节](project-overview-and-user-guide.zh-CN.md#134-实际恢复)。
 
 ## 测试
 
