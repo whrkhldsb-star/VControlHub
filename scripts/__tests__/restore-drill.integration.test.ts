@@ -21,7 +21,8 @@ it.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")(
     login.pathname = "/postgres";
     login.search = "";
     const env = {
-      ...process.env, ENV_FILE: join(scratch, ".env"), BACKUP_DIR: scratch,
+      // The seed entry point deliberately does nothing when imported by Vitest.
+      ...process.env, NODE_ENV: "production" as const, ENV_FILE: join(scratch, ".env"), BACKUP_DIR: scratch,
       ADMIN_INITIAL_PASSWORD: randomBytes(18).toString("hex"),
       ENCRYPTION_KEY: randomBytes(32).toString("hex"), BACKUP_DRILL_DATABASE_URL: login.href,
     };
@@ -30,6 +31,7 @@ it.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")(
     try {
       await source.query("CREATE ROLE " + role + " LOGIN CREATEDB PASSWORD '" + login.password + "'");
       await runBinary(process.execPath, ["scripts/release-migrate.mjs", "--seed"], { env });
+      expect((await source.query('SELECT 1 FROM "User" LIMIT 1')).rowCount).toBe(1);
       await runBinary(process.execPath, ["scripts/backup.mjs", archive], { env });
       const options = { type: "DATABASE", archive, appDir: process.cwd(), env, checksum: await sha256File(archive) };
       const counts = await rehearseRestore(options);
