@@ -23,6 +23,7 @@ checked and ends after a few seconds.
 | `build`, `pg-integration`, `browser` on Chromium (pages, site, layout, journeys) | a change to anything but documents and the Agent |
 | `go-agent`, `pg-integration` | `agent-files/` |
 | PostgreSQL 14 and 18 migration and recovery, alongside the PostgreSQL 16 integration suite | full CI, including unreleased versions and scheduled runs |
+| WebDAV provider interoperability (WsgiDAV on a private loopback port) | PostgreSQL 16 integration job in full CI |
 | Linux root-only restore and installer permissions | PostgreSQL 16 integration job, in a separate step |
 | `docker` | the image, its install and runtime scripts, the packages, the migrations |
 | `browser` on Firefox and WebKit, `windows`, `unit-tests-windows`, `dast-baseline` | every night, by hand, a change to the CI pipeline or browser groups, an incomplete change list, and a version that is not released yet |

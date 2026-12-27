@@ -250,6 +250,13 @@ jobs:
         run: npx vitest run scripts/__tests__/restore-drill.integration.test.ts src/lib/backup/__tests__/restore-atomicity.integration.test.ts
 
       # Each file works in a copy of this database (src/test/own-database.ts).
+      - name: Prepare disposable WebDAV provider
+        if: matrix.pg == 16 && needs.scope.outputs.full == 'true'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/webdav"
+          "$RUNNER_TEMP/webdav/bin/pip" install --disable-pip-version-check WsgiDAV==4.3.3 cheroot==10.0.1
+          echo "VCH_TEST_WEBDAV_PYTHON=$RUNNER_TEMP/webdav/bin/python" >> "$GITHUB_ENV"
+
       - name: Integration tests on the migrated schema
         if: matrix.pg == 16
         run: |
