@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { checkInstalledLogin, waitForInstalledApp } from "./lib/installed-app-check.mjs";
 import { randomBytes } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -47,13 +48,7 @@ try {
   await docker("run", "--detach", "--name", app, "--network", network, "--env-file", appEnv, "--publish", "127.0.0.1::3000", image);
   const port = (await docker("port", app, "3000/tcp")).stdout.trim().split(":").at(-1);
   const origin = `http://127.0.0.1:${port}`;
-  let ready = false;
-  for (let attempt = 0; attempt < 150; attempt++) {
-    try { await run(process.execPath, ["scripts/check-app-ready.mjs", `${origin}/api/status`]); ready = true; break; }
-    catch { /* Wait for migrations, seed and both gateways. */ }
-    await delay(1_000);
-  }
-  if (!ready) throw new Error("Container did not become ready after fresh migration and seed");
+  await waitForInstalledApp(origin);
   await docker("exec", app, "npm", "run", "admin:consistency-check");
   await docker("exec", app, "node", "-e", `
     const { Client } = require('pg');
@@ -61,13 +56,7 @@ try {
     await db.query('UPDATE "User" SET "mustChangePassword"=false, status=$1 WHERE username=$2', ['ACTIVE', 'admin']);
     await db.end(); })().catch(error => { console.error(error.message); process.exit(1); });
   `);
-  const login = await fetch(`${origin}/api/login`, { method: "POST", redirect: "manual", body: new URLSearchParams({ username: "admin", password: adminPassword }) });
-  const cookie = login.headers.getSetCookie().map((value) => value.split(";")[0]).join("; ");
-  if (login.status !== 303 || !cookie || login.headers.get("location")?.includes("login?")) throw new Error("Fresh container login failed");
-  const documentation = await fetch(`${origin}/api/docs/openapi`, { headers: { Cookie: cookie } });
-  if (!documentation.ok) throw new Error(`Authenticated route catalogue unavailable: HTTP ${documentation.status}`);
-  const specification = await documentation.json();
-  if (!specification.paths?.["/servers/{id}/rdp-probe"]) throw new Error("Runtime route catalogue is missing rdp-probe");
+  await checkInstalledLogin(origin, adminPassword);
   const { stdout: processes } = await docker("exec", app, "sh", "-c", "for task in /proc/[0-9]*/cmdline; do tr '\\000' ' ' < \"$task\" 2>/dev/null; printf '\\n'; done");
   for (const entry of ["dist/server.js", "dist/worker.js", "dist/ssh-ws-proxy.js"]) {
     if (!processes.includes(`node ${entry}`)) throw new Error(`Missing container process: ${entry}`);
