@@ -185,6 +185,13 @@ export const config = {
 
   /** Storage / direct-access gateway. */
   storage: {
+    get maxDownloadKibPerSecondPerTeam(): number {
+      const limit = Number(readString("DOWNLOAD_MAX_KIB_PER_SECOND_PER_TEAM", "0"));
+      if (!Number.isSafeInteger(limit) || limit < 0 || limit > 2_147_483_647) {
+        throw new Error("DOWNLOAD_MAX_KIB_PER_SECOND_PER_TEAM must be a nonnegative 32-bit integer");
+      }
+      return limit;
+    },
     get maxActiveUploadBytesPerTeam(): bigint {
       const value = readString("STORAGE_MAX_ACTIVE_UPLOAD_BYTES_PER_TEAM", "0");
       if (!/^\d+$/.test(value)) throw new Error("STORAGE_MAX_ACTIVE_UPLOAD_BYTES_PER_TEAM must be a nonnegative byte count");
