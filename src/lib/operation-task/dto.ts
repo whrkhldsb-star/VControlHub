@@ -83,6 +83,8 @@ export type OperationTask = {
    * stopped from the task centre (`POST /api/playbooks/[playbookId]/runs/[id]/cancel`).
    */
   playbookRun?: { id: string; playbookId: string } | null;
+  /** Only the authorized source id travels here. Never include the source URL or storage credentials. */
+  action?: { kind: "cancelDownload" | "retryDownload" | "retryBackup"; id: string };
   href?: string;
   workerId?: string | null;
   workerHeartbeatAt?: string | null;

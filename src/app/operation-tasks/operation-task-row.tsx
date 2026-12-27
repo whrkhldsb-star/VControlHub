@@ -11,6 +11,7 @@ import { getDomainStatusLabel, getJobTypeLabel, getOperationTaskTitle } from "@/
 import type { OperationTask } from "@/lib/operation-task/dto";
 import { commandRequestHref, directCommandHref } from "@/lib/ui/deep-links";
 import { TaskTargets } from "./task-targets";
+import { taskActionCopy } from "./task-action";
 
 type TaskRowProps = {
   task: OperationTask;
@@ -22,7 +23,7 @@ type TaskRowProps = {
   onViewEvents: (sourceId: string) => void;
   onInspectCommand: (task: OperationTask) => void;
   onInspectAuditChain: (commandRequestId: string) => void;
-  onRequestCancel: (task: OperationTask) => void;
+  onRequestAction: (task: OperationTask) => void;
 };
 
 export const TaskRow = memo(function TaskRow({
@@ -35,7 +36,7 @@ export const TaskRow = memo(function TaskRow({
   onViewEvents,
   onInspectCommand,
   onInspectAuditChain,
-  onRequestCancel,
+  onRequestAction,
 }: TaskRowProps) {
   // Backup rows carry their type and are named by it, so the type is not repeated as a badge.
   const isBackup = task.source === "backup" && Boolean(task.taskType);
@@ -57,8 +58,7 @@ export const TaskRow = memo(function TaskRow({
     commandId && (task.canInspectCommand ?? (canReadCommands && (task.source === "command" || task.source === "scheduled"))),
   );
   const showRerun = Boolean(commandId && task.canRerunCommand);
-  // A command that can be cancelled, or a playbook run that can be stopped (which also cancels its command).
-  const showCancel = Boolean((commandId && task.canCancelCommand) || task.playbookRun);
+  const action = task.action || (commandId && task.canCancelCommand) || task.playbookRun ? taskActionCopy(task) : null;
   const events: RowAction | null = task.source === "job" && task.eventCount && task.eventCount > 0
     ? { label: t("operationTasksPage.task.viewEvents", { count: task.eventCount }), onSelect: () => onViewEvents(task.sourceId) }
     : null;
@@ -117,11 +117,10 @@ export const TaskRow = memo(function TaskRow({
           canReadAudit && commandId ? { label: t("operationTasksPage.task.auditChain"), onSelect: () => onInspectAuditChain(commandId) } : null,
           showRerun ? { label: t("operationTasksPage.task.rerun"), href: directCommandHref({ fromRequestId: commandId! }) } : null,
           unlessPrimary(source),
-          showCancel ? {
-            label: t(task.playbookRun ? "operationTasksPage.task.stopPlaybookRun"
-              : task.rawStatus === "PENDING_APPROVAL" ? "operationTasksPage.task.withdraw" : "operationTasksPage.task.stopCommand"),
-            onSelect: () => onRequestCancel(task),
-            danger: true,
+          action ? {
+            label: t(action.confirm),
+            onSelect: () => onRequestAction(task),
+            danger: action.danger,
           } : null,
         ]}
       />

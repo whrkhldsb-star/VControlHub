@@ -13,11 +13,11 @@ import { isOutcomeUnknown } from "@/lib/command/dispatch-evidence";
 import { compareTargetGroups, summarizeTargets } from "@/lib/command/target-summary";
 import { maskCommandOutput } from "@/lib/command/output-masker";
 import { readCommandApiToken } from "@/lib/command/policy-evidence";
-import { resolveTaskDrive } from "@/lib/downloads/destination";
 import { actorName } from "@/lib/format/actor-name";
 import { prisma } from "@/lib/db";
 import { commandRequestHref, deploymentRunHref } from "@/lib/ui/deep-links";
 import { mapOperationStatus } from "./counts";
+import { backupLinks, downloadProgress } from "./detail-visibility";
 import type { readOperationTaskSources, CommandTaskRow, JobTaskRow } from "./list-sources";
 import type { OperationTask, OperationTaskStatus } from "./dto";
 
@@ -85,6 +85,27 @@ function previewLines(parts: Array<string | null | undefined>) {
 
 function compactLogPreview(parts: Array<string | null | undefined>) {
   return previewLines(parts).map(shortenLogLine);
+}
+
+/** Older workers and external tools sometimes echoed the full signed link in a diagnostic. */
+function withoutDownloadUrls(text: string) {
+  return text.replace(/(?:https?:\/\/|magnet:\?)[^\s"'<>]+/gi, "[URL]");
+}
+
+function taskMessage(value: string | null, locale: Locale, download: boolean) {
+  const text = localizeStoredText(value, locale);
+  return download && text ? withoutDownloadUrls(text) : text;
+}
+
+function jobMessages(item: JobTaskRow, locale: Locale) {
+  const download = item.type === "download.execute";
+  const progress = taskMessage(item.progress, locale, download);
+  const error = taskMessage(item.errorMessage, locale, download);
+  return {
+    title: download ? withoutDownloadUrls(item.title) : item.title,
+    progress: item.status === "FAILED" ? error || progress : progress || error,
+    logPreview: compactLogPreview([progress, error]),
+  };
 }
 
 /** The output a row quotes: of the servers where the command failed when it did, else of the ones shown. */
@@ -186,13 +207,12 @@ async function projectJobs({ jobs }: Sources, session: TeamSession, locale: Loca
     id: `job:${item.id}`,
     source: "job" as const,
     sourceId: item.id,
-    title: item.title,
+    ...jobMessages(item, locale),
     status: mapOperationStatus(item.status),
     createdAt: toIso(item.createdAt),
     updatedAt: toIso(item.updatedAt),
     actor: actorName(item.creator),
-    progress: localizeStoredText(item.progress ?? item.errorMessage, locale),
-    logPreview: compactLogPreview([localizeStoredText(item.progress, locale), localizeStoredText(item.errorMessage, locale)]),
+    ...item.sourceLinks,
     workerId: item.workerId,
     workerHeartbeatAt: item.workerHeartbeatAt ? toIso(item.workerHeartbeatAt) : null,
     taskType: item.type,
@@ -214,14 +234,15 @@ export async function projectOperationTasks(sources: Sources, session: TeamSessi
       id: `download:${item.id}`,
       source: "download" as const,
       sourceId: item.id,
-      title: item.fileName || item.url,
+      title: item.fileName ? withoutDownloadUrls(item.fileName) : item.id,
       status: mapOperationStatus(item.status),
       createdAt: toIso(item.createdAt),
       updatedAt: toIso(item.updatedAt),
       actor: actorName(item.creator),
-      progress: localizeStoredText(item.progress, locale),
-      logPreview: compactLogPreview([localizeStoredText(item.progress, locale), canViewStorageConnection ? item.targetPath : `/${taskTargetRelativePath({ targetPath: item.targetPath, server: { storageNode: resolveTaskDrive(item).server.storageNode } }) ?? ""}`]),
-      href: "/downloads",
+      progress: taskMessage(item.status === "FAILED" && item.errorMessage ? item.errorMessage : downloadProgress(item), locale, true),
+      logPreview: compactLogPreview([taskMessage(item.progress, locale, true),
+        canViewStorageConnection ? item.targetPath : `/${taskTargetRelativePath(item) ?? ""}`]),
+      ...item.sourceLinks,
     })),
     ...syncJobs.map((item: SyncJobTaskRow) => ({
       id: `sync:${item.id}`,
@@ -246,9 +267,9 @@ export async function projectOperationTasks(sources: Sources, session: TeamSessi
       createdAt: toIso(item.createdAt),
       updatedAt: toIso(item.updatedAt),
       actor: actorName(item.creator),
-      progress: item.filePath,
+      progress: item.status === "FAILED" ? localizeStoredText(item.errorMessage, locale) : item.filePath,
       logPreview: compactLogPreview([item.filePath]),
-      href: "/backups",
+      ...backupLinks(session, item),
     })),
     ...deployments.map((item: DeploymentTaskRow) => ({
       id: `deployment:${item.id}`,

@@ -10,7 +10,7 @@ const SURFACES: Record<string, readonly string[]> = {
   "deploy-export": ["service"],
   deployment: ["service", "command-keys", "status"],
   downloads: [
-    "service", "cancel", "control", "create", "destination", "destinations", "execution-worker", "outcome-error", "reconcile", "relay-cleanup",
+    "service", "cancel", "client", "control", "create", "destination", "destinations", "execution-worker", "outcome-error", "reconcile", "relay-cleanup",
     "route-helpers", "transfer-manifest",
   ],
   health: ["service", "alert-worker", "capacity-service", "sampling-worker", "service-metrics"],

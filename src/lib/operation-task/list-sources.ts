@@ -2,16 +2,18 @@ import { CommandRequestStatus, DownloadTaskStatus, JobStatus, Prisma, SyncJobSta
 import { serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { RECENT_COMMAND_LOG_LIMIT } from "@/lib/command/visibility";
-import { downloadDriveSelect, resolveTaskDrive } from "@/lib/downloads/destination";
+import { resolveTaskDrive } from "@/lib/downloads/destination";
 import { filterSyncHistory, syncVisibility, visibleSyncPaths } from "@/lib/sync/service-crud";
 import { prisma } from "@/lib/db";
 import { jobVisibilityWhere } from "@/lib/job/visibility";
-import { detailVisibility, jobDetailSelection, jobDetailStatusConditions, jobSearch, jobStatusOverrides } from "./detail-visibility";
+import {
+  detailVisibility, jobListDetailSelection, jobDetailStatusConditions, jobSearch, jobStatusOverrides,
+  visibleDownloadLinks, type SourceLinks,
+} from "./detail-visibility";
 import {
   commandJobsLeftToTheirCommand,
   computeUnfilteredOperationTaskCounts,
   deploymentStatusWhere,
-  evaluateDownloadTargetsReadable,
   FOLDABLE_COMPLETED_JOB_TYPES,
   KNOWN_RAW_STATUSES,
   mapOperationStatus,
@@ -27,6 +29,7 @@ import type { TFn } from "@/lib/i18n/core";
 export type JobTaskRow = Omit<Job, "status"> & {
   status: string;
   foldedCount?: number;
+  sourceLinks?: SourceLinks;
   creator?: { username: string; displayName: string | null } | null;
   _count?: { events: number };
 };
@@ -96,16 +99,18 @@ function sourceSearch(options: OperationTaskListOptions, session: TeamSession, t
         ...commandServerSearch,
       ],
     };
+  const errors = ci ? [{ errorMessage: ci },
+    ...(terms?.messageCodes ?? []).map(code => ({ errorMessage: { contains: JSON.stringify(code) } }))] : [];
   const downloadSearchWhere: WhereClause = !ci || terms?.names("download")
     ? {}
-    : { OR: [{ id: ci }, { fileName: ci }, { progress: ci }, { creator: creatorCi },
+    : { OR: [{ id: ci }, { fileName: ci }, { progress: ci }, { creator: creatorCi }, ...errors,
         ...(terms?.messageCodes ?? []).map(code => ({ progress: { contains: JSON.stringify(code) } }))] };
   const syncSearchWhere: WhereClause = !ci || terms?.names("sync")
     ? {}
     : { OR: [{ id: ci }, { name: ci }, { lastSyncResult: ci }, { creator: creatorCi }] };
   const backupSearchWhere: WhereClause = !ci || terms?.names("backup")
     ? {}
-    : { OR: [{ id: ci }, { type: ci }, { type: { in: terms?.backupTypes ?? [] } }, { creator: creatorCi }] };
+    : { OR: [{ id: ci }, { type: ci }, { type: { in: terms?.backupTypes ?? [] } }, { creator: creatorCi }, ...errors] };
   const deploymentSearchWhere: WhereClause = !ci || terms?.names("deployment")
     ? {}
     : { OR: [{ id: ci }, { template: { name: ci } }, { creator: creatorCi }] };
@@ -162,11 +167,11 @@ export async function readOperationTaskSources(options: OperationTaskListOptions
   const originless = origin ? null : {};
   // ACLs and folding can discard a whole source page. Continue in the same
   // stable database order until this source has enough distinct visible rows.
-  async function pageVisible<T extends { id: string }>(
+  async function pageVisible<T extends { id: string }, U>(
     read: (cursor?: string) => Promise<T[]>,
-    filter: (rows: T[]) => Promise<T[]>,
+    filter: (rows: T[]) => Promise<U[]>,
   ) {
-    const result: T[] = [];
+    const result: U[] = [];
     let cursor: string | undefined;
     do {
       const page = await read(cursor);
@@ -180,7 +185,7 @@ export async function readOperationTaskSources(options: OperationTaskListOptions
     take: limit, orderBy: [{ createdAt: "desc" as const }, { id: "desc" as const }],
     ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
   });
-  const links = jobDetailSelection(session, scopedWhere("createdBy"));
+  const links = jobListDetailSelection(session, scopedWhere("createdBy"));
   async function readJobs(where: WhereClause, statuses: ReadonlySet<OperationTaskStatus> | null) {
     const visible = new Map<string, JobTaskRow>();
     let cursor: string | undefined;
@@ -269,19 +274,14 @@ export async function readOperationTaskSources(options: OperationTaskListOptions
     fetchSource("createdBy", statuses => rawStatusWhere(statuses, Object.values(DownloadTaskStatus), false), readDownloadsWhere, where =>
       pageVisible(cursor => prisma.downloadTask.findMany({
         where: { ...where, ...details.download, server: serverTeamWhere(session) }, ...paging(cursor),
-        include: { creator: { select: { username: true, displayName: true } }, server: { select: {
-          storageNode: { select: downloadDriveSelect }, agentFileShares: { select: { node: { select: downloadDriveSelect } } },
-        } } },
+        select: { ...links.downloadTask.select, fileName: true, createdAt: true,
+          creator: { select: { username: true, displayName: true } } },
       }), async rows => {
         const resolved = rows.map((task) => resolveTaskDrive(task));
-        const flags = await evaluateDownloadTargetsReadable(
-          resolved.map((task) => ({
-            targetPath: task.targetPath,
-            storageNode: task.server?.storageNode ?? null,
-          })),
-          session,
-        );
-        return resolved.filter((_, i) => flags[i]);
+        const sources = await visibleDownloadLinks(resolved.map(downloadTask => ({
+          downloadTask, targetPath: downloadTask.targetPath, storageNode: downloadTask.server?.storageNode ?? null,
+        })), session);
+        return resolved.flatMap((task, index) => sources[index] ? [{ ...task, sourceLinks: sources[index] }] : []);
       })),
     fetchSource("createdBy", syncStatusWhere, readSyncWhere, where =>
       pageVisible(cursor => prisma.syncJob.findMany({

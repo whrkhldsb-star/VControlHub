@@ -8,7 +8,7 @@ import { PaginatedList } from "@/components/paginated-list";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import type { OperationTask } from "@/lib/operation-task/dto";
 import { COMMAND_ORIGIN_FILTERS, parseCommandOriginFilter } from "@/lib/command/filed-through";
-import { api } from "@/lib/http/api-client";
+import { useToast } from "@/components/toast-provider";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
@@ -20,6 +20,7 @@ import { JobQueueSummary } from "./job-queue-summary";
 import { CommandDetailDialog } from "@/components/command/command-detail-dialog";
 import { OperationTaskInsights } from "./operation-task-insights";
 import { TaskRow } from "./operation-task-row";
+import { runTaskAction, taskActionCopy } from "./task-action";
 import { useOperationTaskList, type InitialTaskList } from "./use-operation-task-list";
 
 const TASKS_PER_PAGE = 20;
@@ -45,14 +46,6 @@ function getSourceLabels(t: (k: string, vars?: Record<string, string | number>) 
   };
 }
 
-/** A waiting request is withdrawn, a command stopped, a playbook run ended: each question and its button say which. */
-function cancelCopyOf(task: OperationTask | null) {
-  if (task?.playbookRun) return { title: "operationTasksPage.task.stopPlaybookRunConfirmTitle", description: "operationTasksPage.task.stopPlaybookRunConfirmDesc", confirm: "operationTasksPage.task.stopPlaybookRun" };
-  return task?.rawStatus === "PENDING_APPROVAL"
-    ? { title: "operationTasksPage.task.withdrawTitle", description: "operationTasksPage.task.withdrawDesc", confirm: "operationTasksPage.task.withdraw" }
-    : { title: "operationTasksPage.task.stopCommandTitle", description: "operationTasksPage.task.stopCommandDesc", confirm: "operationTasksPage.task.stopCommand" };
-}
-
 function useTaskFilters(initial: InitialTaskList) {
   const { t, locale } = useI18n();
   const sourceLabels = useMemo(() => getSourceLabels(t), [t]);
@@ -64,6 +57,8 @@ function useTaskFilters(initial: InitialTaskList) {
     { label: t("operationTasks.filter.running"), value: "running" },
     { label: t("operationTasks.filter.pending"), value: "pending" },
     { label: t("operationTasks.filter.completed"), value: "completed" },
+    { label: t("operationTasks.filter.paused"), value: "paused" },
+    { label: t("operationTasks.filter.cancelled"), value: "cancelled" },
   ] as const;
 
   const sortOptions = [
@@ -322,8 +317,9 @@ export function OperationTaskListClient({
   } = filters;
   const [inspectedCommand, setInspectedCommand] = useState<{ id: string; canCancel: boolean } | null>(null);
   const [auditChainCommandId, setAuditChainCommandId] = useState<string | null>(null);
-  const [cancelTarget, setCancelTarget] = useState<OperationTask | null>(null);
-  const cancelCopy = cancelCopyOf(cancelTarget);
+  const [actionTarget, setActionTarget] = useState<OperationTask | null>(null);
+  const actionCopy = taskActionCopy(actionTarget);
+  const { addToast } = useToast();
 
   const handleInspectCommand = useCallback((task: OperationTask) => {
     const id = task.commandRequestId ?? task.sourceId;
@@ -332,19 +328,12 @@ export function OperationTaskListClient({
   const handleInspectAuditChain = useCallback((commandRequestId: string) => {
     setAuditChainCommandId(commandRequestId);
   }, []);
-  const handleRequestCancel = useCallback((task: OperationTask) => {
-    setCancelTarget(task);
-  }, []);
-
   /** A refusal is said in the dialog that asked: on the page the next refresh wiped it away. */
-  const handleConfirmCancel = async () => {
-    if (!cancelTarget) return;
-    const playbookRun = cancelTarget.playbookRun;
-    if (playbookRun) {
-      // Stops the chain and the command its current step is waiting on.
-      await api.post(`/api/playbooks/${encodeURIComponent(playbookRun.playbookId)}/runs/${encodeURIComponent(playbookRun.id)}/cancel`);
-    } else await api.patch("/api/commands", { action: "cancel", commandRequestId: cancelTarget.commandRequestId ?? cancelTarget.sourceId });
-    setCancelTarget(null);
+  const handleConfirmAction = async () => {
+    if (!actionTarget) return;
+    const message = await runTaskAction(actionTarget, t);
+    if (message) addToast("success", message);
+    setActionTarget(null);
     void refresh();
   };
 
@@ -393,7 +382,7 @@ export function OperationTaskListClient({
               onViewEvents={handleViewEvents}
               onInspectCommand={handleInspectCommand}
               onInspectAuditChain={handleInspectAuditChain}
-              onRequestCancel={handleRequestCancel}
+              onRequestAction={setActionTarget}
             />
           ))}
         </PaginatedList>
@@ -427,15 +416,15 @@ export function OperationTaskListClient({
         onClose={() => setAuditChainCommandId(null)}
       />
       <ConfirmDialog
-        open={cancelTarget !== null}
-        title={t(cancelCopy.title)}
-        description={cancelTarget ? t(cancelCopy.description, { title: getOperationTaskTitle(t, cancelTarget) }) : undefined}
+        open={actionTarget !== null}
+        title={t(actionCopy.title)}
+        description={actionTarget ? t(actionCopy.description, { title: getOperationTaskTitle(t, actionTarget) }) : undefined}
         cancelLabel={t("operationTasksPage.task.back")}
-        confirmLabel={t(cancelCopy.confirm)}
-        confirmVariant="danger-solid"
-        errorFallback={t("operationTasksPage.task.cancelFailed")}
-        onCancel={() => setCancelTarget(null)}
-        onConfirm={handleConfirmCancel}
+        confirmLabel={t(actionCopy.confirm)}
+        confirmVariant={actionCopy.danger ? "danger-solid" : "primary"}
+        errorFallback={t(actionTarget?.action ? "common.requestFailed" : "operationTasksPage.task.cancelFailed")}
+        onCancel={() => setActionTarget(null)}
+        onConfirm={handleConfirmAction}
       />
     </div>
   );

@@ -35,3 +35,11 @@ export function formatBytes(bytes: ByteValue, options: FormatBytesOptions = {}):
 export function formatBytesPerSecond(bytesPerSecond: ByteValue, options: FormatBytesOptions = {}): string {
   return `${formatBytes(bytesPerSecond, options)}/s`;
 }
+
+/** Percent of a byte total, bounded to 0–100 and rounded to one decimal. */
+export function byteProgressPercent(completed: ByteValue, total: ByteValue): number {
+  const done = Number(completed);
+  const size = Number(total);
+  if (!Number.isFinite(done) || !Number.isFinite(size) || size <= 0) return 0;
+  return Math.min(100, Math.max(0, Math.round((done / size) * 1000) / 10));
+}

@@ -94,7 +94,8 @@ function summarizeOperationTaskFailures(
   tasks: OperationTask[], t: TFn, sources: Awaited<ReturnType<typeof readOperationTaskSources>>,
 ): OperationTaskFailureSummary[] {
   const progress = new Map(sources.jobs.map(job => [`job:${job.id}`, job.errorMessage ?? job.progress]));
-  for (const download of sources.downloads) progress.set(`download:${download.id}`, download.progress);
+  for (const download of sources.downloads) progress.set(`download:${download.id}`, download.errorMessage || download.progress);
+  for (const backup of sources.backups) progress.set(`backup:${backup.id}`, backup.errorMessage);
   const summary = new Map<string, OperationTaskFailureSummary & { sourceSet: Set<OperationTaskSource> }>();
   for (const task of tasks) {
     if (task.status !== "failed") continue;

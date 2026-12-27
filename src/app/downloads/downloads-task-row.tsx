@@ -5,7 +5,7 @@ import type { DownloadTask } from "./downloads-shared";
 import { getCategories, getStatusLabel, formatSpeed, urlTypeLabel } from "./downloads-shared";
 import { UI_INPUT, type Tone } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
-import { formatBytes } from "@/lib/format/bytes";
+import { byteProgressPercent, formatBytes } from "@/lib/format/bytes";
 import { ActionButton, ButtonLink } from "@/components/action-button";
 import { StatusBadge } from "@/components/status-badge";
 import { formatDateTime } from "@/lib/datetime/format";
@@ -25,14 +25,6 @@ const statusBadge: Record<string, Tone> = {
 const categoryIcon = {
   video: Video, music: Music2, software: HardDrive, document: File, image: ImageIcon, other: File,
 };
-
-/** Percent (0-100, one decimal), as the progress bar and the "%" label read it. */
-export function computePct(completed: string | null, total: string | null): number {
-  const c = parseInt(completed ?? "0", 10);
-  const t = parseInt(total ?? "0", 10);
-  if (isNaN(c) || isNaN(t) || t === 0) return 0;
-  return Math.min(100, Math.max(0, Math.round((c / t) * 1000) / 10));
-}
 
 export function DownloadTaskRow({
   task,
@@ -56,7 +48,7 @@ export function DownloadTaskRow({
   onPendingPurge: (id: string) => void;
 }) {
   const hasTotal = Number(task.totalBytes) > 0;
-  const pct = computePct(task.completedBytes, task.totalBytes);
+  const pct = byteProgressPercent(task.completedBytes, task.totalBytes);
   const CategoryIcon = categoryIcon[task.category as keyof typeof categoryIcon] ?? File;
   // By its name, as the filter chips and the form show it; a value from before the list was fixed, as it is.
   const categoryLabel = task.category ? getCategories(t).find((category) => category.value === task.category)?.label ?? task.category : "";

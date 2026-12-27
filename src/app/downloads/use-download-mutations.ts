@@ -1,6 +1,7 @@
 import { useRef, useState, type MouseEvent } from "react";
 import { ApiError } from "@/lib/http/api-client-error";
 import { api } from "@/lib/http/api-client";
+import { cancelDownload, retryDownload } from "@/lib/downloads/client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { useToast } from "@/components/toast-provider";
 import { getErrorMessage, type DownloadTask, type ServerOption } from "./downloads-shared";
@@ -119,11 +120,11 @@ export function useDownloadActions({ tasks, refresh, updateTask }: DownloadList)
     setBusyActions((current) => ({ ...current, [busyKey]: action }));
     try {
       if (action === "cancel") {
-        await api.delete(`/api/downloads?taskId=${taskId}`);
+        await cancelDownload(taskId);
         addToast("success", t("downloadsPage.success.cancelled") );
         void refresh();
       } else if (action === "purge") {
-        await api.delete(`/api/downloads?taskId=${taskId}&purge=1`);
+        await api.delete(`/api/downloads?taskId=${encodeURIComponent(taskId)}&purge=1`);
         updateTask(taskId, null);
         setPendingPurgeTaskId(null);
         addToast("success", t("downloadsPage.success.deleted") );
@@ -133,15 +134,7 @@ export function useDownloadActions({ tasks, refresh, updateTask }: DownloadList)
           addToast("error", t("downloadsPage.error.notFound") );
           return;
         }
-        const payload: Record<string, unknown> = {
-          url: task.url,
-          serverId: task.serverId, storageNodeId: task.agentStorageNodeId ?? task.directStorageNodeId ?? task.server.storageNode?.id,
-          targetPath: task.targetPath,
-          ...(task.fileName ? { fileName: task.fileName } : {}),
-          ...(task.category ? { category: task.category } : {}),
-          ...(task.maxSpeedKb ? { maxSpeedKb: task.maxSpeedKb } : {}),
-        };
-        await api.post("/api/downloads", payload);
+        await retryDownload(task, t("downloadsPage.error.notFound"));
         addToast("success", t("downloadsPage.success.recreated") );
         void refresh();
       } else if (action.startsWith("limit:")) {
