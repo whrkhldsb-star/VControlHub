@@ -27,8 +27,9 @@ const nextConfig: NextConfig = {
     if (!dev) config.cache = false;
     return config;
   },
-  // Next asks for it beside a `webpack` setting: `next dev` and `build:turbopack` do without that one.
-  turbopack: {},
+  // Installers build inside an existing checkout. Its outer lockfile belongs to the previous release.
+  outputFileTracingRoot: process.cwd(),
+  turbopack: { root: process.cwd() },
   // Only the disposable browser and DAST copies on Actions reuse the same commit's mandatory Next build type gate.
   typescript: {
     tsconfigPath: "tsconfig.build.json",
