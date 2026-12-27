@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { type ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 
 import { useI18n } from "@/lib/i18n/use-locale";
 import { folderHref } from "@/lib/ui/deep-links";
@@ -19,6 +19,7 @@ import type { ServerSyncTargetAuth } from "@/lib/sync/target-auth";
 import { ServerBillingRows } from "./server-billing-rows";
 import { ServerAgentReinstall } from "./server-agent-reinstall";
 import { ServerSetupStatus } from "./server-setup-status";
+import { ServerActivity } from "./server-activity";
 import { ServerLatestCommands, ServerStateSection } from "./server-state-section";
 import { formatDateTime } from "@/lib/datetime/format";
 
@@ -124,6 +125,8 @@ export function ServerOverviewDetails({
   commandHref,
 }: ServerOverviewDetailsProps) {
   const { t, locale } = useI18n();
+  const backupPanel = useRef<HTMLDetailsElement>(null);
+  const openRecord = useRef<(id: string) => void>(null);
   const directGatewayAdvice = getDirectGatewayRepairAdvice(t, {
     directGateway: server.directGateway ?? null,
     serverEnabled: server.enabled,
@@ -217,10 +220,15 @@ export function ServerOverviewDetails({
 
       <ServerStateSection server={server} diagnosticRun={diagnosticRun} onRunRealtimeDiagnostics={onRunRealtimeDiagnostics} />
 
+      <ServerActivity serverId={server.id} onOpenBackup={id => {
+        if (backupPanel.current) backupPanel.current.open = true;
+        openRecord.current?.(id);
+      }} />
+
       {/* VPS remote backup: POSIX shell presets, Linux nodes only. */}
       {server.operatingSystem !== "WINDOWS" ? (
-        <Disclosure title={t("vpsBackup.sectionTitle")}>
-          <VpsBackupSection serverId={server.id} serverName={server.name} canManage={canManageServers} />
+        <Disclosure ref={backupPanel} title={t("vpsBackup.sectionTitle")}>
+          <VpsBackupSection serverId={server.id} serverName={server.name} canManage={canManageServers} openRecordRef={openRecord} />
         </Disclosure>
       ) : null}
 

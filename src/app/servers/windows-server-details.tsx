@@ -6,6 +6,7 @@ import { ServerBillingRows } from "./server-billing-rows";
 import { InfoRow } from "./server-overview-detail-sections";
 import type { ServerOverviewDetailsProps } from "./server-overview-details";
 import { ServerLatestCommands, ServerStateSection } from "./server-state-section";
+import { ServerActivity } from "./server-activity";
 import { WindowsAgentInstallPanel } from "./windows-agent-install-panel";
 import { Disclosure } from "@/components/ui/disclosure";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -44,6 +45,7 @@ export function WindowsServerDetails({
       ) : null}
 
       <ServerStateSection server={server} diagnosticRun={diagnosticRun} onRunRealtimeDiagnostics={onRunRealtimeDiagnostics} />
+      <ServerActivity serverId={server.id} />
 
       {/* Open while there is something to do about it: it is not connected, or a newer one is offered. */}
       {server.managementMode === "AGENT" ? (

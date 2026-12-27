@@ -4,6 +4,14 @@ import { zh as zhEntries } from "./servers-zh";
 import { en as enEntries } from "./servers-en";
 
 export const zh: Record<string, string> = {
+  "serverOverviewDetails.activity.title": "近期活动",
+  "serverOverviewDetails.activity.order": "按开始时间从新到旧排列，显示当前状态。",
+  "serverOverviewDetails.activity.empty": "暂无可见活动。",
+  "serverOverviewDetails.activity.command": "命令",
+  "serverOverviewDetails.activity.incident": "告警",
+  "serverOverviewDetails.activity.backup": "备份",
+  "serverOverviewDetails.activity.hidden": "命令标题已隐藏",
+  "serverOverviewDetails.activity.view": "查看详情",
   "serversPage.create.backToServer": "返回添加服务器",
   "serversPage.agent.requirements": "安装需要 Python 3.5 及以上、systemd，以及 root 或可免密使用 sudo 的 SSH 账户。",
   "serversPage.command.sshFallback": "Agent 未连接，命令将通过 SSH 执行。",
@@ -60,6 +68,14 @@ export const zh: Record<string, string> = {
 };
 
 export const en: Record<string, string> = {
+  "serverOverviewDetails.activity.title": "Recent activity",
+  "serverOverviewDetails.activity.order": "Latest starts first, with each item’s current status.",
+  "serverOverviewDetails.activity.empty": "No visible activity yet.",
+  "serverOverviewDetails.activity.command": "Command",
+  "serverOverviewDetails.activity.incident": "Alert",
+  "serverOverviewDetails.activity.backup": "Backup",
+  "serverOverviewDetails.activity.hidden": "Command title hidden",
+  "serverOverviewDetails.activity.view": "View details",
   "serversPage.create.backToServer": "Back to the server form",
   "serversPage.agent.requirements": "Installation requires Python 3.5 or later, systemd, and SSH access as root or a user with passwordless sudo.",
   "serversPage.command.sshFallback": "Agent disconnected. Commands will run over SSH.",

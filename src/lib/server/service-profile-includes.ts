@@ -97,13 +97,28 @@ export function findServerProfileForSession(
     : prisma.server.findUnique({ where, include: SERVER_PROFILE_INCLUDE });
 }
 
+type CommandPreview = Pick<ServerProfileRecord["commandTargets"][number]["commandRequest"], "id" | "title" | "command" | "requesterId" | "origin"> & {
+  idempotencyKey?: string | null;
+};
+type PreviewReader = Pick<SessionPayload, "roles"> & Partial<Pick<SessionPayload, "userId">>;
+
+/** The server card and its timeline share the same rule for titles that repeat a command. */
+export async function hiddenServerCommandTitles(
+  requests: CommandPreview[],
+  session?: PreviewReader | null,
+  db: Pick<Prisma.TransactionClient, "deploymentRollbackRun"> = prisma,
+) {
+  if (!session || sessionHasPermission(session, "command:approve")) return new Set<string>();
+  const derived = requests.filter(r => isCommandDerivedTitle(r.title, r.command));
+  const owners = await resolveCommandBodyOwners(derived, db);
+  return new Set(derived.filter(r => !canReadCommandBody(session.userId ?? "", owners.get(r.id) ?? null, false)).map(r => r.id));
+}
+
 /** Count the current customer's full history independently of the three-card preview. */
-export async function serverCommandCounts(servers: { id: string; teamId?: string | null; commandTargets?: Array<{ commandRequest: { id: string; title: string; command: string; requesterId: string; origin: import("@prisma/client").CommandOrigin; idempotencyKey?: string | null } }> }[], session?: Pick<SessionPayload, "roles"> & Partial<Pick<SessionPayload, "userId">> | null) {
+export async function serverCommandCounts(servers: { id: string; teamId?: string | null; commandTargets?: Array<{ commandRequest: CommandPreview }> }[], session?: PreviewReader | null) {
   const counts = new Map<string, { total: number; pending: number; hiddenTitles: Set<string> }>();
   if (!servers.length || (session && !sessionHasPermission(session, "command:read"))) return counts;
-  const derived = session && !sessionHasPermission(session, "command:approve") ? servers.flatMap(server => (server.commandTargets ?? []).map(t => t.commandRequest)).filter(r => isCommandDerivedTitle(r.title, r.command)) : [];
-  const owners = await resolveCommandBodyOwners(derived);
-  const hiddenTitles = new Set(derived.filter(r => !canReadCommandBody(session?.userId ?? "", owners.get(r.id) ?? null, false)).map(r => r.id));
+  const hiddenTitles = await hiddenServerCommandTitles(servers.flatMap(server => (server.commandTargets ?? []).map(t => t.commandRequest)), session);
   for (const server of servers) counts.set(server.id, { total: 0, pending: 0, hiddenTitles });
   const teams = Map.groupBy(servers, server => server.teamId ?? null);
   const groups = await prisma.commandTarget.groupBy({

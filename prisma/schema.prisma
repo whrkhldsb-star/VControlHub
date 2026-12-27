@@ -1280,6 +1280,7 @@ model AlertIncident {
   acknowledgedBy User?     @relation("AlertIncidentAcknowledger", fields: [acknowledgedById], references: [id], onDelete: SetNull)
 
   @@index([status, level(sort: Desc), createdAt(sort: Desc), id])
+  @@index([serverId, createdAt(sort: Desc), id(sort: Desc)])
   @@index([ruleId, status])
   @@index([acknowledgedById])
   @@map("alert_incidents")

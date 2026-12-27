@@ -39,6 +39,23 @@ function incidentScope(session: TeamSession | undefined, operation: "read" | "ac
     : teamScope;
 }
 
+/** A server's current customer and platform rules only, even in the global view after a transfer. */
+export async function recentServerIncidents(
+  tx: Prisma.TransactionClient,
+  session: TeamSession,
+  server: { id: string; teamId: string | null },
+  onCallOnly: boolean,
+  limit: number,
+) {
+  if (onCallOnly && !session.currentTeamId) return [];
+  return tx.$queryRaw<Array<{ id: string; status: AlertIncidentStatus; metric: string; ruleName: string; createdAt: Date }>>`
+    SELECT i.id, i.status, i.metric, r.name AS "ruleName", i."createdAt"
+    FROM alert_incidents i JOIN alert_rules r ON r.id = i."ruleId"
+    WHERE i."serverId" = ${server.id} AND (r."teamId" IS NULL OR r."teamId" = ${server.teamId})
+      AND ${incidentScope(session, "read", onCallOnly)}
+    ORDER BY i."createdAt" DESC, i.id DESC LIMIT ${limit}`;
+}
+
 export async function acknowledgeAlertIncident(input: {
   incidentId: string;
   userId: string;

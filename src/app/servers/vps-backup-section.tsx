@@ -1,7 +1,7 @@
 "use client";
 import { Download, Loader2, Pencil, Play, Plus, RefreshCw, Trash2, X } from "@/components/icons";
 
-import { useEffect, useId } from "react";
+import { useEffect, useId, useImperativeHandle, type Ref } from "react";
 import { labelOr } from "@/lib/i18n/core";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { formatBytes } from "@/lib/format/bytes";
@@ -203,10 +203,12 @@ export function VpsBackupSection({
   serverId,
   serverName,
   canManage,
+  openRecordRef,
 }: {
   serverId: string;
   serverName: string;
   canManage: boolean;
+  openRecordRef?: Ref<(id: string) => void>;
 }) {
   const { t, locale } = useI18n();
   const manualId = useId();
@@ -219,6 +221,10 @@ export function VpsBackupSection({
   } = backup;
 
   const loadedRecordId = recordId && records[0]?.id === recordId ? recordId : null;
+  useImperativeHandle(openRecordRef, () => (id: string) => {
+    if (id === loadedRecordId) document.getElementById(`vps-backup-record-${id}`)?.scrollIntoView?.({ block: "nearest" });
+    else setRecordId(id);
+  }, [loadedRecordId, setRecordId]);
   useEffect(() => {
     if (loadedRecordId) document.getElementById(`vps-backup-record-${loadedRecordId}`)?.scrollIntoView?.({ block: "nearest" });
   }, [loadedRecordId]);

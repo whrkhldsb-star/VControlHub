@@ -8,7 +8,7 @@
  * `variant="card"` is a page-level block whose title is an <h2>;
  * `variant="inset"` nests inside a card or list row.
  */
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode, Ref } from "react";
 
 import { cn } from "@/lib/ui/cn";
 import { IconChevronDown } from "../nav-icons";
@@ -22,6 +22,8 @@ export function Disclosure({
   defaultOpen = false,
   variant = "card",
   className,
+  onToggle,
+  ref,
 }: {
   title: ReactNode;
   /** How many things the section holds, beside its title. */
@@ -31,10 +33,14 @@ export function Disclosure({
   defaultOpen?: boolean;
   variant?: "card" | "inset";
   className?: string;
+  onToggle?: ComponentProps<"details">["onToggle"];
+  ref?: Ref<HTMLDetailsElement>;
 }) {
   const compact = variant === "inset";
   return (
     <details
+      ref={ref}
+      onToggle={onToggle}
       data-disclosure
       data-card={compact ? undefined : ""}
       data-inset={compact ? "" : undefined}
