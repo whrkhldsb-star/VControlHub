@@ -100,10 +100,15 @@ describe("advisory-lock service", () => {
     expect(mocks.release).toHaveBeenCalledTimes(1);
   });
 
-  it("returns the client when lock acquisition throws", async () => {
-    mocks.query.mockRejectedValueOnce(new Error("database down"));
-    await expect(acquireAdvisoryLock("backup-restore", "backup-1")).rejects.toThrow("database down");
-    expect(mocks.release).toHaveBeenCalledTimes(1);
+  it("discards the client if the result of a blocking or non-blocking lock is unknown", async () => {
+    for (const acquire of [acquireAdvisoryLock, tryAcquireAdvisoryLock]) {
+      if (acquire === acquireAdvisoryLock) mocks.query.mockResolvedValueOnce({ rows: [] }); // SET lock_timeout
+      const failure = new Error("Query read timeout");
+      mocks.query.mockRejectedValueOnce(failure);
+      await expect(acquire("backup-restore", "backup-1")).rejects.toBe(failure);
+      expect(mocks.release).toHaveBeenLastCalledWith(true);
+    }
+    expect(mocks.release).toHaveBeenCalledTimes(2);
   });
 
   describe("a lock that cannot be taken in time", () => {
@@ -130,6 +135,13 @@ describe("advisory-lock service", () => {
       await expect(withApiCopyLocale("en", () => acquireAdvisoryLock("docker-compose", "hub:local:site"))).rejects.toThrow(
         "Another operation on this resource is still in progress. Try again shortly.",
       );
+    });
+
+    it("discards the session when a second lock times out after the first was granted", async () => {
+      mocks.query.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [] }).mockRejectedValueOnce(lockTimeout());
+      await expect(acquireAdvisoryLock("storage-editable", "source", { additionalResourceId: "destination" }))
+        .rejects.toBeInstanceOf(AdvisoryLockBusyError);
+      expect(mocks.release).toHaveBeenCalledWith(true);
     });
 
     it("says the system is busy when every lock connection is in use", async () => {

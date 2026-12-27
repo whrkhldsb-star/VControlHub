@@ -38,8 +38,10 @@ export class AdvisoryLockBusyError extends AppError {
   }
 }
 
-/** SQLSTATE lock_not_available: the statement was cancelled by `lock_timeout`. */
-const PG_LOCK_NOT_AVAILABLE = "55P03";
+/** PostgreSQL confirmed the lock was refused. A driver read timeout can leave the request in flight. */
+export function isAdvisoryLockRefusal(error: unknown): boolean {
+  return postgresErrorCode(error) === "55P03";
+}
 
 /**
  * The number PostgreSQL knows a name by. Two names with one number wait for each other for no reason, so the number has
@@ -136,7 +138,7 @@ async function connectLockClient(namespace: string, resourceId: string) {
   };
   client.on("error", onError);
   client.on("end", onEnd);
-  const giveBack = (error?: Error) => {
+  const giveBack = (error?: Error | true) => {
     client.removeListener("error", onError);
     client.removeListener("end", onEnd);
     // With an error the pool closes the client instead of reusing it.
@@ -230,9 +232,10 @@ async function acquireClientLocks(namespace: string, resourceId: string, options
     loss.signal.throwIfAborted();
     return { client, loss, k1, pathKeys, release: buildRelease(client, giveBack, k1, pathKeys, sharedKeys, namespace, resourceId) };
   } catch (error) {
-    // A later acquire can fail with the first lock already held. Closing the session releases both.
-    giveBack(pathKeys.length > 1 ? new Error("Incomplete lock acquisition") : undefined);
-    if (postgresErrorCode(error) !== PG_LOCK_NOT_AVAILABLE) throw error;
+    // A previous key can already be held, or a timed-out request may still take the lock later.
+    const refused = isAdvisoryLockRefusal(error);
+    giveBack(refused && pathKeys.length === 1 ? undefined : true);
+    if (!refused) throw error;
     logger.warn("advisory lock wait timed out", { namespace, resourceId, timeoutMs });
     throw new AdvisoryLockBusyError(namespace, "held", error);
   }
@@ -288,12 +291,13 @@ export async function tryAcquireAdvisoryLock(
   resourceId: string,
 ): Promise<(() => Promise<void>) | null> {
   const { k1, k2 } = getLockKeys(namespace, resourceId);
-  const { client, giveBack } = await connectLockClient(namespace, resourceId);
+  const { client, giveBack, loss } = await connectLockClient(namespace, resourceId);
   try {
     const result = await client.query<{ acquired: boolean }>(
       "SELECT pg_try_advisory_lock($1, $2) AS acquired",
       [k1, k2],
     );
+    loss.signal.throwIfAborted();
     if (result.rows[0]?.acquired !== true) {
       giveBack();
       logger.debug("advisory lock busy", { namespace, resourceId });
@@ -307,7 +311,7 @@ export async function tryAcquireAdvisoryLock(
     });
     return buildRelease(client, giveBack, k1, [k2], new Set(), namespace, resourceId);
   } catch (error) {
-    giveBack();
+    giveBack(true);
     throw error;
   }
 }

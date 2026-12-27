@@ -1,6 +1,8 @@
 import { Client } from "pg";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import { closeLockPools } from "@/lib/db/lock-pools";
+import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 import { AdvisoryLockBusyError, acquireMonitoredAdvisoryLock, acquireAdvisoryLock, getLockKeys, tryAcquireAdvisoryLock } from "../advisory-lock";
 
 const hasDatabase =
@@ -47,6 +49,31 @@ if (hasDatabase) {
       // Released: the same lock is free again, with the default wait.
       const again = await acquireAdvisoryLock("backup-restore", resource);
       await again();
+    });
+
+    it("never lends out a session whose timed-out query can still acquire a lock", async () => {
+      const url = assertDisposableTestDatabase();
+      const holder = new Client({ connectionString: url.href });
+      const resource = "client-read-timeout";
+      const { k1, k2 } = getLockKeys("backup-restore", resource);
+      await closeLockPools();
+      await holder.connect();
+      try {
+        await holder.query("SELECT pg_advisory_lock($1,$2)", [k1, k2]);
+        // The client stops waiting before PostgreSQL's lock_timeout. The backend can still take the lock.
+        url.searchParams.set("query_timeout", "1000");
+        vi.stubEnv("DATABASE_URL", url.href);
+        await expect(acquireAdvisoryLock("backup-restore", resource)).rejects.toThrow("Query read timeout");
+        await holder.query("SELECT pg_advisory_unlock($1,$2)", [k1, k2]);
+        await expect.poll(async () => {
+          const { rows } = await holder.query("SELECT pg_try_advisory_lock($1,$2) AS acquired", [k1, k2]);
+          return rows[0].acquired;
+        }).toBe(true);
+      } finally {
+        vi.unstubAllEnvs();
+        await holder.end();
+        await closeLockPools();
+      }
     });
 
     it("survives PostgreSQL ending its sessions, idle or holding a lock (restart, 57P01)", async () => {
