@@ -73,7 +73,7 @@ export function stopSingletonIntervalWorkerForTests(globalKey: string): Singleto
  * - `resolveIntervalMs` returns the tick interval in ms; it is only consulted
  *   when `start()` is not given an explicit `intervalMs`.
  * - `tick` receives the singleton state (for re-entrancy guards) and the
- *   reason ("startup" | "interval"); it must not throw synchronously.
+ *   reason ("startup" | "interval"). A synchronous startup error rolls back the timer.
  * - `onStarted` runs only on the call that transitions the worker to started
  *   (never on idempotent re-entry), with the effective interval.
  */
@@ -95,14 +95,21 @@ export function createSingletonIntervalWorker(config: {
       if (state.starting) return state.starting.then(() => ({ state, alreadyStarted: true }));
 
       const begin = (intervalMs: number) => {
-        state.started = true;
-        if (!config.delayFirstTick) config.tick(state, "startup");
-        state.timer = setInterval(() => {
-          config.tick(state, "interval");
+        const timer = setInterval(() => {
+          if (state.timer === timer) config.tick(state, "interval");
         }, intervalMs);
-        state.timer.unref?.();
-        config.onStarted?.(state, intervalMs);
-        return state;
+        state.timer = timer;
+        state.started = true;
+        try {
+          timer.unref?.();
+          if (!config.delayFirstTick) config.tick(state, "startup");
+          // A startup callback can synchronously stop or replace this timer.
+          if (state.timer === timer) config.onStarted?.(state, intervalMs);
+          return state;
+        } catch (error) {
+          if (state.timer === timer) stopSingletonIntervalWorkerForTests(config.globalKey);
+          throw error;
+        }
       };
 
       const resolved: number | Promise<number> = options?.intervalMs ?? config.resolveIntervalMs();
