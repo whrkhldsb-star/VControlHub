@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createPsqlMetaCommandFilter, triggerFunctions } from "../lib/dump-filter.mjs";
-import { OTHER_CLIENTS_SQL, prepareRecoveryEnvironment } from "../restore.mjs";
+import { OTHER_CLIENTS_SQL } from "../restore.mjs";
+import { prepareRecoveryEnvironment } from "../lib/restore-environment.mjs";
 import { acquireComposeLock } from "../lib/restore-lock.mjs";
 
 const text = (p: string) => readFile(path.resolve(p), "utf8");

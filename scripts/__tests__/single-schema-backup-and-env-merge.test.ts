@@ -146,8 +146,8 @@ describe("Backup isolation and installation environments", () => {
       expect(readText("scripts/backup.mjs")).toContain("stableInstallRoot(APP_DIR)");
     });
 
-    it("merges ENCRYPTION_KEY into installRoot/.env.local's own contents in restore.mjs", () => {
-      const src = readText("scripts/restore.mjs");
+    it("merges ENCRYPTION_KEY into installRoot/.env.local's own contents", () => {
+      const src = readText("scripts/lib/restore-environment.mjs");
       expect(src).toContain('const rootEnvPath = path.join(installRoot, ".env.local")');
       expect(src).toContain("setRecoveryKey(previousRoot");
       expect(src).not.toContain("await fs.copyFile(stagedEnvLocal");

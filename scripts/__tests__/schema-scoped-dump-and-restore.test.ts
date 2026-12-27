@@ -32,7 +32,7 @@ describe("schema scoped dump and restore", () => {
     const restore = readText("scripts/restore.mjs");
     expect(restore).toContain("stableInstallRoot");
     expect(restore).toContain(".windows-deploy.lock");
-    expect(restore).toContain("!process.env.ENV_FILE?.trim() && resolveComposeDatabaseUrl(process.env)");
+    expect(readText("scripts/lib/restore-environment.mjs")).toContain("!process.env.ENV_FILE?.trim() && resolveComposeDatabaseUrl(process.env)");
 
     const winPub = readText("deploy/windows/publish-release.ps1");
     expect(winPub).toContain(".restore.lock");
