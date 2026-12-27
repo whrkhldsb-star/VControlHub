@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { repairSuggestions } from "../health-dashboard-helpers";
-import type { SystemHealthCheck, SystemHealthReport } from "../health-types";
+import type { SystemHealthCheck, SystemHealthReport } from "@/lib/system-health/service";
 
 const t = (key: string) => key;
 

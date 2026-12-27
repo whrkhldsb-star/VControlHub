@@ -1,16 +1,12 @@
 /** The repair advice of the platform self-check. */
 
 import type { TFn } from "@/lib/i18n/core";
-import type { SystemHealthReport, SystemHealthStatus } from "./health-types";
-
-export type { SystemHealthStatus };
+import type { SystemHealthReport, SystemHealthStatus } from "@/lib/system-health/service";
 
 export type RepairSuggestion = {
   id: string;
   label: string;
   description: string;
-  descriptionCritical?: string;
-  descriptionWarning?: string;
   action: string;
   status: SystemHealthStatus;
   href?: string;
