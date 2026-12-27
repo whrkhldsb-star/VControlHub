@@ -29,6 +29,55 @@ function pgSessionOptions(schema: string): string {
   return `-c timezone=UTC -c jit=off -c search_path=${quoted},pg_catalog`;
 }
 
+type PgAdapter = Awaited<ReturnType<PrismaPg["connect"]>>;
+type PgTransaction = Awaited<ReturnType<PgAdapter["startTransaction"]>>;
+
+/**
+ * Prisma can submit the parts of a bulk insert or relation read together. A transaction owns
+ * one pg client, which accepts one query at a time. Other transactions have their own queues.
+ */
+function orderedTransaction(tx: PgTransaction): PgTransaction {
+  let pending: Promise<unknown> | null = Promise.resolve();
+  function run<T>(operation: () => Promise<T>, release = false): Promise<T> {
+    if (!pending) return Promise.reject(new Error("PostgreSQL transaction already closed"));
+    // A failure belongs to its own caller. Savepoint recovery and rollback must still run.
+    const result = pending.then(operation, operation);
+    pending = release ? null : result;
+    return result;
+  }
+
+  function savepoint(method: PgTransaction["createSavepoint"]) {
+    if (method) return (name: string) => run(() => method.call(tx, name));
+  }
+
+  return {
+    provider: tx.provider,
+    adapterName: tx.adapterName,
+    options: tx.options,
+    queryRaw: query => run(() => tx.queryRaw(query)),
+    executeRaw: query => run(() => tx.executeRaw(query)),
+    createSavepoint: savepoint(tx.createSavepoint),
+    rollbackToSavepoint: savepoint(tx.rollbackToSavepoint),
+    releaseSavepoint: savepoint(tx.releaseSavepoint),
+    commit: () => run(() => tx.commit(), true),
+    rollback: () => run(() => tx.rollback(), true),
+  };
+}
+
+function pooledAdapter(adapter: PgAdapter): Pick<PgAdapter, keyof PgAdapter> {
+  return {
+    provider: adapter.provider,
+    adapterName: adapter.adapterName,
+    queryRaw: query => adapter.queryRaw(query),
+    executeRaw: query => adapter.executeRaw(query),
+    executeScript: script => adapter.executeScript(script),
+    startTransaction: async isolation => orderedTransaction(await adapter.startTransaction(isolation)),
+    getConnectionInfo: () => adapter.getConnectionInfo(),
+    underlyingDriver: () => adapter.underlyingDriver(),
+    dispose: () => adapter.dispose(),
+  };
+}
+
 /**
  * Shared PrismaPg factory for the Next.js runtime, worker, seed, and recovery CLIs.
  *
@@ -40,11 +89,11 @@ function pgSessionOptions(schema: string): string {
 export function createPrismaPgAdapter(
   connectionString: string,
   poolConfig: Omit<pg.PoolConfig, "connectionString" | "options"> = {},
-): PrismaPg {
+) {
   const resolved = resolveDatabaseConnectionString(connectionString);
   const url = new URL(resolved);
   const schema = parseDatabaseSchema(resolved);
-  return new PrismaPg(
+  const factory = new PrismaPg(
     {
       ...poolConfig,
       connectionString: url.toString(),
@@ -52,4 +101,10 @@ export function createPrismaPgAdapter(
     },
     { schema },
   );
+  return {
+    provider: factory.provider,
+    adapterName: factory.adapterName,
+    connect: () => factory.connect().then(pooledAdapter),
+    connectToShadowDb: () => factory.connectToShadowDb().then(pooledAdapter),
+  } as const;
 }

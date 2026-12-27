@@ -1,5 +1,4 @@
 import { PrismaClient } from "@prisma/client";
-import type { PrismaPg } from "@prisma/adapter-pg";
 
 import { config } from "@/lib/config/env";
 import { poolOption, prismaPoolSize } from "@/lib/db/connection-budget";
@@ -16,7 +15,7 @@ export function isUniqueViolation(error: unknown): boolean {
 
 declare global {
   var __appPrisma__: PrismaClient | undefined;
-  var __appPrismaAdapter__: PrismaPg | undefined;
+  var __appPrismaAdapter__: ReturnType<typeof createPrismaPgAdapter> | undefined;
 }
 
 function getPrismaAdapter() {

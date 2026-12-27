@@ -1,9 +1,54 @@
 // @vitest-environment node
-import { describe, expect, it } from "vitest";
+import type { ClientBase } from "pg";
+import { describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
+import { createPrismaPgAdapter } from "../pg-adapter";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("PostgreSQL adapter transactions", () => {
+  it("queues statements and release behind a blocked query while a second transaction can proceed", async () => {
+    assertDisposableTestDatabase();
+    const clients: ClientBase[] = [];
+    const adapter = await createPrismaPgAdapter(process.env.DATABASE_URL!, {
+      max: 2, onConnect: client => { clients.push(client); },
+    }).connect();
+    const statement = (sql: string) => ({ sql, args: [], argTypes: [] });
+    const lock = statement("SELECT pg_advisory_xact_lock(1)");
+    try {
+      const holder = await adapter.startTransaction();
+      try {
+        await holder.executeRaw(lock);
+        const tx = await adapter.startTransaction();
+        const sent = vi.spyOn(clients[1]!, "query");
+        // With usePhantomQuery=false Prisma submits the SQL before it returns the connection.
+        const batch = Promise.allSettled([
+          tx.executeRaw(lock),
+          tx.createSavepoint!("recover"),
+          tx.executeRaw(statement("SELECT 1/0")),
+          tx.rollbackToSavepoint!("recover"),
+          tx.queryRaw(statement("SELECT 42")),
+          tx.releaseSavepoint!("recover"),
+          tx.executeRaw(statement("COMMIT")),
+          tx.commit(),
+        ]);
+        await holder.queryRaw(statement("SELECT 1"));
+        const callsWhileBlocked = sent.mock.calls.length;
+        const releasedWhileBlocked = adapter.underlyingDriver().idleCount;
+        await holder.executeRaw(statement("ROLLBACK"));
+        const results = await batch;
+        expect(callsWhileBlocked).toBe(1);
+        expect(releasedWhileBlocked).toBe(0);
+        expect(results.filter(result => result.status === "rejected")).toEqual([results[2]]);
+        expect(results[4]).toMatchObject({ status: "fulfilled", value: { rows: [[42]] } });
+        await expect(tx.queryRaw(statement("SELECT 1"))).rejects.toThrow(/closed/);
+      } finally {
+        await holder.rollback();
+      }
+    } finally {
+      await adapter.dispose();
+    }
+  });
+
   it("reads related rows across a split bulk insert and rolls back every batch together", async () => {
     assertDisposableTestDatabase();
     const id = "bulk-transaction";
