@@ -4,7 +4,7 @@
  */
 import type { Permission } from "@/lib/auth/rbac";
 import type { BackupSetup } from "@/lib/backup/service";
-import { operationTaskHref, serverDetailsHref } from "@/lib/ui/deep-links";
+import { backupRecordHref, operationTaskHref, serverDetailsHref } from "@/lib/ui/deep-links";
 
 export type SetupChecklistItemId =
   | "servers"
@@ -58,7 +58,7 @@ function backupStep({ backupSetup, canReadTasks }: SetupChecklistInput): SetupCh
   if (!backupSetup) return { id: "backupUnavailable", permission: "backup:read", done: false, href: "/backups" };
   const { activeSchedule, backupId, failedBackupId, backupRunning, drill } = backupSetup;
   if (backupRunning && (!backupId || failedBackupId)) return { ...create, id: "backupRunning", href: "/backups" };
-  if (failedBackupId) return { ...create, id: "backupFailed", href: `/backups#backup-${encodeURIComponent(failedBackupId)}` };
+  if (failedBackupId) return { ...create, id: "backupFailed", href: backupRecordHref(failedBackupId) };
   if (drill?.outcome === "failed" || drill?.outcome === "running") {
     return {
       ...restore,
@@ -72,7 +72,7 @@ function backupStep({ backupSetup, canReadTasks }: SetupChecklistInput): SetupCh
   return {
     ...restore,
     id: drill?.outcome === "checked" ? "backupImport" : "backupDrill",
-    href: `/backups#backup-${encodeURIComponent(backupId)}`,
+    href: backupRecordHref(backupId),
   };
 }
 

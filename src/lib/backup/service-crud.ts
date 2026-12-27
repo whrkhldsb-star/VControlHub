@@ -100,6 +100,18 @@ export async function listCompletedBackupOptions(session: Pick<SessionPayload, "
   return { backups, nextCursor: rows.length > 100 ? backups.at(-1)?.id ?? null : null };
 }
 
+/** The fragment alone cannot reveal a backup which is beyond the first page. */
+export async function backupRecordPage(session: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">, id: string, pageSize: number) {
+  const { sql } = backupRecordScope(session);
+  const [row] = await prisma.$queryRaw<Array<{ newer: bigint }>>`
+    SELECT count(*) AS newer FROM backup_records
+    WHERE (${sql}) AND ("createdAt", id) > (
+      SELECT "createdAt", id FROM backup_records WHERE id = ${id} AND (${sql})
+    )
+  `;
+  return Math.floor(Number(row!.newer) / pageSize) + 1;
+}
+
 export async function listBackupRecords(session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">, take = 500, skip = 0) {
   const rows = prisma.backupRecord.findMany({
     where: backupRecordScope(session).where,

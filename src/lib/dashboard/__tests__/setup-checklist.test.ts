@@ -106,8 +106,8 @@ describe("buildSetupChecklist", () => {
     expect(step({ activeSchedule: false })).toMatchObject({ id: "backupSchedule", done: false, permission: "backup:create" });
     expect(step({ ...empty, activeSchedule: true })).toMatchObject({ id: "backupCreate", href: "/backups#create", done: false });
     expect(step({ ...empty, backupRunning: true })).toMatchObject({ id: "backupRunning", done: false });
-    expect(step({ failedBackupId: "b/1" })).toMatchObject({ id: "backupFailed", href: "/backups#backup-b%2F1" });
-    expect(step({ drill: null })).toMatchObject({ id: "backupDrill", href: "/backups#backup-backup-1", permission: "backup:restore" });
+    expect(step({ failedBackupId: "b/1" })).toMatchObject({ id: "backupFailed", href: "/backups?record=b%2F1#backup-b%2F1" });
+    expect(step({ drill: null })).toMatchObject({ id: "backupDrill", href: "/backups?record=backup-1#backup-backup-1", permission: "backup:restore" });
     expect(step({ drill: { id: "d", outcome: "missing" } })).toMatchObject({ id: "backupDrill", done: false });
     expect(step({ drill: { id: "d", outcome: "checked" } })).toMatchObject({ id: "backupImport", done: false });
     expect(step({ drill: { id: "d", outcome: "running" } })).toMatchObject({ id: "backupDrillRunning", done: false });

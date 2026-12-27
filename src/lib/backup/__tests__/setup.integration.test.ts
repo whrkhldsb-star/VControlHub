@@ -4,6 +4,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 import { getBackupSetup } from "../setup";
+import { backupRecordPage } from "../service-crud";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("backup setup on the dashboard", () => {
   const prefix = randomUUID();
@@ -23,6 +24,20 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("backup setu
       id: prefix, username: prefix, passwordHash: "test", status: "ACTIVE", mustChangePassword: false,
       roles: { create: { roleId: admin.id } },
     } });
+  });
+
+  it("locates the visible page using the same time and ID tie-break as the record list", async () => {
+    const teamId = randomUUID();
+    await prisma.team.create({ data: { id: teamId, slug: teamId, name: teamId } });
+    const session = { ...account, currentTeamId: teamId, roles: [] };
+    const record = { teamId, type: "FILES", filePath: "fixture", createdAt: time(0), status: "COMPLETED" };
+    await prisma.backupRecord.createMany({ data: [
+      ...["a", "b", "c", "d"].map(id => ({ ...record, id: teamId + id })),
+      { ...record, id: teamId + "other", teamId: other, createdAt: time(-1) },
+    ] });
+    expect(await backupRecordPage(session, teamId + "b", 2)).toBe(2);
+    expect(await backupRecordPage(session, teamId + "c", 2)).toBe(1);
+    expect(await backupRecordPage(session, teamId + "other", 2)).toBe(1);
   });
 
   it("requires a live schedule owner and an enabled, visible server for a VPS schedule", async () => {

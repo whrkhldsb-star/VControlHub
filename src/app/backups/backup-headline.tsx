@@ -3,7 +3,7 @@ import { formatBackupSize, type BackupHeadline } from "@/lib/backup/service";
 import { formatDateTime } from "@/lib/datetime/format";
 import type { Locale, TFn } from "@/lib/i18n/core";
 import { getBackupTypeLabel } from "@/lib/i18n/domain-labels";
-import { operationTaskHref } from "@/lib/ui/deep-links";
+import { backupRecordHref, operationTaskHref } from "@/lib/ui/deep-links";
 import { Notice } from "@/components/ui-primitives";
 import { isActiveBackupStatus } from "./backup-status";
 import { BackupDrillButton } from "./backup-drill-button";
@@ -28,7 +28,7 @@ export function BackupHeadlineNotice({ headline, t, locale, canCreate, canRestor
   // A failure already said explains a late schedule whose occurrence came before it.
   const lateShown = late && !(failedSince && failedSince.at >= late.dueAt) ? late : null;
   const warnings = [
-    failedSince ? <>{t(latest ? "backupsPage.headline.failedSince" : "backupsPage.headline.failedOnly", { time: time(failedSince.at) })} <a href={`#backup-${failedSince.id}`} className="underline">{t("backupsPage.headline.seeRecord")}</a></> : null,
+    failedSince ? <>{t(latest ? "backupsPage.headline.failedSince" : "backupsPage.headline.failedOnly", { time: time(failedSince.at) })} <Link href={backupRecordHref(failedSince.id)} className="underline">{t("backupsPage.headline.seeRecord")}</Link></> : null,
     lateShown ? t("backupsPage.headline.late", { name: lateShown.schedule, time: time(lateShown.dueAt) }) : null,
     hostOverdue ? t("backupsPage.headline.hostOverdue", { time: time(hostOverdue) }) : null,
     latest?.offsite === "failed" ? t("backupsPage.headline.offsite.failed") : null,

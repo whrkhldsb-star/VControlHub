@@ -34,6 +34,7 @@ export {
   abandonStalePendingBackupRecords,
   abandonStaleRunningBackupRecords,
   backupArtifactKey,
+  backupRecordPage,
   canCreatePlatformBackup,
   createBackupRecord,
   getBackupRecord,

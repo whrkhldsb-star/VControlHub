@@ -3,6 +3,11 @@
  * GlobalSearch task item, and test emits the exact same query-parameter format.
  */
 
+export function backupRecordHref(id: string): string {
+  const encoded = encodeURIComponent(id);
+  return `/backups?record=${encoded}#backup-${encoded}`;
+}
+
 export function commandRequestHref(requestId: string): string {
   return `/requests?requestId=${encodeURIComponent(requestId)}`;
 }

@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import { backupRecordHref } from "@/lib/ui/deep-links";
 import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { api } from "@/lib/http/api-client";
@@ -269,7 +270,7 @@ export function ScheduleBackupForm() {
                     {s.lastBackup ? (
                       <p className={cn("mt-1 text-xs", s.lastBackup.status === "FAILED" ? "text-[var(--danger)]" : "text-[var(--text-muted)]")} data-testid="schedule-last-backup">
                         {t("backupsPage.schedule.lastBackup", { state: lastBackupState(t, s.lastBackup), time: formatDateTime(s.lastBackup.createdAt, locale) })}{" "}
-                        <Link href={`/backups#backup-${s.lastBackup.id}`} className="underline">{t("backupsPage.schedule.openBackup")}</Link>
+                        <Link href={backupRecordHref(s.lastBackup.id)} className="underline">{t("backupsPage.schedule.openBackup")}</Link>
                       </p>
                     ) : s.lastResult && (
                       <p className="mt-1 line-clamp-2 text-xs text-[var(--text-muted)]">{t("backupsPage.schedule.lastResult", { result: s.lastResult })}</p>

@@ -38,7 +38,7 @@ describe("the line at the top of the backups page", () => {
     const line = show({ failedSince: { id: "b2", at: new Date("2026-12-23T19:05:00Z") }, late: { schedule: "每日完整备份", dueAt: new Date("2026-12-23T19:00:00Z") } });
     expect(line).toHaveAttribute("data-backup-headline", "warning");
     expect(line).toHaveTextContent("之后 2026/12/24 03:05:00 有一次备份失败。");
-    expect(screen.getByRole("link", { name: "查看记录" })).toHaveAttribute("href", "#backup-b2");
+    expect(screen.getByRole("link", { name: "查看记录" })).toHaveAttribute("href", "/backups?record=b2#backup-b2");
     // The failure is why the schedule's backup is missing: said once.
     expect(line).not.toHaveTextContent("该有的备份还没有成功");
   });

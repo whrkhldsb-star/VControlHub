@@ -1,6 +1,6 @@
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { requirePagePermission } from "@/lib/auth/page-guard";
-import { buildBackupRestoreCommand, buildPortableBackupCommand, formatBackupSize, getBackupHeadline, isBackupType, latestBackupDrills, listBackupRecords, listCompletedBackupOptions, resolveBackupPath, summarizeBackupPolicy } from "@/lib/backup/service";
+import { backupRecordPage, buildBackupRestoreCommand, buildPortableBackupCommand, formatBackupSize, getBackupHeadline, isBackupType, latestBackupDrills, listBackupRecords, listCompletedBackupOptions, resolveBackupPath, summarizeBackupPolicy } from "@/lib/backup/service";
 import { getLocalStorageBackupCoverage, type LocalStorageBackupCoverage } from "@/lib/backup/coverage";
 import { DELETABLE_BACKUP_STATUSES } from "@/lib/backup/record-actions";
 import { config } from "@/lib/config/env";
@@ -133,7 +133,7 @@ function BackupRecords({ backups, totalRecords, canCreate, canRestore, drills, t
   );
 }
 
-export default async function BackupsPage({ searchParams }: { searchParams?: Promise<{ page?: string }> }) {
+export default async function BackupsPage({ searchParams }: { searchParams?: Promise<{ page?: string; record?: string }> }) {
   const locale = await getServerLocale();
   const t: TFn = (key, vars) => translate(key, locale, vars);
   const session = await requirePagePermission("backup:read", { redirectTo: "/backups" });
@@ -142,8 +142,11 @@ export default async function BackupsPage({ searchParams }: { searchParams?: Pro
   const canReadServers = sessionHasPermission(session, "server:read");
   const canReadTasks = sessionHasPermission(session, "task:read");
   const canManageSettings = sessionHasPermission(session, "user:manage");
-  const page = Math.max(1, Math.min(1_000_000, Number.parseInt((await searchParams)?.page ?? "", 10) || 1));
+  const params = await searchParams;
   const pageSize = 20;
+  const page = typeof params?.record === "string" && params.record
+    ? await backupRecordPage(session, params.record, pageSize)
+    : Math.max(1, Math.min(1_000_000, Number.parseInt(params?.page ?? "", 10) || 1));
   const [records, completed, offsiteState, coverageState, headline] = await Promise.all([
     listBackupRecords(session, pageSize + 1, (page - 1) * pageSize),
     canCreate ? listCompletedBackupOptions(session) : null,

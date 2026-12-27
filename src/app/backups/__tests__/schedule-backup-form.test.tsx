@@ -157,7 +157,7 @@ describe("ScheduleBackupForm tells the truth", () => {
     renderWithI18n(<ScheduleBackupForm />, { locale: "zh" });
     const line = await screen.findByTestId("schedule-last-backup");
     expect(line).toHaveTextContent(state);
-    expect(within(line).getByRole("link", { name: "查看这条备份" })).toHaveAttribute("href", "/backups#backup-bak_1");
+    expect(within(line).getByRole("link", { name: "查看这条备份" })).toHaveAttribute("href", "/backups?record=bak_1#backup-bak_1");
     // Not only that one was queued.
     expect(screen.queryByText(/已触发备份/)).toBeNull();
   });
