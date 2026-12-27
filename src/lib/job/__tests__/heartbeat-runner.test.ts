@@ -5,6 +5,57 @@ import { LeaseLostError, runWithLeaseHeartbeat } from "../heartbeat-runner";
 describe("runWithLeaseHeartbeat", () => {
   afterEach(() => { vi.useRealTimers(); });
 
+  it("never dispatches from an already expired claim, even without an initial renewal", async () => {
+    vi.useFakeTimers();
+    const run = vi.fn(async () => "too late");
+    await expect(runWithLeaseHeartbeat({
+      jobId: "expired", leaseMs: 30_000, leaseExpiresAt: new Date(),
+      heartbeat: async () => ({ count: 1 }), run,
+    })).rejects.toBeInstanceOf(LeaseLostError);
+    expect(run).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("does not dispatch after a shorter replacement lease has expired during its first write", async () => {
+    vi.useFakeTimers();
+    const acknowledgement = Promise.withResolvers<{ count: number }>();
+    const run = vi.fn(async () => "too late");
+    const outcome = runWithLeaseHeartbeat({
+      jobId: "shortened", leaseMs: 30_000, leaseExpiresAt: new Date(Date.now() + 120_000),
+      renewOnStart: true, heartbeat: () => acknowledgement.promise, run,
+    }).catch(error => error);
+    await vi.advanceTimersByTimeAsync(30_001);
+    acknowledgement.resolve({ count: 1 });
+    expect(await outcome).toBeInstanceOf(LeaseLostError);
+    expect(run).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("deducts renewal latency even when the wall clock moves backwards during a heartbeat", async () => {
+    vi.useFakeTimers();
+    const started = Promise.withResolvers<AbortSignal>();
+    const done = Promise.withResolvers<void>();
+    const acknowledgement = Promise.withResolvers<{ count: number }>();
+    const heartbeat = vi.fn(() => new Promise<unknown>(() => {})).mockReturnValueOnce(acknowledgement.promise);
+    const outcome = runWithLeaseHeartbeat({
+      jobId: "clock-reset", leaseMs: 30_000, heartbeat,
+      run(signal) { started.resolve(signal); return done.promise; },
+    }).catch(error => error);
+    const signal = await started.promise;
+    await vi.advanceTimersByTimeAsync(12_000);
+    vi.setSystemTime(Date.now() - 90_000);
+    acknowledgement.resolve({ count: 1 });
+    // The acknowledged write began at 10s. The next one never answers.
+    await vi.advanceTimersByTimeAsync(27_999);
+    expect(signal.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    done.resolve();
+    expect(await outcome).toBeInstanceOf(LeaseLostError);
+    expect(signal.aborted).toBe(true);
+    expect(heartbeat).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("aborts at lease expiry even when the database heartbeat never returns", async () => {
     vi.useFakeTimers();
     let signal!: AbortSignal;
