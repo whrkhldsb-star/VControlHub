@@ -32,7 +32,7 @@ const SURFACES: Record<string, readonly string[]> = {
     "sync-schedule-worker", "target-auth",
   ],
   system: [
-    "build-info", "config-format", "config-schema", "export-serialization", "export-service", "export-step-up", "import-actor", "import-failure", "import-issue-text",
+    "config-format", "config-schema", "export-serialization", "export-service", "export-step-up", "import-actor", "import-failure", "import-issue-text",
     "import-service", "platform-admin",
   ],
   "system-health": ["service"],

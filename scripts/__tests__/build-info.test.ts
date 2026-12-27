@@ -2,7 +2,7 @@ import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { runningBuildLabel } from "@/lib/system/build-info";
+import { runningBuildLabel } from "@/lib/runtime/build-info";
 import { buildCommit, recordBuild } from "../lib/build-info.mjs";
 
 it("keeps the published build identity when the checkout advances", async () => {

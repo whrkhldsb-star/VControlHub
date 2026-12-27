@@ -8,7 +8,7 @@ import { isGlobalTeamManager } from "@/lib/auth/team-scope";
 import { listAllServerPickerOptions } from "@/lib/server/option-pages";
 
 import { UnifiedSettingsPageClient } from "./unified-settings-page-client";
-import { runningBuildLabel } from "@/lib/system/build-info";
+import { runningBuildLabel } from "@/lib/runtime/build-info";
 import { PageShell } from "@/components/page-shell";
 
 export const dynamic = "force-dynamic";

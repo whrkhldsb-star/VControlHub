@@ -9,7 +9,7 @@ import { getWorkerRuntimeHealth } from "@/lib/workers/runtime-health";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { serverTeamWhere, activeCustomerTeamWhere, isGlobalTeamManager, type TeamSession } from "@/lib/auth/team-scope";
 import { processAccount } from "@/lib/runtime/platform-paths";
-import { runningBuildLabel } from "@/lib/system/build-info";
+import { runningBuildLabel } from "@/lib/runtime/build-info";
 import { runHealthCheckCommand } from "./command-runner";
 import { unwritableDataDirectories } from "./data-directories";
 import { databaseConnectionRoom } from "./database-connections";
