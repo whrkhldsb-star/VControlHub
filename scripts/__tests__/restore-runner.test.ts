@@ -159,6 +159,25 @@ describe("restore runner destination and preflight", () => {
     expect(restoredRuntime).not.toContain("old-key");
   });
 
+  it.skipIf(posixOnly)("migrates with the installed recovery key when there is no runtime file", async () => {
+    const local = path.join(target, ".env.local");
+    const db = "postgresql://tester@127.0.0.1/audit_target";
+    await writeFile(local, `DATABASE_URL=${db}\nENCRYPTION_KEY=previous\n`);
+    await writeFile(path.join(source, ".env.local"), "DATABASE_URL=postgresql://archive/source\nENCRYPTION_KEY=recovered\n");
+    await runFile(resolveLocalTarBinary(), ["-czf", archive, "-C", source, "."]);
+    for (const dir of ["scripts", "prisma/migrations"]) await mkdir(path.join(target, dir), { recursive: true });
+    await writeFile(path.join(target, "scripts/release-migrate.mjs"), `
+      import { writeFileSync } from "node:fs";
+      writeFileSync("migration.json", JSON.stringify({
+        database: process.env.DATABASE_URL, recovered: process.env.ENCRYPTION_KEY === "recovered",
+      }));
+    `);
+    await runFile(process.execPath, [runner, "full", archive, "all", target], {
+      env: { ...env, ENV_FILE: local, RUNTIME_ENV_FILE: "", APP_USER: os.userInfo().username, ENCRYPTION_KEY: "previous" },
+    });
+    expect(JSON.parse(await readFile(path.join(target, "migration.json"), "utf8"))).toEqual({ database: db, recovered: true });
+  });
+
   it.skipIf(posixOnly)("rejects a multiline recovery key before changing the target database or files", async () => {
     const previous = "DATABASE_URL=postgresql://tester@127.0.0.1/audit_target\nENCRYPTION_KEY=original\n";
     await writeFile(path.join(target, ".env.local"), previous);

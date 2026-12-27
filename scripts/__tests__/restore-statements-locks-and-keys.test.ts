@@ -138,10 +138,10 @@ describe("AW6 restore and retention boundaries", () => {
       const fresh = createBackupKeyCheck("runtime-private");
       expect(fresh.salt).not.toBe(encryptionKeyCheck.salt);
       expect(fresh.digest).not.toBe(encryptionKeyCheck.digest);
-      await expect(prepareRecoveryEnvironment(dir, dir, true, { encryptionKeyCheck })).resolves.toBeUndefined();
+      await expect(prepareRecoveryEnvironment(dir, dir, true, { encryptionKeyCheck })).resolves.toBe("runtime-private");
       await expect(prepareRecoveryEnvironment(dir, dir, true, { encryptionKeyCheck: { ...fresh, digest: "0".repeat(64) } })).rejects.toThrow("ENCRYPTION_KEY");
       await writeFile(path.join(dir, ".env.local"), "ENCRYPTION_KEY=runtime-private");
-      await expect(prepareRecoveryEnvironment(dir, dir, true)).resolves.toBeUndefined();
+      await expect(prepareRecoveryEnvironment(dir, dir, true)).resolves.toBe("runtime-private");
     } finally { await rm(dir, { recursive: true, force: true }); }
   });
   it.each([".env.runtime", "worker.env"])("checks both native target keys before a database-only restore using %s", async name => {
@@ -159,9 +159,56 @@ describe("AW6 restore and retention boundaries", () => {
       await writeFile(path.join(target, name), "ENCRYPTION_KEY=different");
       await expect(check()).rejects.toThrow("Backups made before rotation need the old key");
       await writeFile(path.join(target, name), "ENCRYPTION_KEY=original");
-      await expect(check()).resolves.toBeUndefined();
+      await expect(check()).resolves.toBe("original");
     } finally {
       await rm(staging, { recursive: true, force: true });
+      await rm(target, { recursive: true, force: true });
+    }
+  });
+  it.each(["ENV_FILE", "RUNTIME_ENV_FILE"])("requires a matching key in a custom %s before publishing a FULL restore", async setting => {
+    const root = await mkdtemp(path.join(tmpdir(), "restore-custom-"));
+    const staging = path.join(root, "staging");
+    const target = path.join(root, "app");
+    const external = path.join(root, "external.env");
+    vi.stubEnv("VCONTROLHUB_DEPLOY_MODE", "native");
+    vi.stubEnv("ENV_FILE", setting === "ENV_FILE" ? external : ".env.local");
+    vi.stubEnv("RUNTIME_ENV_FILE", setting === "RUNTIME_ENV_FILE" ? "../external.env" : ".env.runtime");
+    const prepare = async () => {
+      await writeFile(path.join(staging, ".env.local"), "ENCRYPTION_KEY=source-private");
+      return prepareRecoveryEnvironment(staging, target, true);
+    };
+    try {
+      await Promise.all([mkdir(target), mkdir(staging)]);
+      await writeFile(path.join(target, ".env.local"), "ENCRYPTION_KEY=destination-private");
+      await writeFile(external, "ENCRYPTION_KEY=destination-private");
+      const refusal = await prepare().then(() => "", (error: Error) => error.message);
+      expect(refusal).toContain("custom " + setting);
+      expect(refusal).not.toMatch(/source-private|destination-private/);
+      expect(await readFile(external, "utf8")).toBe("ENCRYPTION_KEY=destination-private");
+      await writeFile(external, "ENCRYPTION_KEY=source-private");
+      await expect(prepare()).resolves.toBe("source-private");
+      expect(await readFile(path.join(staging, ".env.local"), "utf8")).toBe("ENCRYPTION_KEY='source-private'");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+  it("checks a process-only key when the archive has no environment file to restore", async () => {
+    const target = await mkdtemp(path.join(tmpdir(), "restore-process-"));
+    const staging = path.join(target, "staging");
+    vi.stubEnv("VCONTROLHUB_DEPLOY_MODE", "native");
+    vi.stubEnv("ENV_FILE", "");
+    vi.stubEnv("RUNTIME_ENV_FILE", "");
+    vi.stubEnv("DATABASE_URL", "postgresql://fixture@localhost/target");
+    const prepare = async (key: string) => {
+      vi.stubEnv("ENCRYPTION_KEY", key);
+      await writeFile(path.join(staging, "recovery-encryption-key.json"), JSON.stringify({ version: 1, key: "original" }));
+      return prepareRecoveryEnvironment(staging, target, true);
+    };
+    try {
+      await mkdir(staging);
+      await expect(prepare("different")).rejects.toThrow("process environment");
+      await expect(prepare("original")).resolves.toBe("original");
+    } finally {
       await rm(target, { recursive: true, force: true });
     }
   });

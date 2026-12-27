@@ -7,7 +7,7 @@
  *   node scripts/restore.mjs files <files.tar.gz> <appDir>
  *   node scripts/restore.mjs full <full.tar.gz> <all|database|files> <appDir>
  *
- * Env: APP_DIR, ENV_FILE (relative to the target installation, default .env.local),
+ * Env: APP_DIR, ENV_FILE and RUNTIME_ENV_FILE (relative to the installation, default .env.local and .env.runtime),
  *      CONFIRM_RESTORE=1 (every component is destructive), PG_INSTALL_DIR, TAR_BIN,
  *      RESTORE_DATABASE_KEY_SHA256 (files only, when installing the key for a separately restored database),
  *      VCONTROLHUB_SERVICE_UNITS (systemd units that must be stopped; default
@@ -65,7 +65,7 @@ import {
 import { restoreDumpChecks, triggerFunctions } from "./lib/dump-filter.mjs";
 import { psqlSupportsRestrict } from "./lib/dump-lines.mjs";
 import { acquireComposeLock, acquireRestoreLock } from "./lib/restore-lock.mjs";
-import { loadEnvFile, prepareRecoveryEnvironment, runtimeEnvPath } from "./lib/restore-environment.mjs";
+import { loadEnvFile, loadRuntimeEnv, prepareRecoveryEnvironment } from "./lib/restore-environment.mjs";
 import { applyStagedFiles, pathExists, recoverFileOverlays, targetEnvPath } from "./lib/restore-file-overlay.mjs";
 
 const { log } = makeLogger("restore");
@@ -136,7 +136,7 @@ async function assertPlatformServicesStopped(appDir) {
     return;
   }
   const env = configured === undefined ? await readEnvFile(targetEnvPath(appDir)) : null;
-  const runtime = configured === undefined && !process.env.SERVICE_PREFIX ? await readEnvFile(runtimeEnvPath(appDir)) : null;
+  const runtime = configured === undefined && !process.env.SERVICE_PREFIX ? await loadRuntimeEnv(appDir) : null;
   const inventory = configured === undefined ? restoreServiceUnits(restorePrefix(runtime, env)) : null;
   const units = inventory ? inventory.services : configured.split(/[\s,]+/).filter(Boolean);
   if (units.length === 0) fail(`VCONTROLHUB_SERVICE_UNITS is empty. List the platform's systemd units. ${NON_SYSTEMD_HINT}`);
@@ -316,7 +316,7 @@ async function prepareDatabaseRestore(appDir, { importing = false } = {}) {
   const { connArgs, childEnv } = pgConnection(env);
   let appUser;
   if (importing) {
-    const runtime = await readEnvFile(runtimeEnvPath(appDir));
+    const runtime = await loadRuntimeEnv(appDir);
     const systemd = process.platform !== "win32" && process.env.VCONTROLHUB_SERVICE_UNITS?.trim().toLowerCase() !== "none";
     appUser = await resolveRestoreAppUser({
       explicit: process.env.APP_USER, runtime, env: envFile, prefix: restorePrefix(runtime, envFile), systemd, uid: process.getuid?.(),
@@ -407,17 +407,17 @@ async function stageFiles(archive, appDir, parent, plan, installKey = false) {
   const inspected = plan ?? await inspectArchive(archive);
   for (const root of inspected.externalRoots) log(`External data retained in the archive: ${root}`);
   await extractRestoreFiles(archive, staging, inspected);
-  await prepareRecoveryEnvironment(staging, appDir, installKey, inspected);
-  return staging;
+  const recoveryKey = await prepareRecoveryEnvironment(staging, appDir, installKey, inspected);
+  return { staging, recoveryKey };
 }
 
 async function restoreFiles(archive, appDir, databaseTarget, plan) {
   const parent = await fs.mkdtemp(path.join(os.tmpdir(), "vch-restore-files-"));
   try {
-    const staged = await stageFiles(archive, appDir, parent, plan);
+    const { staging } = await stageFiles(archive, appDir, parent, plan);
     await assertPlatformServicesStopped(appDir);
     await assertNoOtherDatabaseClients(databaseTarget);
-    await applyStagedFiles(staged, appDir);
+    await applyStagedFiles(staging, appDir);
   } finally {
     await fs.rm(parent, { recursive: true, force: true });
   }
@@ -433,7 +433,7 @@ async function restoreFiles(archive, appDir, databaseTarget, plan) {
  * without migrations is not an installation (a restore into a scratch
  * directory): say what to run instead.
  */
-async function upgradeRestoredDatabase({ childEnv, appDir, appUser }) {
+async function upgradeRestoredDatabase({ childEnv, appDir, appUser }, recoveryKey) {
   const releaseMigrate = path.join(appDir, "scripts", "release-migrate.mjs");
   const migrations = path.join(appDir, "prisma", "migrations");
   const manual = `run "node scripts/release-migrate.mjs --seed" as the service user in the installation directory before starting the platform`;
@@ -442,12 +442,13 @@ async function upgradeRestoredDatabase({ childEnv, appDir, appUser }) {
     return;
   }
   try {
-    const runtimeEnv = (await readEnvFile(runtimeEnvPath(appDir))) ?? {};
+    // childEnv predates the file overlay. Pin the verified key as well as the import's connection.
+    const env = { ...childEnv, ...await loadRuntimeEnv(appDir), DATABASE_URL: childEnv.DATABASE_URL };
+    if (recoveryKey !== undefined) env.ENCRYPTION_KEY = recoveryKey;
     // Never retry as root if the privilege drop fails.
     const [binary, argv] = restoreNodeInvocation([releaseMigrate, "--seed"], appUser, process.getuid?.());
     log("Applying this installation's release migration to the restored database");
-    // Pin the installer's runtime environment to the restored database.
-    await runBinary(binary, argv, { cwd: appDir, env: { ...childEnv, ...runtimeEnv, DATABASE_URL: childEnv.DATABASE_URL } });
+    await runBinary(binary, argv, { cwd: appDir, env });
   } catch (error) {
     fail(`DATABASE RESTORED, NOT UPGRADED: ${error instanceof Error ? error.message : String(error)}. The restored schema may be older than this installation: ${manual}.`);
   }
@@ -536,21 +537,21 @@ async function runRestore(component, archive, componentArg, targetDir) {
       // Even a database-only import from a FULL archive must verify its key.
       // Extract only key material for that case, not the full file tree.
       const keyOnly = { ...plan, databaseOnly: true, files: new Set([...ENV_MEMBERS, RECOVERY_KEY_MEMBER]), history: null };
-      const stagedFiles = await stageFiles(archive, targetDir, staging, which === "all" ? plan : keyOnly, true);
+      const staged = await stageFiles(archive, targetDir, staging, which === "all" ? plan : keyOnly, true);
       await restoreDatabase(databaseDump, databaseTarget);
-      if (which === "all" && stagedFiles) {
+      if (which === "all") {
         try {
           // The database transaction proved nothing else was connected when it
           // started; prove it again before the file phase, which no table lock
           // protects.
           await assertPlatformServicesStopped(targetDir);
           await assertNoOtherDatabaseClients(databaseTarget);
-          await applyStagedFiles(stagedFiles, targetDir);
+          await applyStagedFiles(staged.staging, targetDir);
         } catch (error) {
-          fail(`PARTIAL RESTORE: the database was restored but copying files into ${targetDir} failed (${error instanceof Error ? error.message : String(error)}). Restore the pre-restore safety snapshot or re-run a files-only restore.`);
+          fail(`PARTIAL RESTORE: the database was restored but copying files into ${targetDir} failed (${error instanceof Error ? error.message : String(error)}). Keep services stopped. Restore the safety snapshot or fix the file error and repeat the full restore to install the backup key and run migrations.`);
         }
       }
-      await upgradeRestoredDatabase(databaseTarget);
+      await upgradeRestoredDatabase(databaseTarget, staged.recoveryKey);
     } finally {
       await fs.rm(staging, { recursive: true, force: true }).catch(() => undefined);
     }

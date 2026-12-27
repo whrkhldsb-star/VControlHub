@@ -1,10 +1,14 @@
 // @vitest-environment node
 import { readFileSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { COMPOSE_DATABASE_URL_PLACEHOLDER, resolveDatabaseConnectionString } from "@/lib/config/connection-string";
 import { pgConnection, pgDumpSchemaArgs, resolveComposeDatabaseUrl, stableInstallRoot } from "../lib/backup-common.mjs";
 import { createPsqlMetaCommandFilter } from "../lib/dump-filter.mjs";
+import { prepareRecoveryEnvironment } from "../lib/restore-environment.mjs";
+import { applyStagedFiles } from "../lib/restore-file-overlay.mjs";
 
 const root = process.cwd();
 const readText = (rel: string) => readFileSync(path.join(root, rel), "utf8");
@@ -146,11 +150,28 @@ describe("Backup isolation and installation environments", () => {
       expect(readText("scripts/backup.mjs")).toContain("stableInstallRoot(APP_DIR)");
     });
 
-    it("merges ENCRYPTION_KEY into installRoot/.env.local's own contents", () => {
-      const src = readText("scripts/lib/restore-environment.mjs");
-      expect(src).toContain('const rootEnvPath = path.join(installRoot, ".env.local")');
-      expect(src).toContain("setRecoveryKey(previousRoot");
-      expect(src).not.toContain("await fs.copyFile(stagedEnvLocal");
+    it("merges the recovered key independently into the running release and canonical configuration", async () => {
+      const install = await mkdtemp(path.join(tmpdir(), "restore-root-"));
+      const app = path.join(install, ".vch-releases", "current");
+      const staging = path.join(install, "staging");
+      const local = path.join(install, ".env.local");
+      vi.stubEnv("ENV_FILE", local);
+      vi.stubEnv("RUNTIME_ENV_FILE", ".env.runtime");
+      vi.stubEnv("VCONTROLHUB_DEPLOY_MODE", "native");
+      try {
+        await mkdir(app, { recursive: true });
+        await mkdir(staging);
+        await writeFile(local, "PORT=4020\nENCRYPTION_KEY=old");
+        await writeFile(path.join(app, ".env.local"), "PORT=4010\nENCRYPTION_KEY=old");
+        await writeFile(path.join(staging, ".env.local"), "PORT=4000\nENCRYPTION_KEY=recovered");
+        await expect(prepareRecoveryEnvironment(staging, await realpath(app), true)).resolves.toBe("recovered");
+        await applyStagedFiles(staging, app);
+        expect(await readFile(local, "utf8")).toBe("PORT=4020\nENCRYPTION_KEY='recovered'");
+        expect(await readFile(path.join(app, ".env.local"), "utf8")).toBe("PORT=4010\nENCRYPTION_KEY='recovered'");
+      } finally {
+        vi.unstubAllEnvs();
+        await rm(install, { recursive: true, force: true });
+      }
     });
   });
 });

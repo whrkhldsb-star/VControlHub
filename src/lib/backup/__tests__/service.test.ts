@@ -380,15 +380,19 @@ describe("backup service", () => {
     expect(result.stdout.includes("start tenant-backup.timer")).toBe(state === "active");
   });
 
-  it("passes the explicitly configured account to the offline restore command", async () => {
+  it("passes the configured account and runtime file to the offline restore command", async () => {
     vi.stubEnv("APP_USER", "tenant's-account");
     vi.stubEnv("SERVICE_PREFIX", "tenant-console");
+    vi.stubEnv("RUNTIME_ENV_FILE", "settings/tenant's runtime.env");
     try {
       const { commands } = await prepareOfflineRestore({ id: "bak1", projectRoot: "/opt/app" });
-      if (process.platform === "win32") expect(commands.restore).toContain("$env:APP_USER='tenant''s-account'; ");
-      else {
+      if (process.platform === "win32") {
+        expect(commands.restore).toContain("$env:APP_USER='tenant''s-account'; ");
+        expect(commands.restore).toContain("$env:RUNTIME_ENV_FILE='settings/tenant''s runtime.env'; ");
+      } else {
         expect(commands.restore).toContain("export SERVICE_PREFIX='tenant-console'");
         expect(commands.restore).toContain(`APP_USER='tenant'\\''s-account'`);
+        expect(commands.restore).toContain(`RUNTIME_ENV_FILE='settings/tenant'\\''s runtime.env'`);
       }
     } finally { vi.unstubAllEnvs(); }
   });

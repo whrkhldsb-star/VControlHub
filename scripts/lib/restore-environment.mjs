@@ -3,17 +3,36 @@ import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { ENV_MEMBERS, RECOVERY_KEY_MEMBER } from "./backup-archive.mjs";
-import { isComposeRestore, parseEnvFile, readEnvFile, resolveComposeDatabaseUrl, stableInstallRoot } from "./backup-common.mjs";
+import { isComposeRestore, parseEnvFile, resolveComposeDatabaseUrl, stableInstallRoot } from "./backup-common.mjs";
 import { createBackupKeyCheck, matchesBackupKey, setRecoveryKey } from "./backup-key.mjs";
 import { pathExists, targetEnvPath } from "./restore-file-overlay.mjs";
 
-export const runtimeEnvPath = appDir => path.resolve(appDir, process.env.RUNTIME_ENV_FILE?.trim() || ".env.runtime");
+const runtimeEnvPath = appDir => path.resolve(appDir, process.env.RUNTIME_ENV_FILE?.trim() || ".env.runtime");
+
+async function readOptionalFile(file) {
+  return fs.readFile(file, "utf8").catch(error => {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  });
+}
+
+export async function loadRuntimeEnv(appDir) {
+  return parseEnvFile(await readOptionalFile(runtimeEnvPath(appDir)) ?? "");
+}
+
+// The runner canonicalizes appDir. Absolute configuration paths may still use a Windows short name.
+async function configuredPath(file) {
+  return fs.realpath(file).catch(error => {
+    if (error.code === "ENOENT") return file;
+    throw error;
+  });
+}
 
 /** Unlike backup, a missing explicitly named env file is fatal; without ENV_FILE, an explicit process DATABASE_URL is accepted (e.g. Compose recovery container). */
 export async function loadEnvFile(appDir) {
   const file = targetEnvPath(appDir);
-  const envFile = await readEnvFile(file);
-  if (envFile) return envFile;
+  const content = await readOptionalFile(file);
+  if (content !== null) return parseEnvFile(content);
   if (!process.env.ENV_FILE?.trim() && resolveComposeDatabaseUrl(process.env)) {
     return {};
   }
@@ -59,17 +78,17 @@ export async function prepareRecoveryEnvironment(staging, appDir, installKey, { 
     if (!runtime || !check || !matchesBackupKey(runtime, check)) {
       throw new Error("Cannot verify ENCRYPTION_KEY. Set it in the host Compose .env (or its overriding shell environment) to the key used when this backup was made, including the old key for backups made before rotation. Retry before starting app.");
     }
-    return; // Compose injects the verified host key; container env files are not authoritative.
+    return runtime; // Compose injects the verified host key.
   }
   // Database-only restores and archives without key material retain the target's key.
   if (installKey && (databaseOnly || !key)) {
     if (!check) return;
     const local = (await loadEnvFile(appDir)).ENCRYPTION_KEY ?? process.env.ENCRYPTION_KEY;
-    const runtime = (await readEnvFile(runtimeEnvPath(appDir)))?.ENCRYPTION_KEY ?? local;
+    const runtime = (await loadRuntimeEnv(appDir)).ENCRYPTION_KEY ?? local;
     if (!local || !runtime || !matchesBackupKey(local, check) || (runtime !== local && !matchesBackupKey(runtime, check))) {
       throw new Error("Set ENCRYPTION_KEY in the installation and runtime files to the key used when this backup was made. Backups made before rotation need the old key.");
     }
-    return;
+    return local;
   }
   // A split restore installs archived key material only on explicit request.
   if (!installKey) {
@@ -80,42 +99,51 @@ export async function prepareRecoveryEnvironment(staging, appDir, installKey, { 
     }
   }
   if (!key) return;
+  await stageRecoveryKey(staging, await fs.realpath(appDir), key, sourceMembers, installKey);
+  return key;
+}
+
+async function stageRecoveryKey(staging, appDir, key, sourceMembers, restoringDatabase) {
   // Keep the literal safe for dotenv, systemd and shell-based installations.
   const quote = !key.includes("'") ? "'" : '"';
   if (/[\r\n\0]/.test(key) || (quote === '"' && /["\\$\x60]/.test(key))) {
     throw new Error("Archived ENCRYPTION_KEY requires manual installation before restore");
   }
-  for (const name of ENV_MEMBERS) {
-    const target = path.join(appDir, name);
-    const previous = await fs.readFile(target, "utf8").catch((error) => {
-      if (error.code === "ENOENT") return null;
-      throw error;
-    });
-    const current = previous === null ? undefined : parseEnvFile(previous).ENCRYPTION_KEY;
-    const runtime = name === ".env.local" || name === ".env.runtime";
-    if (current === key || !(sourceMembers.has(name) || current !== undefined || (runtime && previous !== null))) continue;
-    const merged = setRecoveryKey(previous ?? "", quote + key + quote);
-    if (parseEnvFile(merged).ENCRYPTION_KEY !== key) throw new Error(`Cannot merge the encryption key into ${name}`);
-    await fs.writeFile(path.join(staging, name), merged, { mode: 0o600 });
-  }
-  // On Windows versioned installs (<root>/.vch-releases/current), merge the
-  // recovered ENCRYPTION_KEY into <root>/.env.local's OWN current contents so
-  // post-publish edits to the canonical root file are never reverted by the
-  // release copy.
+  const targets = ENV_MEMBERS.map(name => ({ name, file: path.join(appDir, name), output: staging }));
+  // A versioned Windows install reads the root file. Preserve edits made there after publication.
   const installRoot = stableInstallRoot(appDir);
   if (installRoot !== path.resolve(appDir)) {
-    const rootEnvPath = path.join(installRoot, ".env.local");
-    const previousRoot = await fs.readFile(rootEnvPath, "utf8").catch((error) => {
-      if (error.code === "ENOENT") return null;
-      throw error;
-    });
-    const currentRoot = previousRoot === null ? undefined : parseEnvFile(previousRoot).ENCRYPTION_KEY;
-    if (currentRoot !== key && (sourceMembers.has(".env.local") || currentRoot !== undefined || previousRoot !== null)) {
-      const mergedRoot = setRecoveryKey(previousRoot ?? "", quote + key + quote);
-      if (parseEnvFile(mergedRoot).ENCRYPTION_KEY !== key) throw new Error("Cannot merge the encryption key into install root .env.local");
-      const rootEnvDir = `${staging}-install-root-env`;
-      await fs.mkdir(rootEnvDir, { recursive: true, mode: 0o700 });
-      await fs.writeFile(path.join(rootEnvDir, ".env.local"), mergedRoot, { mode: 0o600 });
-    }
+    targets.push({ name: ".env.local", file: path.join(installRoot, ".env.local"), output: staging + "-install-root-env" });
+  }
+  const local = await configuredPath(targetEnvPath(appDir));
+  const runtime = await configuredPath(runtimeEnvPath(appDir));
+  let localCovered = false;
+  let runtimeCovered = false;
+  for (const { name, file, output } of targets) {
+    const previous = await readOptionalFile(file);
+    const current = previous === null ? undefined : parseEnvFile(previous).ENCRYPTION_KEY;
+    const isLocal = path.relative(file, local) === "";
+    const isRuntime = path.relative(file, runtime) === "";
+    const active = isLocal || isRuntime || name === ".env.local" || name === ".env.runtime";
+    if (current === undefined && !sourceMembers.has(name) && !(active && previous !== null)) continue;
+    localCovered ||= isLocal;
+    runtimeCovered ||= isRuntime;
+    if (current === key) continue;
+    if (previous !== null && !(await fs.lstat(file)).isFile()) throw new Error(`Cannot replace a non-regular environment file: ${file}`);
+    const merged = setRecoveryKey(previous ?? "", quote + key + quote);
+    if (parseEnvFile(merged).ENCRYPTION_KEY !== key) throw new Error(`Cannot merge the encryption key into ${name}`);
+    if (output !== staging) await fs.mkdir(output, { recursive: true, mode: 0o700 });
+    await fs.writeFile(path.join(output, name), merged, { mode: 0o600 });
+  }
+  // A files-only operation already checked the operator's explicit database fingerprint.
+  if (!restoringDatabase) return;
+  // A process variable or a custom file outside the journal has to supply the right key itself.
+  const installed = localCovered ? key : (await loadEnvFile(appDir)).ENCRYPTION_KEY ?? process.env.ENCRYPTION_KEY;
+  const override = runtimeCovered ? key : (await loadRuntimeEnv(appDir)).ENCRYPTION_KEY;
+  if (override !== undefined && override !== key) {
+    throw new Error("Set ENCRYPTION_KEY in the custom RUNTIME_ENV_FILE to the backup key before restoring");
+  }
+  if ((installed ?? override) !== key) {
+    throw new Error("Set ENCRYPTION_KEY in the custom ENV_FILE or process environment to the backup key before restoring");
   }
 }

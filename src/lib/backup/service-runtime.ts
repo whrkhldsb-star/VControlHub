@@ -184,11 +184,12 @@ export function offlineServiceCommands(prefix: string) {
 }
 
 function restoreWithInstallationIdentity(command: string) {
-  const { SERVICE_PREFIX, APP_USER, ENV_FILE } = process.env;
+  const { SERVICE_PREFIX, APP_USER, ENV_FILE, RUNTIME_ENV_FILE } = process.env;
   if (IS_WINDOWS) {
     const parts = [
       APP_USER && `$env:APP_USER='${APP_USER.replaceAll("'", "''")}'`,
       ENV_FILE && `$env:ENV_FILE='${ENV_FILE.replaceAll("'", "''")}'`,
+      RUNTIME_ENV_FILE && `$env:RUNTIME_ENV_FILE='${RUNTIME_ENV_FILE.replaceAll("'", "''")}'`,
     ].filter(Boolean);
     return parts.length ? `${parts.join("; ")}; ${command}` : command;
   }
@@ -196,6 +197,7 @@ function restoreWithInstallationIdentity(command: string) {
     SERVICE_PREFIX && `SERVICE_PREFIX=${shellQuote(SERVICE_PREFIX)}`,
     APP_USER && `APP_USER=${shellQuote(APP_USER)}`,
     ENV_FILE && `ENV_FILE=${shellQuote(ENV_FILE)}`,
+    RUNTIME_ENV_FILE && `RUNTIME_ENV_FILE=${shellQuote(RUNTIME_ENV_FILE)}`,
   ].filter(Boolean);
   return settings.length ? `(export ${settings.join(" ")} && ${command})` : command;
 }
