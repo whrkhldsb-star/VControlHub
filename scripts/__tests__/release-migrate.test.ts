@@ -104,6 +104,15 @@ describe("release-migrate orchestration", () => {
     expect(MIGRATION_LOCK_KEY[0]).toBeLessThan(45057);
   });
 
+  it("requests verification of already sealed credentials only for restore drills", async () => {
+    await releaseMigrate(options(["--seed", "--verify-restored-secrets"]), deps(database()));
+    expect(calls).toEqual([
+      "lock", "review allowUnreviewed=false", prisma, seal + " --verify-restored-secrets",
+      `seed: ${path.join("dist", "seed.js")}`, "unlock",
+    ]);
+    expect(() => parseOptions(["--seed", "--skip-migrate", "--verify-restored-secrets"])).toThrow(/cannot be combined/);
+  });
+
   it("passes the operator's unreviewed-migration override to the preflight only when requested", async () => {
     await releaseMigrate(options(["--allow-unreviewed"]), deps(database()));
     expect(calls).toContain("review allowUnreviewed=true");

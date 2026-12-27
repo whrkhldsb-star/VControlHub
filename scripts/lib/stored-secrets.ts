@@ -49,10 +49,12 @@ const COLUMNS: readonly Column[] = [
 ];
 const ITSM_CONFIG = "itsm_connections.config";
 
-/** These additional stores have always used envelopes. Only rotation needs to walk them. */
+const webdavCredentials: Column = { table: "StorageNode", column: "webdavConfigEncrypted", id: "id", shape: "envelope" };
+
+/** These additional stores have always used envelopes. Only rotation rewrites them. */
 const ROTATION_COLUMNS: readonly Column[] = [
   ...COLUMNS,
-  { table: "StorageNode", column: "webdavConfigEncrypted", id: "id", shape: "envelope" },
+  webdavCredentials,
   { table: "User", column: "twoFactorRecoveryCodes", id: "id", shape: "recovery" },
   { table: "sync_logs", column: "errorMessage", id: "id", shape: "sync" },
   { table: "jobs", column: "payload", id: "id", shape: "job" },
@@ -112,7 +114,7 @@ function columnRows(db: SqlClient, column: Column) {
   ]);
 }
 
-async function scan(db: SqlClient): Promise<Plan> {
+async function scan(db: SqlClient, verifyRestored = false): Promise<Plan> {
   const plan: Plan = { verify: [], work: [], moves: [] };
   for await (const row of scanRows<{ id: string; config: Prisma.JsonValue; credentials: string }>(db, after => [
     `SELECT id, config, "credentialsEnc" AS credentials FROM itsm_connections WHERE ($1::text IS NULL OR id > $1) ORDER BY id LIMIT ${PAGE}`, [after],
@@ -129,9 +131,12 @@ async function scan(db: SqlClient): Promise<Plan> {
       const envelope = envelopeOf(column, row.value);
       // GCM keeps the length: an envelope without ciphertext is an empty string, whatever key sealed it.
       if (!isEncrypted(envelope)) plan.work.push(found);
-      else if (!envelope.endsWith(":")) plan.verify.push(found);
-      else if (column.shape === "setting") plan.work.push(found);
+      else if (column.shape === "setting" && envelope.endsWith(":")) plan.work.push(found);
+      else if (verifyRestored || !envelope.endsWith(":")) plan.verify.push(found);
     }
+  }
+  if (verifyRestored) {
+    for await (const row of columnRows(db, webdavCredentials)) plan.verify.push({ column: webdavCredentials, ...row });
   }
   return plan;
 }
@@ -324,16 +329,21 @@ export async function pendingStoredSecrets(db: SqlClient): Promise<number> {
  */
 export async function sealStoredSecrets(
   db: SqlClient, log: (line: string) => void = () => {}, env: Readonly<Record<string, string | undefined>> = process.env,
+  { verifyRestored = false } = {},
 ): Promise<SealSummary> {
   const tallies = new Map<string, Tally>();
   for (let round = 1; round <= ROUNDS; round += 1) {
-    const plan = await scan(db);
+    const plan = await scan(db, verifyRestored);
     const pending = plan.work.length + plan.moves.length;
-    if (pending === 0) break;
+    // A routine start can skip decryption when no rewrite is needed. A drill must prove the backup opens.
+    if (pending === 0 && (!verifyRestored || !plan.verify.length)) break;
     if (!env.ENCRYPTION_KEY?.trim()) {
+      if (!pending) throw new Error("ENCRYPTION_KEY is required to verify restored credentials");
       throw new Error(`ENCRYPTION_KEY is not set, and ${pending} stored secret(s) need sealing with it. Set ENCRYPTION_KEY to the key this installation's services use, then run the release migration again.`);
     }
-    const missed = await write(db, prepare(plan, round === 1), tallies);
+    const prepared = prepare(plan, round === 1);
+    if (pending === 0) break;
+    const missed = await write(db, prepared, tallies);
     if (missed === 0) break;
     if (round === ROUNDS) {
       throw new Error(`${missed} stored secret(s) kept changing while they were sealed. Stop the services that write them, then run the release migration again.`);

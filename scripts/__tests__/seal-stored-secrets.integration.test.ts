@@ -11,12 +11,13 @@ import { prisma } from "@/lib/db";
 import { parseDatabaseSchema } from "@/lib/db/pg-adapter";
 import { openSettingSecret } from "@/lib/settings/secrets";
 import { decryptServerPassword, decryptSshKeyPassphrase, decryptSshPrivateKey, encryptServerPassword } from "@/lib/ssh/ssh-key-crypto";
+import { encryptWebDavConfig } from "@/lib/storage/webdav-credentials";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 import { sealStoredSecrets, type SqlClient } from "../lib/stored-secrets";
 
 const KEY = "release-step-installation-key";
-const TABLES = ["servers", "SshKey", "User", "ai_providers", "cloud_billing_accounts", "itsm_connections", "settings"] as const;
+const TABLES = ["servers", "SshKey", "User", "ai_providers", "cloud_billing_accounts", "itsm_connections", "settings", "StorageNode"] as const;
 
 /** "iv:tag:data" with the fixed salt, as releases before the salted envelope sealed a value. */
 function legacySeal(plaintext: string, passphrase = KEY) {
@@ -54,6 +55,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("the release
   beforeAll(() => assertDisposableTestDatabase());
   beforeEach(async () => {
     vi.stubEnv("ENCRYPTION_KEY", KEY);
+    vi.stubEnv("ENCRYPTION_KEY_PREVIOUS", undefined);
     lines = [];
     scope = await scopedClient(prefix);
   });
@@ -66,6 +68,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("the release
     await prisma.server.deleteMany({ where: { id: { startsWith: prefix } } });
     await prisma.sshKey.deleteMany({ where: { id: { startsWith: prefix } } });
     await prisma.setting.deleteMany({ where: { key: { startsWith: prefix } } });
+    await prisma.storageNode.deleteMany({ where: { id: { startsWith: prefix } } });
     await prisma.user.deleteMany({ where: { id: { startsWith: prefix } } });
   });
 
@@ -119,6 +122,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("the release
     const where = { id: { startsWith: prefix } };
     return {
       users: await prisma.user.findMany({ where, select: { id: true, twoFactorSecret: true }, orderBy: { id: "asc" } }),
+      nodes: await prisma.storageNode.findMany({ where, select: { id: true, webdavConfigEncrypted: true }, orderBy: { id: "asc" } }),
       servers: await prisma.server.findMany({ where, select: { id: true, password: true, rdpPassword: true }, orderBy: { id: "asc" } }),
       keys: await prisma.sshKey.findMany({ where, select: { id: true, privateKey: true, passphrase: true }, orderBy: { id: "asc" } }),
       providers: await prisma.aiProvider.findMany({ where, select: { id: true, apiKey: true }, orderBy: { id: "asc" } }),
@@ -214,6 +218,24 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("the release
     expect(refusal).toContain(`itsm_connections.credentialsEnc id=${id("itsm-broken")}: does not open as a credentials object`);
     expect(refusal).toContain("Set ENCRYPTION_KEY to the key that sealed them");
     for (const secret of ["FOREIGN KEY", "FOREIGNSEED", "still-plain", "not json"]) expect(refusal).not.toContain(secret);
+    expect(await snapshot()).toEqual(before);
+  });
+
+  it("authenticates sealed TOTP and WebDAV credentials only in a drill when a migration has no work", async () => {
+    const secret = encrypt("JBSWY3DPEHPK3PXP");
+    await prisma.user.create({ data: { id: id("sealed-totp"), username: id("sealed-totp"), passwordHash: "hash", twoFactorSecret: secret } });
+    const webdavConfigEncrypted = encryptWebDavConfig({ endpoint: "https://dav.example.org/files", authType: "bearer", token: "node-token" });
+    await prisma.storageNode.create({ data: { id: id("sealed-webdav"), name: id("sealed-webdav"), driver: "WEBDAV", basePath: "/", webdavConfigEncrypted } });
+    const before = await snapshot();
+    vi.stubEnv("ENCRYPTION_KEY", "rotated-key");
+    await expect(run()).resolves.toEqual({});
+    const verify = () => sealStoredSecrets(scope.client, () => {}, process.env, { verifyRestored: true });
+    const refusal = await verify().then(() => "", (error: Error) => error.message);
+    expect(refusal).toContain("User.twoFactorSecret id=" + id("sealed-totp"));
+    expect(refusal).toContain("StorageNode.webdavConfigEncrypted id=" + id("sealed-webdav"));
+    for (const value of [secret, webdavConfigEncrypted, "JBSWY3DPEHPK3PXP", "node-token"]) expect(refusal).not.toContain(value);
+    vi.stubEnv("ENCRYPTION_KEY", KEY);
+    await expect(verify()).resolves.toEqual({});
     expect(await snapshot()).toEqual(before);
   });
 

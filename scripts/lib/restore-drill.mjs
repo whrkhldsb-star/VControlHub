@@ -134,6 +134,8 @@ async function restoreInto({ appDir, archive, type, target, temp, env, signal, c
     ...Object.fromEntries(Object.entries(env).filter(([key]) =>
       /^(PATH|SYSTEMROOT|WINDIR|PATHEXT|COMSPEC|PROGRAMFILES|PG_INSTALL_DIR|ENCRYPTION_KEY|ADMIN_INITIAL_PASSWORD|NODE_ENV)$/i.test(key))),
     APP_DIR: root, FILE_VERSION_DIR: history, DATABASE_URL: target.href,
+    // The release's dotenv files must not supply a second key that the backup does not carry.
+    ENCRYPTION_KEY_PREVIOUS: "",
     CONFIRM_RESTORE: "1", VCONTROLHUB_SERVICE_UNITS: "none", DEPLOY_LOCK: path.join(temp, "deploy.lock"),
     TMPDIR: temp, TEMP: temp, TMP: temp,
   };
@@ -146,7 +148,7 @@ async function restoreInto({ appDir, archive, type, target, temp, env, signal, c
   const key = (await readEnvFile(path.join(root, ".env.local")))?.ENCRYPTION_KEY;
   if (key) child.ENCRYPTION_KEY = key;
   signal.throwIfAborted();
-  await runBinary(process.execPath, [path.join(appDir, "scripts", "release-migrate.mjs"), "--seed"], {
+  await runBinary(process.execPath, [path.join(appDir, "scripts", "release-migrate.mjs"), "--seed", "--verify-restored-secrets"], {
     cwd: appDir, env: child, signal,
   });
   signal.throwIfAborted();

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // node scripts/release-migrate.mjs [--seed] [--pre-migrate-backup [--backup-dir <dir>] [--snapshot-record <file>]]
-//   [--allow-unreviewed] [--skip-migrate]
+//   [--allow-unreviewed] [--skip-migrate] [--verify-restored-secrets]
 // node scripts/release-migrate.mjs --rotate-encryption-key
 //
 // The one release migration that the Docker entrypoint, deploy/install.sh,
@@ -43,6 +43,7 @@ const flags = {
   "pre-migrate-backup": "preMigrateBackup",
   "skip-migrate": "skipMigrate",
   "allow-unreviewed": "allowUnreviewed",
+  "verify-restored-secrets": "verifyRestoredSecrets",
 };
 
 // Where the snapshot goes (BACKUP_DIR, else the release's backups directory), and a
@@ -67,7 +68,7 @@ export function parseOptions(argv) {
   }
   if (options.skipMigrate) {
     if (!options.seed) throw new Error("--skip-migrate only runs the seed; add --seed");
-    if (options.preMigrateBackup || options.allowUnreviewed) {
+    if (options.preMigrateBackup || options.allowUnreviewed || options.verifyRestoredSecrets) {
       throw new Error("--skip-migrate cannot be combined with migration options");
     }
   }
@@ -267,7 +268,9 @@ export async function releaseMigrate(options, deps) {
         });
       }
       await step("prisma migrate deploy", [prismaCli(root, exists), "migrate", "deploy"]);
-      await step("seal stored secrets", sealStep(root, exists));
+      const seal = sealStep(root, exists);
+      if (options.verifyRestoredSecrets) seal.push("--verify-restored-secrets");
+      await step("seal stored secrets", seal);
     }
     if (options.seed) await step("seed", entryPoint(root, "dist/seed.js", "prisma/seed.ts", exists));
     if (snapshot) verifySnapshot(snapshot);

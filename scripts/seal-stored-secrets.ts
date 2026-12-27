@@ -6,6 +6,7 @@
  *
  * With --pending it only reads: it exits with PENDING_EXIT_CODE when stored secrets wait to be sealed and 0 when none
  * do, so the release migration can snapshot a database that has no migration to apply before the step rewrites it.
+ * With --verify-restored-secrets it also authenticates credentials in a fully sealed backup during a restore drill.
  */
 import { Client } from "pg";
 
@@ -21,7 +22,10 @@ const log = (line: string) => console.log(`[seal-stored-secrets] ${line}`);
 
 async function main() {
   const args = process.argv.slice(2);
-  if (args.length > 1 || (args.length === 1 && args[0] !== "--pending" && args[0] !== "--rotate")) throw new Error(`unknown arguments: ${args.join(" ")}`);
+  const [action] = args;
+  if (args.length > 1 || (action !== undefined && !["--pending", "--rotate", "--verify-restored-secrets"].includes(action))) {
+    throw new Error(`unknown arguments: ${args.join(" ")}`);
+  }
   const connectionString = resolveDatabaseConnectionString(process.env.DATABASE_URL);
   if (!connectionString) throw new Error("DATABASE_URL is required");
   const schema = parseDatabaseSchema(connectionString);
@@ -29,14 +33,14 @@ async function main() {
   await client.connect();
   try {
     await client.query(`SET search_path TO "${schema.replaceAll('"', '""')}"`);
-    if (args[0] === "--pending") {
+    if (action === "--pending") {
       const pending = await pendingStoredSecrets(client);
       log(pending ? `${pending} stored secret(s) wait to be sealed` : "every stored secret is already sealed");
       if (pending) process.exitCode = PENDING_EXIT_CODE;
       return;
     }
-    if (args[0] === "--rotate") await rotateStoredSecrets(client, log);
-    else await sealStoredSecrets(client, log);
+    if (action === "--rotate") await rotateStoredSecrets(client, log);
+    else await sealStoredSecrets(client, log, process.env, { verifyRestored: action === "--verify-restored-secrets" });
   } finally {
     await client.end().catch(() => undefined);
   }

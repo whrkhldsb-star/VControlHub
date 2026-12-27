@@ -4,7 +4,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import pg from "pg";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+import { sealTwoFactorSecret } from "@/lib/auth/two-factor-secret";
 import { sha256File } from "@/lib/crypto/sha256-file";
 import { runBinary } from "../lib/backup-common.mjs";
 import { rehearseRestore } from "../lib/restore-drill.mjs";
@@ -32,11 +33,15 @@ it.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")(
       await source.query("CREATE ROLE " + role + " LOGIN CREATEDB PASSWORD '" + login.password + "'");
       await runBinary(process.execPath, ["scripts/release-migrate.mjs", "--seed"], { env });
       expect((await source.query('SELECT 1 FROM "User" LIMIT 1')).rowCount).toBe(1);
+      vi.stubEnv("ENCRYPTION_KEY", env.ENCRYPTION_KEY);
+      await source.query('UPDATE "User" SET "twoFactorEnabled"=true, "twoFactorSecret"=$1', [sealTwoFactorSecret("JBSWY3DPEHPK3PXP")]);
       await runBinary(process.execPath, ["scripts/backup.mjs", archive], { env });
       const options = { type: "DATABASE", archive, appDir: process.cwd(), env, checksum: await sha256File(archive) };
       const counts = await rehearseRestore(options);
       expect(Number(counts.admins)).toBeGreaterThan(0);
       expect(Number(counts.users)).toBeGreaterThan(0);
+      const rotated = { ...env, ENCRYPTION_KEY: randomBytes(32).toString("hex"), ENCRYPTION_KEY_PREVIOUS: env.ENCRYPTION_KEY };
+      await expect(rehearseRestore({ ...options, env: rotated })).rejects.toThrow(/Isolated restore/);
       await expect(rehearseRestore({ ...options, checksum: "0".repeat(64) })).rejects.toThrow(/Isolated restore/);
       await source.query(`UPDATE "User" SET status='DISABLED'`);
       const disabled = join(scratch, "disabled.sql.gz");
@@ -47,6 +52,7 @@ it.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")(
       expect(owned.rows).toEqual([]);
       expect((await source.query("SELECT count(*) FROM \"User\"")).rows[0].count).toBe(counts.users);
     } finally {
+      vi.unstubAllEnvs();
       try { await source.query("DROP ROLE IF EXISTS " + role); }
       finally {
         await source.end();
