@@ -1,4 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
+import { auditUserAction } from "@/lib/auth/audit-log";
 
 const { mocks } = vi.hoisted(() => ({
   mocks: {
@@ -7,6 +8,7 @@ const { mocks } = vi.hoisted(() => ({
   },
 }));
 
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: vi.fn() }));
 vi.mock("@/lib/auth/require-api-permission", () => ({ requireApiPermission: mocks.requireApiPermission }));
 vi.mock("@/lib/backup/service", () => ({ voidBackupRecord: mocks.voidBackupRecord }));
 
@@ -16,7 +18,7 @@ describe("/api/backups/[id]/void", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.requireApiPermission.mockResolvedValue({ session: { userId: "u1", user: { id: "u1" } } });
-    mocks.voidBackupRecord.mockImplementation(async (input: any) => ({ id: input.id, status: "VOIDED", errorMessage: `已作废：${input.reason}` }));
+    mocks.voidBackupRecord.mockImplementation(async (input: any) => ({ id: input.id, teamId: "team-1", status: "VOIDED", errorMessage: `已作废：${input.reason}` }));
   });
 
   it("requires backup:create before voiding a backup record", async () => {
@@ -33,6 +35,7 @@ describe("/api/backups/[id]/void", () => {
 
     expect(res.status).toBe(200);
     expect(mocks.voidBackupRecord).toHaveBeenCalledWith({ id: "bak1", reason: "历史记录不再执行", session: expect.objectContaining({ userId: "u1" }) });
+    expect(auditUserAction).toHaveBeenCalledWith("u1", "backup.void", { backupId: "bak1", reason: "历史记录不再执行" }, undefined, "team-1");
     await expect(res.json()).resolves.toMatchObject({ backup: { id: "bak1", status: "VOIDED" } });
   });
 

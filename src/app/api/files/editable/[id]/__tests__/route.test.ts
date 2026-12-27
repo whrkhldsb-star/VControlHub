@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { auditUserAction } from "@/lib/auth/audit-log";
 
 const { requireApiPermissionMock, getDraftMock, saveDraftMock } = vi.hoisted(() => ({
   requireApiPermissionMock: vi.fn(),
@@ -6,6 +7,7 @@ const { requireApiPermissionMock, getDraftMock, saveDraftMock } = vi.hoisted(() 
   saveDraftMock: vi.fn(),
 }));
 
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: vi.fn() }));
 vi.mock("@/lib/auth/require-api-permission", () => ({
   requireApiPermission: requireApiPermissionMock,
 }));
@@ -48,7 +50,7 @@ describe("/api/files/editable/[id]", () => {
   it("saves edited file content through the guarded route", async () => {
     vi.clearAllMocks();
     requireApiPermissionMock.mockResolvedValueOnce({
-      session: { userId: "u_1", username: "admin", roles: ["admin"] },
+      session: { userId: "u_1", username: "admin", roles: ["admin"], currentTeamId: "team-1" },
     });
     saveDraftMock.mockResolvedValueOnce({
       fileEntryId: "file_1",
@@ -70,10 +72,11 @@ describe("/api/files/editable/[id]", () => {
     const body = await response.json();
 
     expect(response.status).toBe(200);
+    expect(auditUserAction).toHaveBeenCalledWith("u_1", "file.edit", { fileId: "file_1" }, undefined, "team-1");
     expect(saveDraftMock).toHaveBeenCalledWith({
       fileEntryId: "file_1",
       content: "hello again",
-      session: { userId: "u_1", username: "admin", roles: ["admin"] },
+      session: { userId: "u_1", username: "admin", roles: ["admin"], currentTeamId: "team-1" },
     });
     expect(body).toMatchObject({ success: true, file: { byteSize: 11 } });
   });

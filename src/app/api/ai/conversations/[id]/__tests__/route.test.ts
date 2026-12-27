@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { auditUserAction } from "@/lib/auth/audit-log";
 
 const { mocks } = vi.hoisted(() => ({
   mocks: {
@@ -12,6 +13,7 @@ const { mocks } = vi.hoisted(() => ({
   },
 }));
 
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: vi.fn() }));
 vi.mock("@/lib/auth/require-api-permission", () => ({
   requireApiPermission: mocks.requireApiPermission,
 }));
@@ -75,6 +77,7 @@ describe("/api/ai/conversations/[id] - ownership enforcement", () => {
     });
     const res = await route.PATCH(req, { params: Promise.resolve({ id: "c1" }) });
     expect(res.status).toBe(200);
+    expect(auditUserAction).toHaveBeenCalledWith("user-a", "conversation.clear", { conversationId: "c1" }, undefined, "team-a");
     expect(mocks.clearConversationMessages).toHaveBeenCalledWith("c1", session);
   });
 

@@ -2,6 +2,7 @@
  * /api/backups/offsite 路由测试 — GET / POST (config 局部更新) 行为。
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { auditUserAction } from "@/lib/auth/audit-log";
 
 const { mocks } = vi.hoisted(() => ({
   mocks: {
@@ -11,6 +12,7 @@ const { mocks } = vi.hoisted(() => ({
   },
 }));
 
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: vi.fn() }));
 vi.mock("@/lib/auth/require-api-permission", () => ({
   requireApiPermission: mocks.requireApiPermission,
 }));
@@ -74,6 +76,11 @@ describe("/api/backups/offsite", () => {
     );
     expect(res.status).toBe(200);
     const body = await res.json();
+    expect(auditUserAction).toHaveBeenCalledWith("u1", "backup.offsite.update",
+      expect.objectContaining({ hasAccessKeyId: true, hasSecretAccessKey: true }), undefined, null);
+    const detail = vi.mocked(auditUserAction).mock.calls[0]![2];
+    expect(detail).not.toHaveProperty("accessKeyId");
+    expect(detail).not.toHaveProperty("secretAccessKey");
     expect(mocks.saveOffsiteConfig).toHaveBeenCalledWith({
       enabled: true,
       bucket: "my-bucket",

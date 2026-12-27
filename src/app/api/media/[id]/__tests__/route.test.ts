@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
+import { auditUserAction } from "@/lib/auth/audit-log";
 
 const { requireApiPermissionMock, updateMediaTagsMock } = vi.hoisted(() => ({
   requireApiPermissionMock: vi.fn(),
   updateMediaTagsMock: vi.fn(),
 }));
 
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: vi.fn() }));
 vi.mock("@/lib/auth/require-api-permission", () => ({
   requireApiPermission: requireApiPermissionMock,
 }));
@@ -37,6 +39,9 @@ describe("/api/media/[id]", () => {
     const body = await response.json();
 
     expect(response.status).toBe(200);
+    expect(auditUserAction).toHaveBeenCalledWith("u_1", "media.update", {
+      mediaId: "m_1", favorite: true, tagsUpdated: true,
+    }, undefined, "team_a");
     expect(requireApiPermissionMock).toHaveBeenCalledWith("media:manage");
     expect(updateMediaTagsMock).toHaveBeenCalledWith({
       id: "m_1",

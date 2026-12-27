@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { auditUserAction } from "@/lib/auth/audit-log";
 
 const mocks = vi.hoisted(() => ({
   requireApiPermission: vi.fn(),
@@ -6,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   reconcile: vi.fn(),
 }));
 
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: vi.fn() }));
 vi.mock("@/lib/auth/require-api-permission", () => ({
   requireApiPermission: mocks.requireApiPermission,
 }));
@@ -42,6 +44,9 @@ describe("GET /api/itsm/events limit validation", () => {
     mocks.reconcile.mockResolvedValue({ id: "e", status: "pending" });
     expect(await (await post({ eventId: "e", received: false })).json()).toEqual({ id: "e", status: "pending" });
     expect(mocks.requireApiPermission).toHaveBeenCalledWith("ticket:manage");
+    expect(auditUserAction).toHaveBeenCalledWith("user-1", "itsm.connection.update", {
+      eventId: "e", reconciled: "resend", status: "pending",
+    }, undefined, "team-1");
     expect(mocks.reconcile).toHaveBeenCalledWith(expect.objectContaining({ currentTeamId: "team-1" }), "e", false);
   });
 

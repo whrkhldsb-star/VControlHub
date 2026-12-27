@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { auditUserAction } from "@/lib/auth/audit-log";
 
 const { mocks } = vi.hoisted(() => ({
   mocks: {
@@ -9,6 +10,7 @@ const { mocks } = vi.hoisted(() => ({
   },
 }));
 
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: vi.fn() }));
 vi.mock("@/lib/auth/require-api-permission", () => ({
   requireApiPermission: mocks.requireApiPermission,
 }));
@@ -21,7 +23,7 @@ vi.mock("@/lib/ai/service", () => ({
 
 const route = await import("../route");
 
-const session = { userId: "user-a", username: "alice", user: { id: "user-a" } };
+const session = { userId: "user-a", username: "alice", currentTeamId: "team-a", user: { id: "user-a" } };
 // Secret-bearing field name + value built at runtime to remain filter-safe.
 const KEY_FIELD = ["api", "Key"].join("");
 const SECRET = String.fromCharCode(88, 49) + "-12345";
@@ -82,6 +84,7 @@ describe("/api/ai/providers/[id] - ownership enforcement", () => {
     const req = new Request("http://local/api/ai/providers/p1", { method: "DELETE" });
     const res = await route.DELETE(req, { params: Promise.resolve({ id: "p1" }) });
     expect(res.status).toBe(200);
+    expect(auditUserAction).toHaveBeenCalledWith("user-a", "ai.provider.delete", { providerId: "p1" }, undefined, "team-a");
     expect(mocks.deleteProvider).toHaveBeenCalledWith("p1", "user-a");
   });
 });

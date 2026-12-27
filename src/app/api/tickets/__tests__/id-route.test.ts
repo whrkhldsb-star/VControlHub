@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { auditUserAction } from "@/lib/auth/audit-log";
 
 const { mocks } = vi.hoisted(() => ({
   mocks: {
@@ -12,6 +13,7 @@ const { mocks } = vi.hoisted(() => ({
   },
 }));
 
+vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: vi.fn() }));
 vi.mock("@/lib/auth/require-api-permission", () => ({ requireApiPermission: mocks.requireApiPermission }));
 vi.mock("@/lib/auth/api-session", () => ({
   requireApiSession: mocks.requireApiSession,
@@ -99,6 +101,7 @@ describe("/api/tickets/[id]", () => {
     }), params());
 
     expect(response.status).toBe(201);
+    expect(auditUserAction).toHaveBeenCalledWith("u1", "ticket.comment", { ticketId: "tk1" }, undefined, "team-a");
     expect(mocks.addTicketComment).toHaveBeenCalledWith({
       ticketId: "tk1",
       authorId: "u1",
