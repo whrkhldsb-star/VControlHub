@@ -2,6 +2,7 @@ import { access, readFile } from "node:fs/promises";
 
 import { missingAuditRecords } from "@/lib/audit/service";
 import { prisma } from "@/lib/db";
+import { isPgPoolTimeout, postgresErrorCode, prismaErrorCode } from "@/lib/errors/adapters";
 import { config } from "@/lib/config/env";
 import { configuredPlatformChannels } from "@/lib/notification/platform-channels";
 import { getWorkerRuntimeHealth } from "@/lib/workers/runtime-health";
@@ -53,11 +54,6 @@ async function serviceChecks(platform: NodeJS.Platform = process.platform) {
   const apache = platform === "linux" && await access("/etc/apache2/sites-enabled/next-proxy.conf").then(() => true, () => false);
   return deploymentServiceChecks({ platform, appSlug: config.app.appSlug || "vcontrolhub",
     servicePrefix: process.env.SERVICE_PREFIX, cgroup, proxy: apache ? "apache2" : process.env.SKIP_CADDY === "1" ? undefined : "caddy" });
-}
-const SECRET_PATTERNS = [/postgres:\/\/[^\s]+:[^\s]+@/gi, /(password|token|secret|private_key)=([^\s]+)/gi];
-
-function sanitizeDetail(value: string) {
-  return SECRET_PATTERNS.reduce((text, pattern) => text.replace(pattern, (_match, key) => key ? `${key}=[REDACTED]` : "[REDACTED]"), value);
 }
 
 function safeExecFile(file: string, args: string[]): Promise<string | null> {
@@ -127,31 +123,36 @@ async function checkAuditRecords(): Promise<SystemHealthCheck[]> {
     : { id: "audit-records", label: "Audit records", status: "healthy", message: "Every audit record was written", params, messageCode: "healthy" }];
 }
 
-export async function collectSystemHealthChecks(options: { projectRoot?: string; session?: TeamSession; platform?: NodeJS.Platform } = {}): Promise<SystemHealthReport> {
-  const projectRoot = options.projectRoot ?? process.cwd();
-  const checks: SystemHealthCheck[] = [];
+// Driver messages can contain credentials, connection URLs and SQL. Only the category belongs in the report.
+function databaseFailure(error: unknown) {
+  const postgres = postgresErrorCode(error);
+  const prismaCode = prismaErrorCode(error);
+  if (postgres === "53300" || prismaCode === "P2037") return "capacity";
+  if (isPgPoolTimeout(error) || prismaCode === "P2024") return "timeout";
+  if (postgres === "3D000" || prismaCode === "P1003") return "missing";
+  if (postgres?.startsWith("28") || prismaCode === "P1000" || prismaCode === "P1010") return "access";
+  return "critical";
+}
 
+async function databaseChecks(session?: TeamSession): Promise<SystemHealthCheck[]> {
+  const database = { id: "database", label: "Database connection" };
   try {
     await prisma.$queryRaw`SELECT 1`;
-    checks.push({ id: "database", label: "Database connection", status: "healthy", message: "Database is queryable", messageCode: "healthy" });
   } catch (error) {
-    checks.push({ id: "database", label: "Database connection", status: "critical", message: "Database is unavailable", detail: sanitizeDetail(error instanceof Error ? error.message : String(error)), messageCode: "critical" });
+    // Don't queue more pool checkouts when the first one already failed.
+    return [{ ...database, status: "critical", message: "Database is unavailable", messageCode: databaseFailure(error) }];
   }
 
-  if (checks[0]?.status === "healthy") {
-    const [connections, audit, workers] = await Promise.all([
-      checkDatabaseConnections(), checkAuditRecords(), checkWorkers(options.session),
-    ]);
-    checks.push(...connections, ...audit, ...workers);
-  }
-
-  // An administrator who looks at one customer counts that customer's.
-  const serverScope = options.session ? serverTeamWhere(options.session) : {};
-  const storageScope = options.session ? activeCustomerTeamWhere(options.session) : {};
-  const [serverCount, storageNodeCount] = await Promise.all([
-    prisma.server.count({ where: serverScope }).catch(() => -1),
-    prisma.storageNode.count({ where: storageScope }).catch(() => -1),
+  const [connections, audit, workers, serverCount, storageNodeCount, configured] = await Promise.all([
+    checkDatabaseConnections(), checkAuditRecords(), checkWorkers(session),
+    prisma.server.count({ where: session ? serverTeamWhere(session) : {} }).catch(() => -1),
+    prisma.storageNode.count({ where: session ? activeCustomerTeamWhere(session) : {} }).catch(() => -1),
+    configuredPlatformChannels().catch(() => null),
   ]);
+  const checks: SystemHealthCheck[] = [
+    { ...database, status: "healthy", message: "Database is queryable", messageCode: "healthy" },
+    ...connections, ...audit, ...workers,
+  ];
   checks.push({
     id: "server-inventory",
     label: "Server inventory",
@@ -168,6 +169,24 @@ export async function collectSystemHealthChecks(options: { projectRoot?: string;
     params: storageNodeCount > 0 ? { count: storageNodeCount } : undefined,
     messageCode: storageNodeCount < 0 ? "unavailable" : storageNodeCount > 0 ? "healthy" : "warning",
   });
+
+  const notification = { id: "notification-settings", label: "Notification channel configuration" };
+  if (!configured) {
+    checks.push({ ...notification, status: "warning", message: "Unable to read notification settings", messageCode: "unavailable" });
+  } else if (configured.length) {
+    checks.push({
+      ...notification, status: "healthy", message: `${configured.length} notification channel configurations saved`,
+      params: { count: configured.length, channels: configured.join(",") }, messageCode: "healthy",
+    });
+  } else {
+    checks.push({ ...notification, status: "warning", message: "Notification channels can be configured in system settings", messageCode: "warning" });
+  }
+  return checks;
+}
+
+export async function collectSystemHealthChecks(options: { projectRoot?: string; session?: TeamSession; platform?: NodeJS.Platform } = {}): Promise<SystemHealthReport> {
+  const projectRoot = options.projectRoot ?? process.cwd();
+  const checks = await databaseChecks(options.session);
 
   checks.push(await checkDataDirectories(projectRoot));
 
@@ -191,19 +210,6 @@ export async function collectSystemHealthChecks(options: { projectRoot?: string;
     }
   })();
   checks.push({ id: "env-database-url", label: "Database environment variable", status: envState, message: envState === "healthy" ? "DATABASE_URL is configured" : "DATABASE_URL is not configured or is still a placeholder", messageCode: envState });
-
-  const configured = await configuredPlatformChannels().catch(() => []);
-  checks.push({
-    id: "notification-settings",
-    label: "Notification channel configuration",
-    status: configured.length > 0 ? "healthy" : "warning",
-    message:
-      configured.length > 0
-        ? `${configured.length} notification channel configurations saved`
-        : "Notification channels can be configured in system settings",
-    params: configured.length > 0 ? { count: configured.length, channels: configured.join(",") } : undefined,
-    messageCode: configured.length > 0 ? "healthy" : "warning",
-  });
 
   checks.push(await installedVersion(projectRoot));
   return { generatedAt: new Date().toISOString(), summary: summarizeSystemHealth(checks), checks };

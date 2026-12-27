@@ -102,6 +102,30 @@ describe("system health service", () => {
     expect(checks.some((entry) => entry.id === "database-connections")).toBe(false);
   });
 
+  it.each([
+    [{ code: "P2010", meta: { code: "53300" } }, "capacity"],
+    [{ code: "28P01" }, "access"],
+    [{ errorCode: "P1003" }, "missing"],
+    [{ code: "P2024" }, "timeout"],
+    [{}, "critical"],
+  ] as const)("reports only the database failure category for %o", async (metadata, category) => {
+    const error = Object.assign(new Error("postgresql://service:private@host/hub?token=private\nSELECT private"), metadata);
+    mockPrisma.$queryRaw.mockRejectedValue(error);
+    const report = await collectSystemHealthChecks();
+    expect(report.checks.find(check => check.id === "database")).toMatchObject({ status: "critical", messageCode: category });
+    expect(JSON.stringify(report)).not.toContain("private");
+    expect(mockPrisma.server.count).not.toHaveBeenCalled();
+    expect(mockPrisma.storageNode.count).not.toHaveBeenCalled();
+    expect(mockPrisma.setting.findMany).not.toHaveBeenCalled();
+    expect(report.checks.some(check => check.id === "installed-version")).toBe(true);
+  });
+
+  it("distinguishes unavailable channel settings from unconfigured channels", async () => {
+    mockPrisma.setting.findMany.mockRejectedValueOnce(new Error("offline"));
+    const { checks } = await collectSystemHealthChecks();
+    expect(checks.find(check => check.id === "notification-settings")?.messageCode).toBe("unavailable");
+  });
+
   it("accepts the same enabled values as the notification transports", async () => {
     mockPrisma.setting.findMany.mockResolvedValueOnce([
       { key: "smtp.enabled", value: "YES" }, { key: "smtp.host", value: "smtp.example" }, { key: "smtp.from", value: "n@example.org" },

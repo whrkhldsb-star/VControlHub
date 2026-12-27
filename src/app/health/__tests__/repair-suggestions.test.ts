@@ -31,6 +31,15 @@ describe("repairSuggestions", () => {
     expect(advice[1]).toMatchObject({ status: "warning", href: "/settings#notifications", description: "healthPage.repair.notifications.description" });
   });
 
+  it("points to Files for an empty inventory and avoids setup advice for failed reads", () => {
+    const empty = report([{ id: "storage-inventory", status: "warning" }]);
+    expect(repairSuggestions(empty, t)[0]).toMatchObject({ id: "storage", href: "/files" });
+
+    const unavailable = report([{ id: "storage-inventory", status: "warning" }, { id: "notification-settings", status: "warning" }]);
+    unavailable.checks.forEach(check => { check.messageCode = "unavailable"; });
+    expect(repairSuggestions(unavailable, t).map(item => item.id)).toEqual(["inventory"]);
+  });
+
   it("lists critical advice first and takes the worst status of the covered checks", () => {
     const advice = repairSuggestions(report([
       { id: "data-directories", status: "warning" },
