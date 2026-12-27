@@ -89,7 +89,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("durable que
     const requests = Array.from({ length: 12 }, (_, index) => claim(`worker-${index}`));
     const claimed = (await Promise.all(requests)).filter(job => job !== null);
     expect(claimed).toHaveLength(1);
-    const first = claimed[0];
+    const first = claimed[0]!;
     // The same customer is full even for another worker type or work without a creator.
     await prisma.job.updateMany({ where: { type: prefix, status: "PENDING" }, data: { createdBy: null } });
     const anotherType = `${prefix}-other`;

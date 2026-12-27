@@ -38,7 +38,7 @@ export async function getJobBacklogMetrics(
   const team = Prisma.sql`j."teamId"`;
   const scope = session ? rawActiveCustomerScope(session, team) : rawLiveCustomerScope(team);
   // One snapshot and one scan. The empty grouping yields totals even for an empty queue.
-  const [totals, ...types] = await prisma.$queryRaw<BacklogRow[]>`
+  const [totals, ...types] = await prisma.$queryRaw<[BacklogRow, ...BacklogRow[]]>`
     SELECT j.type,
       count(*) FILTER (WHERE j.status = 'PENDING')::int AS pending,
       count(*) FILTER (WHERE j.status = 'PENDING' AND j."availableAt" <= ${now})::int AS ready,

@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 import { getJobBacklogMetrics } from "../metrics";
@@ -9,7 +10,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("job backlog
   const hourAgo = new Date(+now - 3_600_000);
   const old = new Date(+hourAgo - 1);
   const future = new Date(+now + 1);
-  const customer = { userId: "reader", roles: ["viewer"], currentTeamId: "active" };
+  const customer: TeamSession = { userId: "reader", roles: ["viewer"], currentTeamId: "active" };
 
   beforeAll(async () => {
     assertDisposableTestDatabase();
@@ -48,7 +49,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("job backlog
   });
 
   it("keeps totals independent of the top twenty and excludes archived rows for workers and administrators", async () => {
-    const admin = { ...customer, roles: ["admin"], currentTeamId: null };
+    const admin: TeamSession = { ...customer, roles: ["admin"], currentTeamId: null };
     const metrics = await getJobBacklogMetrics(admin);
     expect(metrics).toMatchObject({ total: 36, pending: 29, ready: 27, scheduled: 2, failedLastHour: 1 });
     expect(metrics.byType).toHaveLength(20);

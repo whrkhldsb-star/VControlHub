@@ -42,7 +42,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("active uplo
     const results = await Promise.allSettled(["alice", "bob"].map(user => init("shared", 6, user)));
     expect(results.filter(r => r.status === "fulfilled")).toHaveLength(1);
     expect(results.find(r => r.status === "rejected")?.reason).toMatchObject(denied);
-    const [row] = await prisma.mediaUploadSession.findMany({ where: { teamId: "shared" } });
+    const row = await prisma.mediaUploadSession.findFirstOrThrow({ where: { teamId: "shared" } });
     await expect(init("shared", 4)).resolves.toMatchObject({ status: "PENDING" });
     await expect(init("shared", 1)).rejects.toMatchObject(denied);
     await expect(init("separate", 10)).resolves.toMatchObject({ status: "PENDING" });
