@@ -666,7 +666,7 @@ describe("alert incidents", () => {
     prismaMock.alertIncident.findMany.mockResolvedValue([]);
     prismaMock.$queryRaw.mockResolvedValueOnce([{ id: "live" }]);
     await listAlertIncidents({ status: "OPEN", session: { userId: "admin", roles: ["admin"], currentTeamId: null } });
-    expect(prismaMock.$queryRaw.mock.lastCall![1].text).toMatch(/owner.id = r."teamId"[^]*t.id = s."teamId"/);
+    expect(prismaMock.$queryRaw.mock.lastCall![1].text).toMatch(/owner.id = r."teamId"[^]*owner.id = s."teamId"/);
     expect(prismaMock.alertIncident.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { status: "OPEN", id: { in: ["live"] } } }));
   });
 });

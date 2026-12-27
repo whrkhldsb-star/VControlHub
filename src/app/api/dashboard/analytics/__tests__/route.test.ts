@@ -144,7 +144,7 @@ describe("/api/dashboard/analytics", () => {
     expect(mocks.dailyAuditActivity).toHaveBeenCalledWith(expect.any(Date), expect.objectContaining({ currentTeamId: null }));
     const downloads = downloadQuery();
     expect(downloads.sql).toContain('owner.id = d."teamId" AND owner."deletedAt" IS NOT NULL');
-    expect(downloads.sql).toContain('t.id = s."teamId" AND t."deletedAt" IS NOT NULL');
+    expect(downloads.sql).toContain('owner.id = s."teamId" AND owner."deletedAt" IS NOT NULL');
     expect(downloads.sql).not.toMatch(/(?:d|s)\."teamId" = \?|user_server_access/);
     const { where } = mocks.prisma.imageUpload.findMany.mock.calls[0]![0];
     expect(where).toMatchObject({ team: { isNot: { deletedAt: { not: null } } } });
