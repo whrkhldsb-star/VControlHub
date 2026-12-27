@@ -20,6 +20,7 @@ import { configurationDigest, verifiedRuleChannels } from "./channel-grants";
 import { encodeDeliveryIntent, intentKey } from "./delivery-intent";
 import { deliveryState, dispatchEscalationNotice, initialDeliveryState, notifyMaxAttempts } from "./incident-delivery";
 import { ruleWatches } from "./rule-targets";
+import { liveIncidentTarget } from "./incident-retention";
 import { canAlertRuleTargetTeam } from "@/lib/monitoring";
 
 export {
@@ -168,10 +169,7 @@ export async function resolveOrphanedAlertIncidents(options?: {
         FROM alert_rules r, (VALUES ${Prisma.join(reviewed)}) v(id, opened, owner)
         WHERE i.id = v.id AND i."createdAt" = v.opened AND i.status IN ('OPEN', 'ACKNOWLEDGED')
           AND r.id = i."ruleId" AND r."teamId" IS NOT DISTINCT FROM v.owner AND i."serverId" IS NOT NULL${hostScopeGuard}
-          AND NOT (r.enabled AND r.metric = i.metric AND (cardinality(r."serverIds") = 0 OR i."serverId" = ANY(r."serverIds"))
-            AND NOT (i."serverId" = ANY(r."excludedServerIds"))
-            AND EXISTS (SELECT 1 FROM servers s LEFT JOIN teams t ON t.id = s."teamId"
-              WHERE s.id = i."serverId" AND s.enabled AND t."deletedAt" IS NULL AND (r."teamId" IS NULL OR r."teamId" = s."teamId")))`);
+          AND NOT (${liveIncidentTarget})`);
     }
     if (active.length < 500) { afterId = undefined; break; }
   }

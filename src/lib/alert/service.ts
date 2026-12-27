@@ -24,6 +24,7 @@ import { customerPermissionHoldersWhere } from "@/lib/auth/permission-holders";
 
 export { summarizeTestDeliveries, type AlertRuleTestDelivery, type AlertRuleTestOutcome } from "./rule-test-delivery";
 export { listAlertRuleOptions } from "./rule-options";
+export { findExpiredIncidents, removeExpiredIncidents } from "./incident-retention";
 
 async function hasDeniedServerReads(session?: TeamSession | null, db: Prisma.TransactionClient = prisma) {
   if (!session?.currentTeamId || isGlobalTeamManager(session)) return false;
