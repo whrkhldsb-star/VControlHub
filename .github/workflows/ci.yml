@@ -192,6 +192,7 @@ jobs:
       # an older server rejects on restore. Coverage uses PostgreSQL 16.
       - &postgres-client
         name: Match PostgreSQL client to the database service
+        shell: bash
         run: |
           version=$(docker exec "${{ job.services.postgres.id }}" postgres --version | awk '{print int($3)}')
           [[ "$version" =~ ^(14|16|18)$ ]]
