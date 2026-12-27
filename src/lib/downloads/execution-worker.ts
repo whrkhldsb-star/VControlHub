@@ -12,7 +12,8 @@ import { enqueueJob, pruneTerminalJobsByType } from "@/lib/job/service";
 import { notifyDownloadResult } from "@/lib/notification/service";
 import { failRelayTask, reconcileStaleRunningDownloadTasks } from "./reconcile";
 import { executionRefusal, loadExecutionActor } from "@/lib/auth/execution-actor";
-import { downloadNotificationSource, deriveDownloadFileNameFromUrl, isMagnetLink } from "./helpers";
+import { downloadSourceLabel } from "@/lib/text/download-source";
+import { deriveDownloadFileNameFromUrl, isMagnetLink } from "./helpers";
 import { downloadWriteCapacity } from "./write-capacity";
 import { DownloadBandwidthBusy } from "./bandwidth";
 import { attachDownloadJob, DOWNLOAD_EXECUTION_JOB_TYPE } from "./job-link";
@@ -364,7 +365,7 @@ async function handleClaimedJob({ job, claim, signal, reportProgress }: JobConte
         const changed = await failRelayTask(postTask, reason, true);
         const userId = postTask.createdBy ?? payload.userId;
         if (changed && userId) {
-          await notifyDownloadResult(userId, downloadNotificationSource(postTask.url), "failed", reason, postTask.teamId)
+          await notifyDownloadResult(userId, downloadSourceLabel(postTask.url), "failed", reason, postTask.teamId)
             .catch(err => logger.warn("Download failure notification failed", { taskId: postTask.id, error: String(err) }));
         }
       },

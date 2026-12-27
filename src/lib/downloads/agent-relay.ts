@@ -26,7 +26,8 @@ import { startDownload } from "./bandwidth";
 import { completedDownloadBytes } from "./dto";
 import { toJsonDto } from "@/lib/format/bigint-json";
 import { downloadWriteCapacity } from "./write-capacity";
-import { downloadNotificationSource, deriveDownloadFileNameFromUrl, getPublicDownloadError, indexDownloadedFileEntry, normalizeDownloadFileName } from "./helpers";
+import { downloadSourceLabel } from "@/lib/text/download-source";
+import { deriveDownloadFileNameFromUrl, getPublicDownloadError, indexDownloadedFileEntry, normalizeDownloadFileName } from "./helpers";
 import { pinnedDownloadAgent, resolveDownloadRedirects } from "./redirect-chain";
 import { getDownloadTargetRelativePath } from "./target-path";
 import { hashTransferFile, parseTransferManifest, type TransferManifest } from "./transfer-manifest";
@@ -201,7 +202,7 @@ export async function receiveAgentHttpDownload(input: HttpDownload) {
     const done = await updateClaimedDownload(input.claim, active, { where, data: { status: "COMPLETED", fileName: file.name,
       ...completedDownloadBytes([file]), progress: encodeStructuredMessage({ code: "backend.downloads.progress.completedAndTransferred" }) } });
     completed = done.count > 0;
-    if (completed && task.createdBy) await notifyDownloadResult(task.createdBy, downloadNotificationSource(input.url), "completed", undefined, task.teamId).catch(() => {});
+    if (completed && task.createdBy) await notifyDownloadResult(task.createdBy, downloadSourceLabel(input.url), "completed", undefined, task.teamId).catch(() => {});
   } catch (error) {
     if (error instanceof LeaseLostError) {
       leaseLost = true;
@@ -216,7 +217,7 @@ export async function receiveAgentHttpDownload(input: HttpDownload) {
       if (updateErr instanceof LeaseLostError) leaseLost = true;
       throw updateErr;
     }
-    if (failed.count && task.createdBy) await notifyDownloadResult(task.createdBy, downloadNotificationSource(input.url), "failed", message, task.teamId).catch(() => {});
+    if (failed.count && task.createdBy) await notifyDownloadResult(task.createdBy, downloadSourceLabel(input.url), "failed", message, task.teamId).catch(() => {});
   } finally {
     if (dir) await rm(dir, { recursive: true, force: true });
     if (!signal?.aborted && !leaseLost && (completed || (!journaled && !await prisma.downloadTask.count({ where }))))

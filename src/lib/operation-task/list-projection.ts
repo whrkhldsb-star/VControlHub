@@ -14,6 +14,7 @@ import { compareTargetGroups, summarizeTargets } from "@/lib/command/target-summ
 import { maskCommandOutput } from "@/lib/command/output-masker";
 import { readCommandApiToken } from "@/lib/command/policy-evidence";
 import { actorName } from "@/lib/format/actor-name";
+import { withoutDownloadUrls } from "@/lib/text/download-source";
 import { prisma } from "@/lib/db";
 import { commandRequestHref, deploymentRunHref } from "@/lib/ui/deep-links";
 import { mapOperationStatus } from "./counts";
@@ -85,11 +86,6 @@ function previewLines(parts: Array<string | null | undefined>) {
 
 function compactLogPreview(parts: Array<string | null | undefined>) {
   return previewLines(parts).map(shortenLogLine);
-}
-
-/** Older workers and external tools sometimes echoed the full signed link in a diagnostic. */
-function withoutDownloadUrls(text: string) {
-  return text.replace(/(?:https?:\/\/|magnet:\?)[^\s"'<>]+/gi, "[URL]");
 }
 
 function taskMessage(value: string | null, locale: Locale, download: boolean) {

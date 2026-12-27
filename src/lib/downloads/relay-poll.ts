@@ -12,7 +12,8 @@ import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { logError } from "@/lib/logging";
 import { notifyDownloadResult } from "@/lib/notification/service";
 import { removeDownload } from "@/lib/aria2/service";
-import { buildProgressText, downloadNotificationSource, isMagnetLink } from "@/lib/downloads/helpers";
+import { buildProgressText, isMagnetLink } from "@/lib/downloads/helpers";
+import { downloadSourceLabel } from "@/lib/text/download-source";
 import type { StorageWriteCapacity } from "@/lib/storage";
 import type { DownloadClaim } from "./claim";
 import { notifyLogger, type DownloadServer } from "./execution-context";
@@ -59,7 +60,7 @@ const MAX_WAIT_SECONDS = 7200;
 
 export function notifyRelayResult(run: RelayRun, status: "completed" | "failed", reason?: Parameters<typeof notifyDownloadResult>[3]) {
   if (!run.userId) return;
-  notifyDownloadResult(run.userId, downloadNotificationSource(run.urls[0]!), status, reason, run.teamId).catch((err) => {
+  notifyDownloadResult(run.userId, downloadSourceLabel(run.urls[0]!), status, reason, run.teamId).catch((err) => {
     notifyLogger.warn("notifyDownloadResult failed", { error: err instanceof Error ? err.message : String(err) });
   });
 }

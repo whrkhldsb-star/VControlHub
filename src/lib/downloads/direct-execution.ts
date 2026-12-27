@@ -18,8 +18,8 @@ import {
   directLaunchProbeCommand,
   toRemoteChildPath,
 } from "@/lib/downloads/remote-command";
+import { downloadSourceLabel } from "@/lib/text/download-source";
 import {
-  downloadNotificationSource,
   deriveDownloadFileNameFromUrl,
   relativePathFromDownloadTarget,
   getPublicDownloadError,
@@ -196,7 +196,7 @@ export async function executeDirectDownload(input: {
         where: { id: taskId, status: "RUNNING" },
         data: { status: "FAILED", errorMessage: publicError },
       });
-      if (userId) notifyDownloadResult(userId, downloadNotificationSource(url), "failed", publicError, teamId).catch((err) => { notifyLogger.warn("notifyDownloadResult failed", { error: err instanceof Error ? err.message : String(err) }); });
+      if (userId) notifyDownloadResult(userId, downloadSourceLabel(url), "failed", publicError, teamId).catch((err) => { notifyLogger.warn("notifyDownloadResult failed", { error: err instanceof Error ? err.message : String(err) }); });
     } catch (err) { logError("[DownloadAPI] Failed to update task status after direct download failure:", err); }
   }
 }
