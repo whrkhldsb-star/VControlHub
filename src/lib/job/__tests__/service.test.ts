@@ -408,12 +408,24 @@ describe("durable job service", () => {
     expect(result).toEqual({ count: 6 });
   });
 
-  // Concurrency caps. The three caps are independent and
-  // configured via JOB_MAX_CONCURRENT_GLOBAL / _PER_USER / _PER_NODE; a
-  // value of 0 (the default) disables the cap, so these tests explicitly
-  // opt into a positive cap and verify the soft guard returns null when
-  // the in-flight count has already reached the limit.
-  describe("claimNextJob concurrency caps (T13b)", () => {
+  describe("claimNextJob concurrency caps", () => {
+    it("checks capacity after waiting for admission and starts the lease at the claim", async () => {
+      vi.useFakeTimers({ toFake: ["Date"], now: 0 });
+      try {
+        configState.jobMaxConcurrentGlobal = 1;
+        mockPrisma.$executeRaw.mockImplementationOnce(async () => { vi.setSystemTime(15_000); return 1; });
+        mockPrisma.job.findUnique.mockImplementationOnce(async () => {
+          vi.setSystemTime(16_000);
+          return { id: "job1", startedAt: null, attempts: 0 };
+        });
+        await claimNextJob({ workerId: "waited", leaseMs: 30_000 });
+        expect(mockPrisma.job.count.mock.calls[0]![0].where.leaseExpiresAt).toEqual({ gte: new Date(15_000) });
+        expect(mockPrisma.job.updateMany.mock.calls[0]![0].data).toMatchObject({
+          startedAt: new Date(16_000), workerHeartbeatAt: new Date(16_000), leaseExpiresAt: new Date(46_000),
+        });
+      } finally { vi.useRealTimers(); }
+    });
+
     it("returns null when the global cap is already at the limit", async () => {
       configState.jobMaxConcurrentGlobal = 2;
       // First count() call is the global cap check; the in-flight total is
@@ -431,11 +443,6 @@ describe("durable job service", () => {
 
     it("returns null when the per-user cap is already at the limit", async () => {
       configState.jobMaxConcurrentPerUser = 3;
-      // Global cap is left at 0 (disabled) → production code skips the
-      // global count call, so we MUST NOT queue a Once for it. (Earlier
-      // version of this test queued Once(0) "for global"; that Once
-      // then leaked into the per-user check, returning 0 instead of 3
-      // and the test claimed the job when it should have bailed.)
       mockPrisma.job.findUnique.mockResolvedValueOnce({
         id: "job1",
         startedAt: null,
@@ -448,8 +455,6 @@ describe("durable job service", () => {
       const claimed = await claimNextJob({ workerId: "w-a" });
 
       expect(claimed).toBeNull();
-      // We must have run the global count + findFirst (we picked a candidate
-      // and decided to bail) but NOT the actual updateMany claim.
       expect(mockPrisma.job.findUnique).toHaveBeenCalledTimes(1);
       expect(mockPrisma.job.updateMany).not.toHaveBeenCalled();
     });
@@ -503,12 +508,6 @@ describe("durable job service", () => {
 
     it("skips the per-user check for system jobs without a createdBy", async () => {
       configState.jobMaxConcurrentPerUser = 1;
-      // Global cap is left at 0 (disabled). The candidate is a system
-      // job (createdBy=null, no targetStorageNodeId) so the per-user
-      // check is skipped by the production guard
-      // `if (maxPerUser > 0 && candidate.createdBy)` and the per-node
-      // check is skipped because targetStorageNodeId is null. Net
-      // effect: no `count()` call at all on this code path.
       mockPrisma.job.findUnique.mockResolvedValueOnce({
         id: "job-sys",
         startedAt: null,

@@ -87,20 +87,11 @@ export async function enqueueJob(
 export async function claimNextJob(options: ClaimJobOptions) {
   if (!jobClaimsAllowed()) return null;
   const binding = beginJobClaim();
-  const now = options.now ?? new Date();
-  const leaseExpiresAt = futureFrom(now, options.leaseMs ?? DEFAULT_LEASE_MS);
   const maxGlobal = config.job.maxConcurrentGlobal;
   const maxPerTeam = config.job.maxConcurrentPerTeam;
   const maxPerUser = config.job.maxConcurrentPerUser;
   const maxPerNode = config.job.maxConcurrentPerNode;
   const agingSeconds = Math.max(1, config.job.priorityAgingSeconds ?? 60);
-  const runningWhere: Prisma.JobWhereInput = {
-    status: JobStatus.RUNNING,
-    // A playbook holds its lease while waiting for separately claimed command steps;
-    // internal archive-extraction intent rows are never executable jobs.
-    type: { notIn: ["playbook.run", "archive-extraction-intent"] },
-    leaseExpiresAt: { gte: now },
-  };
 
   const job = await prisma.$transaction(async (tx) => {
     // Serialize count-and-claim only when caps are enabled. Row locks alone
@@ -108,6 +99,13 @@ export async function claimNextJob(options: ClaimJobOptions) {
     if (maxGlobal > 0 || maxPerTeam > 0 || maxPerUser > 0 || maxPerNode > 0) {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(45085, 0)`;
     }
+    // Jobs may become due and other leases may expire while we wait for the pool and admission lock.
+    const now = options.now ?? new Date();
+    // Playbooks wait for separately claimed commands. Extraction intent rows never execute.
+    const unmetered = ["playbook.run", "archive-extraction-intent"];
+    const runningWhere: Prisma.JobWhereInput = {
+      status: JobStatus.RUNNING, type: { notIn: unmetered }, leaseExpiresAt: { gte: now },
+    };
     if (maxGlobal > 0) {
       const inFlight = await tx.job.count({ where: runningWhere });
       if (inFlight >= maxGlobal) return null;
@@ -116,7 +114,7 @@ export async function claimNextJob(options: ClaimJobOptions) {
       options.types && options.types.length > 0
         ? Prisma.sql`AND j.type IN (${Prisma.join(options.types)})`
         : Prisma.empty;
-    const active = Prisma.sql`r.type NOT IN ('playbook.run', 'archive-extraction-intent') AND r.status = 'RUNNING' AND r."leaseExpiresAt" >= ${now}`;
+    const active = Prisma.sql`r.type NOT IN (${Prisma.join(unmetered)}) AND r.status = 'RUNNING' AND r."leaseExpiresAt" >= ${now}`;
     // Apply budgets before LIMIT so saturated customers cannot hide other work.
     // The fairness count already covers all creators and job types in each team.
     const teamBudget = maxPerTeam > 0
@@ -173,6 +171,7 @@ export async function claimNextJob(options: ClaimJobOptions) {
       if (inFlightForNode >= maxPerNode) return null;
     }
     if (!jobClaimsAllowed()) return null;
+    const claimedAt = options.now ?? new Date();
     const claimed = await tx.job.updateMany({
       where: {
         id: candidate.id,
@@ -185,10 +184,10 @@ export async function claimNextJob(options: ClaimJobOptions) {
       data: {
         status: JobStatus.RUNNING,
         attempts: { increment: 1 },
-        startedAt: candidate.startedAt ?? now,
+        startedAt: candidate.startedAt ?? claimedAt,
         workerId: options.workerId,
-        workerHeartbeatAt: now,
-        leaseExpiresAt,
+        workerHeartbeatAt: claimedAt,
+        leaseExpiresAt: futureFrom(claimedAt, options.leaseMs ?? DEFAULT_LEASE_MS),
         errorMessage: null,
       },
     });
