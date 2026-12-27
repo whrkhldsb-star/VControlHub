@@ -21,7 +21,7 @@ const IMAGE_INPUTS = [
   PACKAGES,
   /^(Dockerfile|\.dockerignore|docker|prisma(\/|\.config\.ts$)|next\.config\.ts$)/,
   /^deploy\/(check-upgrade-migrations|runtime-assets)\.mjs$/,
-  /^scripts\/(docker-smoke|release-migrate|check-app-ready|check-ssh-gateway|backup|restore|run-tool|lib\/[\w-]+)\.mjs$/,
+  /^scripts\/(docker-smoke|release-migrate|check-app-ready|check-ssh-gateway|backup|restore|restore-drill|run-tool|lib\/[\w-]+)\.mjs$/,
   /^scripts\/(patch-minimatch-legacy|run-with-build-memory|guard-live-next-build)\.mjs$/,
   /^scripts\/(seal-stored-secrets|upload-recovery(-backup)?|reset-password|reset-2fa|admin-consistency-check)\.ts$/,
   /^src\/(server|worker|ssh-ws-proxy)\.ts$/,

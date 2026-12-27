@@ -67,7 +67,7 @@ COPY --from=builder --chown=node:node /app/src/generated/route-catalog.json ./sr
 COPY --from=builder --chown=node:node --chmod=755 /app/docker-entrypoint.sh ./docker-entrypoint.sh
 COPY --from=builder --chown=node:node /app/scripts/check-ssh-gateway.mjs /app/scripts/check-app-ready.mjs ./scripts/
 # Backup and restore of the platform (src/lib/backup/service-commands.ts).
-COPY --from=builder --chown=node:node /app/scripts/run-tool.mjs /app/scripts/backup.mjs /app/scripts/restore.mjs ./scripts/
+COPY --from=builder --chown=node:node /app/scripts/run-tool.mjs /app/scripts/backup.mjs /app/scripts/restore.mjs /app/scripts/restore-drill.mjs ./scripts/
 COPY --from=builder --chown=node:node /app/scripts/lib/*.mjs ./scripts/lib/
 # The release migration docker-entrypoint.sh runs at start, and the steps it runs.
 COPY --from=builder --chown=node:node /app/scripts/release-migrate.mjs ./scripts/

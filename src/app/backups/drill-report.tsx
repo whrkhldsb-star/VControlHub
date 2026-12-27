@@ -27,7 +27,6 @@ export function LatestDrill({ drill, locale, t }: { drill?: BackupDrill; locale:
       </div>
       {checks && <DrillChecks checks={checks} t={t} />}
       {drill.errorMessage && <p className="break-words text-[var(--danger)]">{localizeStoredSentence(drill.errorMessage, locale)}</p>}
-      <p>{t("backupsPage.drill.limit")}</p>
     </div>
   );
 }

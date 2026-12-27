@@ -183,7 +183,6 @@ export function JobEventsDialog({ jobId, open, onClose }: JobEventsDialogProps) 
                     {checks && (
                       <div className="mt-2 space-y-2">
                         <DrillChecks checks={checks} t={t} />
-                        <p>{t("backupsPage.drill.limit")}</p>
                       </div>
                     )}
                     {summary ? (

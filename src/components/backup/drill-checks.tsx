@@ -9,6 +9,10 @@ const checkLabels = new Map([
   ["database-format", "backupsPage.drill.dump"],
   ["full-database", "backupsPage.drill.dump"],
   ["archive-index", "backupsPage.drill.archive"],
+  ["isolated-import", "backupsPage.drill.import"],
+  ["release-migration", "backupsPage.drill.migrate"],
+  ["business-data", "backupsPage.drill.business"],
+  ["file-history", "backupsPage.drill.history"],
 ]);
 
 export function readDrillChecks(payload: unknown) {
@@ -25,14 +29,18 @@ export function readDrillChecks(payload: unknown) {
 
 export function DrillChecks({ checks, t }: { checks: NonNullable<ReturnType<typeof readDrillChecks>>; t: TFn }) {
   return (
-    <ul className="flex flex-wrap gap-2">
-      {checks.map(({ label, passed }) => (
-        <li key={label}>
-          <StatusBadge tone={passed ? "success" : "danger"}>
-            {t(label)} · {t(passed ? "backupsPage.drill.passed" : "common.status.failed")}
-          </StatusBadge>
-        </li>
-      ))}
-    </ul>
+    <>
+      <ul className="flex flex-wrap gap-2">
+        {checks.map(({ label, passed }) => (
+          <li key={label}>
+            <StatusBadge tone={passed ? "success" : "danger"}>
+              {t(label)} · {t(passed ? "backupsPage.drill.passed" : "common.status.failed")}
+            </StatusBadge>
+          </li>
+        ))}
+      </ul>
+      <p>{t(checks.some(check => check.label === "backupsPage.drill.import" && check.passed)
+        ? "backupsPage.drill.isolated" : "backupsPage.drill.limit")}</p>
+    </>
   );
 }

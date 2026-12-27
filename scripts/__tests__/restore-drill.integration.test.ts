@@ -1,0 +1,47 @@
+// @vitest-environment node
+import { randomBytes } from "node:crypto";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import pg from "pg";
+import { expect, it } from "vitest";
+import { sha256File } from "@/lib/crypto/sha256-file";
+import { runBinary } from "../lib/backup-common.mjs";
+import { rehearseRestore } from "../lib/restore-drill.mjs";
+
+it.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")(
+  "imports a backup, migrates it and removes both successful and failed scratch databases",
+  async () => {
+    const scratch = await mkdtemp(join(tmpdir(), "vch-drill-source-"));
+    const source = new pg.Client({ connectionString: process.env.DATABASE_URL });
+    const role = "drill_role_" + randomBytes(12).toString("hex");
+    const login = new URL(process.env.DATABASE_URL!);
+    login.username = role;
+    login.password = randomBytes(24).toString("hex");
+    login.pathname = "/postgres";
+    login.search = "";
+    const env = {
+      ...process.env, ENV_FILE: join(scratch, ".env"), BACKUP_DIR: scratch,
+      ADMIN_INITIAL_PASSWORD: randomBytes(18).toString("hex"),
+      ENCRYPTION_KEY: randomBytes(32).toString("hex"), BACKUP_DRILL_DATABASE_URL: login.href,
+    };
+    const archive = join(scratch, "source.sql.gz");
+    await source.connect();
+    try {
+      await source.query("CREATE ROLE " + role + " LOGIN CREATEDB PASSWORD '" + login.password + "'");
+      await runBinary(process.execPath, ["scripts/release-migrate.mjs", "--seed"], { env });
+      await runBinary(process.execPath, ["scripts/backup.mjs", archive], { env });
+      const options = { type: "DATABASE", archive, appDir: process.cwd(), env, checksum: await sha256File(archive) };
+      const counts = await rehearseRestore(options);
+      expect(Number(counts.admins)).toBeGreaterThan(0);
+      expect(Number(counts.users)).toBeGreaterThan(0);
+      await expect(rehearseRestore({ ...options, checksum: "0".repeat(64) })).rejects.toThrow(/Isolated restore/);
+      const owned = await source.query("SELECT datname FROM pg_database WHERE datdba = $1::regrole", [role]);
+      expect(owned.rows).toEqual([]);
+      expect((await source.query("SELECT count(*) FROM \"User\"")).rows[0].count).toBe(counts.users);
+    } finally {
+      try { await source.query("DROP ROLE IF EXISTS " + role); }
+      finally { await source.end(); }
+    }
+  }, 180_000,
+);

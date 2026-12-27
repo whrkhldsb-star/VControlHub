@@ -20,6 +20,7 @@ import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { lockBackupArtifactReader } from "./artifact-reader-claim";
 import { hasBackupContent, platformArtifactExtension } from "./artifact";
 import { restoreServiceUnits } from "../../../scripts/lib/backup-common.mjs";
+import { rehearseRestore } from "../../../scripts/lib/restore-drill.mjs";
 import { verifyBackupPayload } from "../../../scripts/lib/backup-verify.mjs";
 import { prisma } from "@/lib/db";
 import { config } from "@/lib/config/env";
@@ -373,6 +374,19 @@ async function verifyDrill(input: DrillInput): Promise<BackupDrillReport> {
     name: record.type === "FULL" ? "full-database" : "database-format", status: "passed",
     detail: "Complete PostgreSQL dump whose every statement the restore accepts",
   });
+  if (record.type !== "FILES" && process.env.BACKUP_DRILL_DATABASE_URL?.trim()) {
+    const counts = await rehearseRestore({
+      type: record.type, archive: backupPath, checksum: actualChecksum,
+      appDir: config.app.appDir || process.cwd(), signal: input.signal, timeoutMs: config.backup.commandTimeoutMs,
+    });
+    checks.push(
+      { name: "isolated-import", status: "passed", detail: "Restored into a disposable database" },
+      { name: "release-migration", status: "passed", detail: "Release migrations and seed completed" },
+      { name: "business-data", status: "passed", detail: JSON.stringify(counts) },
+    );
+    if (record.type === "FULL") checks.push({ name: "file-history", status: "passed", detail: String(counts.versions) });
+  }
+  input.signal?.throwIfAborted();
   const completed = new Date();
   return { id: record.id, type: record.type, filePath: record.filePath, fileSize: info.size, checksum: { expected: record.checksumSha256, actual: actualChecksum, matched: true }, checks, startedAt: started.toISOString(), completedAt: completed.toISOString(), durationMs: completed.getTime() - started.getTime(), safe: true };
 }
