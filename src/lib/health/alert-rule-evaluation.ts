@@ -6,7 +6,6 @@
  */
 import type { Prisma } from "@prisma/client";
 import type { TeamSession } from "@/lib/auth/team-scope";
-import type { verifiedRuleChannels } from "@/lib/alert/channel-grants";
 import { buildAlertFingerprint, openOrRefreshAlertIncident, resolveAlertIncident } from "@/lib/alert/incidents";
 import { alertMetricName, alertValueText } from "@/lib/alert/metric-unit";
 import { alertOperatorSign, alertThresholdCrossed } from "@/lib/alert/operator";
@@ -45,7 +44,6 @@ export const ALERT_RULE_SELECT = {
 /** A rule as evaluated: its configuration digest and the channels it may still deliver to. */
 export type EvaluatedAlertRule = Prisma.AlertRuleGetPayload<{ select: typeof ALERT_RULE_SELECT }> & {
   version: string;
-  notifyChannels: Awaited<ReturnType<typeof verifiedRuleChannels>>;
 };
 
 type HealthServer = Awaited<ReturnType<typeof collectAllHealth>>["servers"][number];

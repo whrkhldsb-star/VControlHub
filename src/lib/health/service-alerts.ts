@@ -15,7 +15,7 @@ import { prisma } from "@/lib/db";
 import { isAbortError } from "@/lib/errors/adapters";
 import { liveCustomerRowsWhere, type TeamSession } from "@/lib/auth/team-scope";
 import type { SamplingClaim } from "@/lib/monitoring/sampling-claim";
-import { configurationDigest, verifiedRuleChannels } from "@/lib/alert/channel-grants";
+import { verifiedRulePage } from "@/lib/alert/channel-grants";
 import { escalateOverdueAlertIncidents } from "@/lib/alert/incidents";
 import { retryPendingRecoveries } from "@/lib/alert/recovery-delivery";
 import { ruleServerIdFilter } from "@/lib/alert/rule-targets";
@@ -48,7 +48,8 @@ async function loadEnabledAlertRules(ruleScope: Prisma.AlertRuleWhereInput, clai
       take: 200,
       ...(ruleCursorId ? { cursor: { id: ruleCursorId }, skip: 1 } : {}),
     });
-    for (const rule of page) rules.push({ ...rule, version: configurationDigest(rule), notifyChannels: await verifiedRuleChannels(rule) });
+    claim?.signal.throwIfAborted();
+    rules.push(...await verifiedRulePage(page));
     if (page.length < 200) break;
     ruleCursorId = page[page.length - 1]!.id;
   }

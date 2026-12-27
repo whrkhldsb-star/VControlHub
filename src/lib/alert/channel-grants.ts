@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { AlertRule, Prisma } from "@prisma/client";
+import type { AlertRule, Prisma, Setting } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { isPlatformChannel } from "@/lib/notification/channel-names";
 
@@ -31,9 +31,34 @@ export async function recordChannelGrant(tx: Prisma.TransactionClient, rule: Ale
   await tx.setting.upsert({ where: { key }, create: { key, ...data }, update: data });
 }
 
-export async function verifiedRuleChannels(rule: DeliveryRule, db: Prisma.TransactionClient = prisma): Promise<string[]> {
-  if (!rule.teamId || !rule.notifyChannels.some(isPlatformChannel)) return rule.notifyChannels;
-  const grant = await db.setting.findUnique({ where: { key: grantKey(rule.id) } });
-  if (grant?.updatedBy && grant.value === configurationDigest(rule)) return rule.notifyChannels;
+function needsChannelGrant(rule: DeliveryRule) {
+  return Boolean(rule.teamId) && rule.notifyChannels.some(isPlatformChannel);
+}
+
+function channelsWithGrant(rule: DeliveryRule, version: string, grant: Pick<Setting, "value" | "updatedBy"> | null | undefined) {
+  if (grant?.updatedBy && grant.value === version) return rule.notifyChannels;
   return rule.notifyChannels.filter((channel) => !isPlatformChannel(channel));
+}
+
+/** Only for the current evaluation page. Delivery rechecks the grant inside its own transaction. */
+export async function verifiedRulePage<T extends DeliveryRule>(rules: T[]) {
+  const keys = rules.filter(needsChannelGrant).map(rule => grantKey(rule.id));
+  const grants = keys.length ? await prisma.setting.findMany({
+    where: { key: { in: keys } },
+    select: { key: true, value: true, updatedBy: true },
+  }) : [];
+  const byKey = new Map(grants.map(grant => [grant.key, grant]));
+  return rules.map(rule => {
+    const version = configurationDigest(rule);
+    const notifyChannels = needsChannelGrant(rule)
+      ? channelsWithGrant(rule, version, byKey.get(grantKey(rule.id)))
+      : rule.notifyChannels;
+    return { ...rule, version, notifyChannels };
+  });
+}
+
+export async function verifiedRuleChannels(rule: DeliveryRule, db: Prisma.TransactionClient = prisma): Promise<string[]> {
+  if (!needsChannelGrant(rule)) return rule.notifyChannels;
+  const grant = await db.setting.findUnique({ where: { key: grantKey(rule.id) } });
+  return channelsWithGrant(rule, configurationDigest(rule), grant);
 }
