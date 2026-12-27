@@ -55,11 +55,15 @@ describe("S4-P2-9 / S4-P2-10: releases and upgrades go through the migration gat
 
   it("follows published releases unless told otherwise, and says when an upgrade follows a branch", () => {
     const upgrade = text("deploy/upgrade.sh");
+    const bootstrap = text("deploy/bootstrap.sh");
     expect(upgrade).toContain('UPGRADE_REF="${UPGRADE_REF:-latest-release}"');
-    expect(upgrade).toContain("if [[ ${UPGRADE_REF} == latest-release ]]; then");
-    expect(upgrade).toContain("ls-remote --tags --refs --sort=-v:refname origin 'v*'");
-    expect(upgrade).toContain("Set UPGRADE_REF=latest-release (or a tag such as v1.4.0) to install published releases only.");
-    expect(upgrade.indexOf("resolve_upgrade_ref\n      git_app fetch origin")).toBeGreaterThan(0);
+    expect(bootstrap).toContain('UPGRADE_REF="${UPGRADE_REF:-${BRANCH:-latest-release}}"');
+    expect(bootstrap).toContain("ls-remote --tags --refs --sort=-v:refname");
+    expect(bootstrap).toContain("Set UPGRADE_REF=latest-release (or a tag such as v1.4.0) to install published releases only.");
+    expect(upgrade).toContain('source "${SCRIPT_DIR}/bootstrap.sh" --release-functions');
+    for (const driver of [bootstrap, upgrade]) {
+      expect(driver).toMatch(/resolve_release_ref update\s+\w+="\$\(fetch_release_commit\)"/);
+    }
     // The dump before the migrations is the release migration's snapshot, taken only when something is pending.
     expect(upgrade).not.toMatch(/pre-upgrade-\$|run_pre_upgrade_backup/);
     expect(text("deploy/package.sh")).toContain("local args=(--pre-migrate-backup)");

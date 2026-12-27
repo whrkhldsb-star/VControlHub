@@ -6,7 +6,7 @@
 
 ### 方式 A：一行生命周期菜单（推荐）
 
-适合 **Debian 12 / Ubuntu 22.04+ systemd** 主机（`apt-get` 包管理）。同一条命令会显示安装/重装、备份后更新、彻底卸载、健康检查、查看凭据和退出菜单；选择安装后再询问域名、应用名/slug、安装目录、服务前缀、端口、仓库和分支，一路回车采用默认值。
+适合 **Debian 12 / Ubuntu 22.04+ systemd** 主机（`apt-get` 包管理）。菜单提供安装/重装、备份后更新、彻底卸载、健康检查、查看凭据和退出。安装时会询问域名、应用名/slug、安装目录、服务前缀、端口和仓库。安装、重装和更新的版本选择默认为 `latest-release`，回车接受默认值。
 
 > 系统兼容说明：自动安装依赖支持 Debian/Ubuntu + systemd。RHEL、Rocky、AlmaLinux、Fedora、openSUSE、Arch 等其他 systemd Linux 可预装 Node.js 22.22.2+（22.x）、24.15+（24.x）或 26+、PostgreSQL、git、curl、make、gcc、Python 3、OpenSSL 与 Caddy，再以 `SKIP_PACKAGES=1 SKIP_DOCKER=1 DOMAIN=your.example.com` 运行 `deploy/install.sh`。非 apt 的无域名 Apache 自动配置不适用；使用域名和已安装的 Caddy。Windows 生产部署见 [Windows 指南](../docs/windows-development.md) 和 `deploy/windows/install.ps1`。
 
@@ -31,7 +31,7 @@ curl -fsSL https://raw.githubusercontent.com/whrkhldsb-star/VControlHub/main/dep
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/whrkhldsb-star/VControlHub/main/deploy/bootstrap.sh | \
-  sudo REPO_URL=https://github.com/your-org/your-repo.git BRANCH=main APP_DIR=/opt/my-console DOMAIN=your.example.com bash
+  sudo REPO_URL=https://github.com/your-org/your-repo.git UPGRADE_REF=main APP_DIR=/opt/my-console DOMAIN=your.example.com bash
 ```
 
 非交互/自动化环境必须通过 `VCONTROLHUB_ACTION` 选择操作。完整卸载还要求 `VCONTROLHUB_UNINSTALL_CONFIRM=1`，防止误删：
@@ -39,6 +39,9 @@ curl -fsSL https://raw.githubusercontent.com/whrkhldsb-star/VControlHub/main/dep
 ```bash
 curl -fsSL https://raw.githubusercontent.com/whrkhldsb-star/VControlHub/main/deploy/bootstrap.sh | \
   sudo VCONTROLHUB_ASSUME_DEFAULTS=1 VCONTROLHUB_ACTION=install DOMAIN=your.example.com bash
+
+curl -fsSL https://raw.githubusercontent.com/whrkhldsb-star/VControlHub/main/deploy/bootstrap.sh | \
+  sudo VCONTROLHUB_ASSUME_DEFAULTS=1 VCONTROLHUB_ACTION=update UPGRADE_REF=latest-release bash
 
 curl -fsSL https://raw.githubusercontent.com/whrkhldsb-star/VControlHub/main/deploy/bootstrap.sh | \
   sudo VCONTROLHUB_ASSUME_DEFAULTS=1 VCONTROLHUB_ACTION=uninstall VCONTROLHUB_UNINSTALL_CONFIRM=1 bash
@@ -220,7 +223,17 @@ cd /path/to/VControlHub
 sudo APP_NAME=my-console APP_SLUG=my-console APP_DIR=/opt/my-console DOMAIN=your.example.com deploy/upgrade.sh
 ```
 
-升级脚本在安装目录的同一文件系统准备完整发布。Git 安装按指定分支快进，压缩包安装可用 `SOURCE_DIR` 指向解包目录。安装依赖、生成 Prisma Client、构建页面和后台进程、核验产物期间，旧服务继续运行。
+Git 安装在菜单和 `deploy/upgrade.sh` 中使用同一套版本选择。下载地址中的 `main` 用于获取菜单脚本，安装的应用版本由本次 `UPGRADE_REF` 决定。旧的菜单调用仍可传 `BRANCH`，两者都设置时优先采用 `UPGRADE_REF`。
+
+| 选择 | 行为 |
+| --- | --- |
+| `latest-release`（默认） | 按版本号选远端最高的 `vX.Y.Z` 正式标签，跳过预发布和带构建后缀的标签。没有正式标签时停止并提示指定分支。更新时已安装版本相同或更高则直接结束。 |
+| `v0.3.0` 等固定标签 | 选择该标签指向的提交。升级只允许快进，回退请按下文的恢复流程操作。 |
+| `main` 或其他分支 | 使用该分支的最新提交，可能包含尚未发布的改动。每次调用时都要指定。 |
+
+更新菜单从选定提交读取升级脚本和配套文件，随后构建同一提交。旧版安装器仅支持直接拉取当前分支时，重装会提示改选“Update”。`SKIP_PULL=1` 可在本地重建当前检出内容。压缩包安装可用 `SOURCE_DIR` 指向解包目录。
+
+升级脚本在安装目录的同一文件系统准备完整发布。安装依赖、生成 Prisma Client、构建页面和后台进程、核验产物期间，旧服务继续运行。
 
 脚本读取目标数据库的 Prisma 迁移记录，只自动执行可识别的增量 DDL。待执行迁移包含删表、删列、清空或改写数据、动态 SQL，或迁移记录无法核实时，升级在停服前退出；评审过的迁移旁有 `reviewed.sha256`（`npm run prisma:approve -- <迁移名>` 写入其 SQL 的摘要），同样自动执行，SQL 改动后需重新评审。
 

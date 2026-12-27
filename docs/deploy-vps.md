@@ -22,8 +22,10 @@ npm -v
 
 ## 2. 获取代码与安装依赖
 
+自动选择最新正式版可使用[一行生命周期菜单](../deploy/README.md#快速部署)。手工部署时先选定一个已发布的标签，下例以 `v0.3.0` 为例。
+
 ```bash
-git clone https://github.com/whrkhldsb-star/VControlHub.git /opt/VControlHub
+git clone --branch v0.3.0 https://github.com/whrkhldsb-star/VControlHub.git /opt/VControlHub
 cd /opt/VControlHub
 npm ci
 ```
@@ -79,7 +81,7 @@ npm run build:runtime
 NODE_ENV=production NEXT_HOST=127.0.0.1 PORT=3000 npm run start
 ```
 
-`npm run build` 默认会拒绝执行：它先检查本机的 `vcontrolhub-next.service`，避免在正在提供服务的目录上直接覆盖 `.next`。首次手动安装时这个服务还不存在，所以用 `VCONTROLHUB_ALLOW_BUILD=1` 明确放行。服务运行起来之后不要再这样构建，更新请用 `sudo SKIP_PULL=1 bash deploy/upgrade.sh`（它在独立目录里构建，再切换，并按新版本的模板重写 systemd 单元）。
+`npm run build` 会先检查本机的 `vcontrolhub-next.service`，避免直接覆盖正在提供服务的 `.next`。首次手动安装时用 `VCONTROLHUB_ALLOW_BUILD=1` 明确放行。服务运行后，用 `sudo bash deploy/upgrade.sh` 更新到最新正式版。脚本在独立目录构建，再切换并按新版本的模板重写 systemd 单元。固定版本、跟随分支和原版本重建见[升级部署](../deploy/README.md#升级部署)。
 
 SSH WebSocket 代理另启一个进程：
 

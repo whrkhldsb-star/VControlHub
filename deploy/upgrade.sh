@@ -113,37 +113,6 @@ source "${SCRIPT_DIR}/lib/render-host.sh"
 source "${SCRIPT_DIR}/lib/runtime-secrets.sh"
 source "${SCRIPT_DIR}/package.sh"
 
-# Turn UPGRADE_REF into what is fetched, and say when that is a moving branch.
-resolve_upgrade_ref() {
-  local tags line name installed tag=""
-  if [[ ${UPGRADE_REF} == latest-release ]]; then
-    tags="$(git_app ls-remote --tags --refs --sort=-v:refname origin 'v*')"
-    while IFS= read -r line; do
-      name="${line##*refs/tags/}"
-      # Published releases only: no pre-release or build suffix.
-      if [[ ${name} =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then tag="${name}"; break; fi
-    done <<< "${tags}"
-    [[ -n ${tag} ]] || fail "UPGRADE_REF=latest-release: origin has no published release tag (vX.Y.Z)"
-    log "Latest published release on origin: ${tag}"
-    # An installation that follows main is ahead of the newest release until the next one comes out.
-    installed="v$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).version' "${APP_DIR}/package.json")"
-    if [[ ${installed} =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$(printf '%s\n' "${tag}" "${installed}" | sort -V | tail -n 1)" == "${installed}" ]]; then
-      log "Version ${installed#v} is installed already: nothing to do."
-      log "SKIP_PULL=1 builds the installed version again, UPGRADE_REF=main installs the newest commit of main."
-      exit 0
-    fi
-    UPGRADE_REF="refs/tags/${tag}"
-    return
-  fi
-  case "${UPGRADE_REF}" in
-    v[0-9]*|refs/tags/*) ;;
-    *)
-      warn "Upgrading to the tip of '${UPGRADE_REF}', which may hold commits that no release has gone through."
-      warn "Set UPGRADE_REF=latest-release (or a tag such as v1.4.0) to install published releases only."
-      ;;
-  esac
-}
-
 discover_archive_state() {
   local path name
   [[ ${SOURCE_DIR:-${APP_DIR}} -ef ${APP_DIR} ]] || return 0
@@ -170,9 +139,9 @@ prepare_source() {
       sha="$(git_app rev-parse --verify "${pinned_commit}^{commit}")"
       [[ ${sha} == "${pinned_commit}" ]] || fail "Pinned upgrade commit mismatch"
     else
-      resolve_upgrade_ref
-      git_app fetch origin "${UPGRADE_REF}"
-      sha="$(git_app rev-parse --verify 'FETCH_HEAD^{commit}')"
+      source "${SCRIPT_DIR}/bootstrap.sh" --release-functions
+      resolve_release_ref update
+      sha="$(fetch_release_commit)"
     fi
     git_app merge-base --is-ancestor HEAD "${sha}" || fail "Upgrade must fast-forward the installed commit"
     # Keep the authenticated fetch, including shallow history and repository-local

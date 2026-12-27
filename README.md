@@ -45,20 +45,20 @@ curl -fsSL https://raw.githubusercontent.com/whrkhldsb-star/VControlHub/main/dep
 sudo DOMAIN=cloud.example.com bash bootstrap.sh
 ```
 
-该入口提供安装、更新、健康检查等生命周期操作，默认目录为 `/opt/VControlHub`。无域名安装、离线包、自定义目录和卸载说明见 [deploy/README.md](deploy/README.md)。无域名模式不等于安全的公网部署，生产使用应配置 HTTPS。
+默认安装到 `/opt/VControlHub`。菜单里的安装、重装和更新默认选择仓库中版本号最高的正式标签（`latest-release`）。需要指定版本时输入 `vX.Y.Z` 格式的标签，跟随开发分支时输入 `main`。无正式标签的仓库需要明确指定分支。生产使用应配置 HTTPS。无域名安装、离线包、自定义目录和卸载说明见 [deploy/README.md](deploy/README.md)。
 
 ### 更新现有部署
 
-推荐使用安装器的更新流程；需要从现有检出目录手动部署时：
+先备份数据库、配置、密钥及运行数据，确认工作区没有未保存修改。在菜单中选择“Update”，也可以直接运行升级脚本。
 
 ```bash
 cd /opt/VControlHub
-# 先备份数据库、配置、密钥及运行数据，并确认工作区没有未保存修改
-# 获取并审查需要部署的版本后：
-sudo SKIP_PULL=1 bash deploy/upgrade.sh
+sudo bash deploy/upgrade.sh
 ```
 
-`deploy/upgrade.sh` 在独立目录构建新版本，再停服务、迁移数据库、切换整个发布目录，并按新版本的模板重写 systemd 单元，然后启动并检查；任何一步失败都恢复旧版本和旧单元。不带 `SKIP_PULL=1` 时它先从 `origin` 获取最新的发布版；已经是这一版或更新时什么也不做。`UPGRADE_REF` 可以指定某个版本（`v0.2.12`），或用 `main` 跟随主分支。`deploy.sh` 仍可调用，它把所在目录交给同一个升级，2027-06-30 之后删除。不要在正在提供服务的 `.next` 目录上直接运行普通构建替代部署流程。
+Git 安装默认从 `origin` 获取最新正式版。已安装版本相同或更高时直接结束。菜单和升级脚本都支持 `UPGRADE_REF=v0.3.0` 这样的固定版本或 `UPGRADE_REF=main`。只重建当前检出内容可用 `sudo SKIP_PULL=1 bash deploy/upgrade.sh`。
+
+升级脚本在独立目录构建，随后停服务、迁移数据库、切换发布目录、更新 systemd 单元并启动检查。切换失败时恢复原程序和单元，已执行的数据库迁移需要通过快照恢复。详见[升级部署](deploy/README.md#升级部署)。
 
 ## 本地开发
 

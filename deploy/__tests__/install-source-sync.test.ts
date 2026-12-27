@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 const run = promisify(execFile);
 const bash = process.platform === "win32" ? path.join(process.env.ProgramFiles ?? "C:/Program Files", "Git/bin/bash.exe") : "bash";
 
-it("checks out the bootstrap branch and commit in the candidate while the installed Git tree and data stay live", async () => {
+it.each(["next", "latest-release"])("stages %s in the candidate while the installed Git tree and data stay live", async channel => {
   const root = await mkdtemp(path.join(os.tmpdir(), "vch-bootstrap-install-"));
   const app = path.join(root, "app");
   const origin = path.join(root, "origin").replaceAll("\\", "/");
@@ -41,6 +41,7 @@ it("checks out the bootstrap branch and commit in the candidate while the instal
       '[[ "$(git -C "$work/new" rev-parse HEAD)" == "$INSTALL_COMMIT" ]]',
     ].join("\n").replaceAll("\r\n", "\n"));
     git(origin, "commit", "-qam", "new");
+    if (channel === "latest-release") git(origin, "tag", "-a", "v1.2.3", "-m", "stable");
     const bootstrap = path.resolve("deploy/bootstrap.sh").replaceAll("\\", "/");
     const harness = [
       'id() { echo 0; }', 'export APP_DIR="$PWD/app"',
@@ -50,12 +51,12 @@ it("checks out the bootstrap branch and commit in the candidate while the instal
     ].join("\n");
     const result = await run(bash, ["-c", harness, "--", bootstrap], {
       cwd: root, env: {
-        ...process.env, REPO_URL: repo, BRANCH: "next", VCONTROLHUB_ACTION: "install",
+        ...process.env, REPO_URL: repo, BRANCH: channel === "next" ? "next" : "", UPGRADE_REF: "", VCONTROLHUB_ACTION: "install",
         LIB: path.resolve("deploy/lib").replaceAll("\\", "/"), VCONTROLHUB_ASSUME_DEFAULTS: "1",
       },
     });
     const staged = path.join(root, "stage/new");
-    expect(git(staged, "branch", "--show-current"), result.stderr).toBe("next");
+    expect(git(staged, "branch", "--show-current"), result.stderr).toBe(channel === "next" ? "next" : "");
     expect(git(staged, "rev-parse", "HEAD")).toBe(git(origin, "rev-parse", "HEAD"));
     expect(await readFile(path.join(staged, "version"), "utf8")).toBe("candidate");
     expect(existsSync(path.join(staged, "tenant"))).toBe(false);
@@ -66,7 +67,7 @@ it("checks out the bootstrap branch and commit in the candidate while the instal
   } finally {
     await rm(root, { recursive: true, force: true, maxRetries: 3 });
   }
-}, 30_000);
+});
 
 it("restores the dirty catalog of an older checkout before pulling", async () => {
   const app = await mkdtemp(path.join(os.tmpdir(), "vch-catalog-"));

@@ -7,6 +7,54 @@
 
 set -euo pipefail
 
+# This file also runs alone from a pipe. The installed upgrader sources just
+# these functions so the menu and a direct upgrade select the same revision.
+resolve_release_ref() {
+  local action=$1 remote=${2:-origin} tags line name installed tag=""
+  local repo=(git)
+  if [[ $# == 1 ]]; then repo+=(-C "${APP_DIR}"); fi
+  if [[ ${UPGRADE_REF} == latest-release ]]; then
+    tags="$("${repo[@]}" ls-remote --tags --refs --sort=-v:refname -- "${remote}" 'v*')" ||
+      fail "Cannot read release tags from the repository"
+    while IFS= read -r line; do
+      name="${line##*refs/tags/}"
+      if [[ ${name} =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then tag="${name}"; break; fi
+    done <<< "${tags}"
+    [[ -n ${tag} ]] || fail "No published release tag (vX.Y.Z). Set UPGRADE_REF=main to follow the branch explicitly."
+    log "Latest published release: ${tag}"
+    if [[ ${action} == update && -f ${APP_DIR}/package.json ]]; then
+      installed="v$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).version' "${APP_DIR}/package.json")"
+      if [[ ${installed} =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$(printf '%s\n' "${tag}" "${installed}" | sort -V | tail -n 1)" == "${installed}" ]]; then
+        log "Version ${installed#v} is installed already: nothing to do."
+        log "SKIP_PULL=1 builds the installed version again, UPGRADE_REF=main installs the newest commit of main."
+        exit 0
+      fi
+    fi
+    UPGRADE_REF="refs/tags/${tag}"
+  elif [[ ${UPGRADE_REF} =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    UPGRADE_REF="refs/tags/${UPGRADE_REF}"
+  elif [[ ${UPGRADE_REF} != refs/tags/* ]]; then
+    if [[ ${UPGRADE_REF} =~ ^([a-f0-9]{40}|[a-f0-9]{64})$ ]]; then return; fi
+    local branch="${UPGRADE_REF#refs/heads/}"
+    git check-ref-format --branch "${branch}" >/dev/null || fail "Invalid Git branch"
+    warn "Following the tip of '${branch}', which may contain unreleased commits."
+    warn "Set UPGRADE_REF=latest-release (or a tag such as v1.4.0) to install published releases only."
+    UPGRADE_REF="refs/heads/${branch}"
+  fi
+  git check-ref-format "${UPGRADE_REF}" || fail "Invalid Git release or branch"
+}
+
+fetch_release_commit() {
+  local source=${UPGRADE_REF} target=FETCH_HEAD
+  # A shallow single-branch clone may have no local tag. Fetch its exact
+  # namespace and refuse a rewritten tag, including one shadowed by a branch.
+  if [[ ${source} == refs/tags/* ]]; then target=${source}; source="${source}:${source}"; fi
+  git -C "${APP_DIR}" fetch origin "${source}" || return 1
+  git -C "${APP_DIR}" rev-parse --verify "${target}^{commit}"
+}
+
+if [[ ${1:-} == --release-functions && ${BASH_SOURCE[0]:-} != "$0" ]]; then return 0; fi
+
 REPO_URL="${REPO_URL:-https://github.com/whrkhldsb-star/VControlHub.git}"
 APP_NAME="${APP_NAME:-VControlHub}"
 APP_SLUG="${APP_SLUG:-vcontrolhub}"
@@ -20,7 +68,7 @@ if [ -z "${APP_DIR:-}" ]; then
     APP_DIR="/opt/${APP_SLUG}"
   fi
 fi
-BRANCH="${BRANCH:-main}"
+UPGRADE_REF="${UPGRADE_REF:-${BRANCH:-latest-release}}"
 DOMAIN="${DOMAIN:-}"
 NEXT_PORT="${NEXT_PORT:-3000}"
 SSH_WS_PORT="${SSH_WS_PORT:-3001}"
@@ -29,9 +77,10 @@ VCONTROLHUB_ACTION="${VCONTROLHUB_ACTION:-}"
 VCONTROLHUB_UNINSTALL_CONFIRM="${VCONTROLHUB_UNINSTALL_CONFIRM:-0}"
 
 log() { printf '\033[1;32m[bootstrap]\033[0m %s\n' "$*"; }
+warn() { printf '\033[1;33m[bootstrap]\033[0m %s\n' "$*" >&2; }
 fail() { printf '\033[1;31m[bootstrap]\033[0m %s\n' "$*" >&2; exit 1; }
 can_prompt() {
-  [ "${VCONTROLHUB_ASSUME_DEFAULTS}" != "1" ] && [ -r /dev/tty ] && [ -w /dev/tty ]
+  [ "${VCONTROLHUB_ASSUME_DEFAULTS}" != "1" ] && ( : < /dev/tty > /dev/tty ) 2>/dev/null
 }
 choose_action() {
   if [ -z "${VCONTROLHUB_ACTION}" ] && can_prompt; then
@@ -39,7 +88,7 @@ choose_action() {
 
 VControlHub lifecycle menu
   1) Install / reinstall
-  2) Update (backup, pull, migrate, rebuild, verify)
+  2) Update (select release, backup, migrate, rebuild, verify)
   3) Completely uninstall (delete all application data)
   4) Health check
   5) Show generated credentials
@@ -73,6 +122,9 @@ prompt_with_default() {
   [ -n "${input_value}" ] || input_value="${default_value}"
   printf -v "${var_name}" '%s' "${input_value}"
 }
+prompt_release() {
+  prompt_with_default UPGRADE_REF "Revision (latest-release, vX.Y.Z, main or another branch)" "${UPGRADE_REF}"
+}
 prompt_config() {
   if can_prompt; then
     log "Interactive setup: press Enter to accept defaults. Set VCONTROLHUB_ASSUME_DEFAULTS=1 for unattended defaults."
@@ -90,7 +142,7 @@ prompt_config() {
   prompt_with_default NEXT_PORT "Next.js service port" "${NEXT_PORT}"
   prompt_with_default SSH_WS_PORT "SSH WebSocket service port" "${SSH_WS_PORT}"
   prompt_with_default REPO_URL "Git repository URL" "${REPO_URL}"
-  prompt_with_default BRANCH "Git branch" "${BRANCH}"
+  prompt_release
 }
 need_root() {
   local uid
@@ -159,15 +211,32 @@ checkout_repo() {
     origin="$("${repo[@]}" remote get-url origin)"
     expected="$("${repo[@]}" ls-remote --get-url -- "${REPO_URL}")"
     [[ ${origin} == "${expected}" || ${origin} -ef ${expected} ]] || fail "The installed origin does not match REPO_URL"
-    "${repo[@]}" fetch origin "${BRANCH}" --prune
-    install_commit="$("${repo[@]}" rev-parse --verify 'FETCH_HEAD^{commit}')"
+    resolve_release_ref install
+    install_commit="$(fetch_release_commit)"
+    if [[ ${UPGRADE_REF} == refs/tags/* ]]; then
+      "${repo[@]}" merge-base --is-ancestor HEAD "${install_commit}" || fail "Reinstall must fast-forward the installed commit"
+    fi
     fetched_dir="$(mktemp -d)"
     "${repo[@]}" archive "${install_commit}" deploy | tar -xf - -C "${fetched_dir}"
+    # An older installer pulls the current branch directly into the running
+    # checkout. Only its upgrade driver can apply the selected release safely.
+    if grep -q 'pull --ff-only origin' "${fetched_dir}/deploy/install.sh" &&
+       ! grep -q INSTALL_COMMIT "${fetched_dir}/deploy/install.sh"; then
+      fail "This installer cannot stage a pinned reinstall. Choose Update for this release."
+    fi
   elif [ -e "${APP_DIR}" ] && [ "$(find "${APP_DIR}" -mindepth 1 -maxdepth 1 2>/dev/null | head -1)" ]; then
     fail "APP_DIR=${APP_DIR} exists and is not an empty git checkout. Set APP_DIR to an empty/new directory or run deploy/install.sh from an existing source tree."
   else
-    log "Cloning ${REPO_URL}#${BRANCH} to ${APP_DIR}"
-    git clone --branch "${BRANCH}" --depth 1 "${REPO_URL}" "${APP_DIR}"
+    resolve_release_ref install "${REPO_URL}"
+    local name=${UPGRADE_REF#refs/heads/}
+    log "Cloning ${UPGRADE_REF} to ${APP_DIR}"
+    git clone --branch "${name#refs/tags/}" --depth 1 -- "${REPO_URL}" "${APP_DIR}"
+    if [[ ${UPGRADE_REF} == refs/tags/* ]]; then
+      install_commit="$(git -C "${APP_DIR}" rev-parse --verify --quiet "${UPGRADE_REF}^{commit}" || fetch_release_commit)"
+      git -C "${APP_DIR}" checkout --detach "${install_commit}"
+    else
+      git -C "${APP_DIR}" show-ref --verify --quiet "${UPGRADE_REF}" || fail "Requested branch is missing"
+    fi
   fi
 }
 
@@ -193,7 +262,7 @@ run_install() (
   NEXT_PORT="${NEXT_PORT}" \
   SSH_WS_PORT="${SSH_WS_PORT}" \
   REPO_URL="${REPO_URL}" \
-  SOURCE_DIR="${fetched_dir:-${APP_DIR}}" INSTALL_BRANCH="${BRANCH}" INSTALL_COMMIT="${install_commit}" \
+  SOURCE_DIR="${fetched_dir:-${APP_DIR}}" INSTALL_BRANCH="${UPGRADE_REF#refs/heads/}" INSTALL_COMMIT="${install_commit}" \
   bash "${fetched_dir:-${APP_DIR}}/deploy/install.sh" "$@"
 )
 
@@ -203,10 +272,15 @@ run_update() (
   # A legacy installed upgrader pulls directly into the running checkout. Use
   # the requested revision's upgrade driver without changing that checkout.
   driver="${APP_DIR}/deploy/upgrade.sh"
-  if [[ -d ${APP_DIR}/.git && ${SKIP_PULL:-0} != 1 ]]; then
+  if [[ -d ${APP_DIR}/.git && ${SKIP_PULL:-0} != 1 && ${SKIP_BUILD:-0} != 1 && ${1:-} != --prebuilt ]]; then
     local repo=(git -C "${APP_DIR}")
-    "${repo[@]}" fetch origin "${BRANCH}"
-    UPGRADE_COMMIT="$("${repo[@]}" rev-parse --verify 'FETCH_HEAD^{commit}')"
+    if [[ -z ${UPGRADE_COMMIT:-} ]]; then
+      prompt_release
+      resolve_release_ref update
+      UPGRADE_COMMIT="$(fetch_release_commit)"
+    fi
+    [[ ${UPGRADE_COMMIT} =~ ^([a-f0-9]{40}|[a-f0-9]{64})$ ]] || fail "Invalid pinned upgrade commit"
+    "${repo[@]}" merge-base --is-ancestor HEAD "${UPGRADE_COMMIT}" || fail "Upgrade must fast-forward the installed commit"
     export UPGRADE_COMMIT
     fetched_dir="$(mktemp -d)"
     trap 'if [[ -n ${fetched_dir:-} ]]; then rm -rf -- "${fetched_dir}"; fi' EXIT
@@ -216,7 +290,7 @@ run_update() (
   fi
   log "Starting staged update"
   APP_NAME="${APP_NAME}" APP_SLUG="${APP_SLUG}" SERVICE_PREFIX="${SERVICE_PREFIX}" \
-    APP_DIR="${APP_DIR}" UPGRADE_REF="${UPGRADE_COMMIT:-${BRANCH}}" bash "${driver}" "$@"
+    APP_DIR="${APP_DIR}" UPGRADE_REF="${UPGRADE_COMMIT:-${UPGRADE_REF}}" bash "${driver}" "$@"
 )
 
 run_uninstall() {
