@@ -1,11 +1,11 @@
 {
-  "generatedAt": "2026-12-26T03:42:09.977Z",
+  "generatedAt": "2026-12-27T03:46:00.413Z",
   "summary": {
     "sidebarMain": 28,
     "sidebarSystem": 11,
     "sidebarMobile": 4,
     "pages": 60,
-    "apiRoutes": 238,
+    "apiRoutes": 239,
     "permissionsDefined": 54
   },
   "sidebar": {
@@ -5080,6 +5080,32 @@
       },
       "methodPermissionGroups": {
         "GET": []
+      }
+    },
+    {
+      "path": "/api/servers/[id]/activity",
+      "file": "src/app/api/servers/[id]/activity/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "guardMode": "withApiRoute",
+      "declaredPermissions": [
+        "command:approve",
+        "command:read",
+        "notification:manage",
+        "server:read"
+      ],
+      "methodPermissions": {
+        "GET": [
+          "server:read"
+        ]
+      },
+      "methodPermissionGroups": {
+        "GET": [
+          [
+            "server:read"
+          ]
+        ]
       }
     },
     {

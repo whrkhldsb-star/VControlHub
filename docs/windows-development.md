@@ -106,6 +106,11 @@ Windows Server 2019/2022/2025 或受支持的 Windows 10/11 可启用 Microsoft 
 
 ## 备份与恢复（Windows 与 Linux 统一入口）
 
+要实际验证备份能否升级，在 Worker 环境配置 `BACKUP_DRILL_DATABASE_URL`，例如 `postgresql://drill:…@drill-db:5432/postgres?sslmode=verify-full`。使用独立 PostgreSQL 实例和专用登录角色，授予 `CREATEDB`，禁用 `SUPERUSER` 和 `CREATEROLE`。应用账号和演练账号应使用不同用户名。预留足以放下压缩包、副本、解压文件和临时数据库的空间。
+
+在备份页运行演练，或在已加载安装环境的终端运行 `node scripts/restore-drill.mjs FULL backups/full.tar.gz <备份记录中的SHA256>`。数据库备份使用 `DATABASE`。程序在临时目录和随机新库中运行离线恢复、当前版本迁移及业务校验，完整包还会核对历史文件摘要。报告显示隔离导入结果。未配置演练库或仅备份文件时，页面执行文件和格式校验。异常断电后可在专用实例检查演练账号名下的 `vch_drill_*` 残留库，确认任务已结束再清理。
+
+
 备份和恢复在 Linux 和 Windows 上是同一个程序（`scripts/backup.mjs` / `scripts/restore.mjs`）：它在 PATH 中查找 pg_dump、psql 和 tar，Windows 上还会查找 Program Files 里的 PostgreSQL 目录。命令行也是同样的入口：
 
 ```powershell

@@ -73,7 +73,7 @@ VControlHub 是面向个人运维及多客户服务场景的自托管服务器�
 
 ### 1.3 当前代码规模与口径
 
-项目包含：60 个 `page.tsx` 页面文件、238 个 API 路由文件和 91 个 Prisma 数据模型。业务权限、内置身份模板、后台 Worker、系统设置、个人偏好、AI 托管工具和快捷服务模板的逐项清单见第 24.6 节所列各节。
+项目包含：60 个 `page.tsx` 页面文件、239 个 API 路由文件和 91 个 Prisma 数据模型。业务权限、内置身份模板、后台 Worker、系统设置、个人偏好、AI 托管工具和快捷服务模板的逐项清单见第 24.6 节所列各节。
 
 这里的“页面”包含详情页、登录页和兼容跳转入口；“API 路由文件”可能同时处理多个 HTTP 方法；“应用模板”表示存在安装定义，不代表所有第三方应用在所有硬件和网络环境中都已逐项验收。
 
@@ -1268,11 +1268,11 @@ Docker 资源区域支持查看、创建、检查详情和删除网络／数据�
 
 备份记录显示最近一次演练的时间、结果和检查项，可直接打开任务报告查看详情。备份页的“无损恢复演练”检查产物是否存在且非空、SHA-256 是否一致、gzip 数据流是否完整；数据库备份检查 SQL 格式特征，文件备份检查归档目录，完整备份还验证内部数据库压缩流。
 
-它不会覆盖生产数据，也不是把数据库真正导入临时 PostgreSQL 后运行整套业务验证。因此：
+默认演练适合日常发现文件损坏、缺失、摘要不符和归档结构问题。要验证真实导入，请按[演练库配置](windows-development.md)在 Worker 设置 `BACKUP_DRILL_DATABASE_URL`，指定独立 PostgreSQL 实例的专用建库账号。
 
-- 适合日常发现文件损坏、缺失、摘要不符和归档结构问题。
-- 跨版本数据库兼容、实际数据可用及应用启动仍需要独立环境的真实恢复验证。
-- 看到“演练通过”后应按恢复目标判断是否还要做更完整的验证。
+数据库备份和完整备份通过文件检查后，Worker 会创建随机命名的临时数据库，在独立目录中恢复备份。它在运行当前版本迁移和初始化前后检查管理员关联、用户、服务器和存储数据。完整备份还会逐一核对恢复后的历史文件摘要。任务结束时清理临时数据库和文件。报告中的“隔离数据库导入”和“当前版本迁移”记录这两项结果。
+
+演练期间业务服务保持在线。验证应用启动、外部存储和实际业务流程时，仍需使用独立环境。
 
 ### 13.4 实际恢复
 
@@ -2420,7 +2420,7 @@ CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用
 | AI 说“已经处理”，任务仍失败 | 以真实工具、命令和 Job 结果为准，文字回答不能替代执行证据 |
 | AI 运维自主模式没重启服务器 | 当前自主白名单只有告警评估和受管理旧记录清理 |
 | 备份完成却无异地副本 | 检查异地开关、对象存储配置、上传结果；系统恢复归档另有开关 |
-| 无损恢复演练通过 | 已验证产物完整性／结构，数据库真实导入与业务验证还需隔离环境 |
+| 无损恢复演练通过 | 查看报告中的检查项。已启用演练库时，数据库及完整备份还有隔离导入、迁移和业务校验记录 |
 | AWS 账单账户不直接拉云账单 | 当前生产读取 CSV 或 CSV URL，未实现原生账单 API 拉取 |
 | MinIO 安装后没出现 S3 云盘驱动 | 快捷应用与云盘驱动是不同能力；S3 当前主要用于异地备份 |
 | 客户管理员不能改平台用户或恢复全库 | “客户管理员”只是身份模板，账号管理和全库恢复属于平台专属权限 |
@@ -2574,7 +2574,7 @@ CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用
 
 ### 24.3 全部 API 路由分组
 
-按 `/api/` 下第一层路径分为 57 组，共 238 个 `route.ts` 文件。一个文件可提供多个方法，动态路径和协议入口也计入。完整路径、方法和声明权限可继续查看 [route-catalog.json](../src/generated/route-catalog.json) 与运行实例中的 API 文档。
+按 `/api/` 下第一层路径分为 57 组，共 239 个 `route.ts` 文件。一个文件可提供多个方法，动态路径和协议入口也计入。完整路径、方法和声明权限可继续查看 [route-catalog.json](../src/generated/route-catalog.json) 与运行实例中的 API 文档。
 
 | 路径前缀 | 路由文件数 | 主要接口能力 |
 | --- | ---: | --- |
@@ -2619,7 +2619,7 @@ CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用
 | [`/api/quick-services`](../src/app/api/quick-services/) | 4 | 应用目录、实例动作与端口检查 |
 | [`/api/scheduled-tasks`](../src/app/api/scheduled-tasks/) | 1 | 周期及一次性命令计划 |
 | [`/api/search`](../src/app/api/search/) | 1 | 全局动态资源搜索 |
-| [`/api/servers`](../src/app/api/servers/) | 32 | 采样、操作目标查询、SFTP、OS 探测、重载、RDP、网关、服务器备份及客户间转移 |
+| [`/api/servers`](../src/app/api/servers/) | 33 | 采样、操作目标查询、SFTP、OS 探测、重载、RDP、网关、服务器备份及客户间转移 |
 | [`/api/settings`](../src/app/api/settings/) | 6 | 平台设置、通知渠道测试与分层审批策略覆盖 |
 | [`/api/share`](../src/app/api/share/) | 2 | 持链接访问的公开文件／目录 |
 | [`/api/share-links`](../src/app/api/share-links/) | 1 | 创建、列出和撤销分享 |
@@ -2635,7 +2635,7 @@ CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用
 | [`/api/traffic`](../src/app/api/traffic/) | 3 | 各服务器流量、宿主机网卡与历史 |
 | [`/api/users`](../src/app/api/users/) | 2 | 用户及细粒度权限 |
 | [`/api/webdav`](../src/app/api/webdav/) | 1 | 对外 DAV 协议入口 |
-| **合计** | **238** | **所有 API 路由文件** |
+| **合计** | **239** | **所有 API 路由文件** |
 
 公开分享使用持链接及密码策略；Agent 使用服务器令牌；ITSM 入站使用签名；WebDAV 使用平台 API Token；浏览器会话和 Bearer Token 的支持范围由各接口守卫决定。路径出现在本表中不表示可以匿名调用或允许全部 Token 使用。
 
@@ -2850,6 +2850,7 @@ HTTP 方法列来自实际源码导出，包括转导出的下载及 OpenAPI 路
 | [`/api/quick-services/check-port`](../src/app/api/quick-services/check-port/route.ts) | GET | 检查端口、推荐端口或列出目标已用端口 | [快捷服务与应用目录](#quick-services) |
 | [`/api/scheduled-tasks`](../src/app/api/scheduled-tasks/route.ts) | GET / POST / PATCH / DELETE | 计划任务列表、创建、编辑、启停、重试及删除 | [审批、定时任务、Playbook 与任务中心](#automation) |
 | [`/api/search`](../src/app/api/search/route.ts) | GET | 页面搜索之外的授权资源搜索 | [全站交互与个人工作台](#workspace) |
+| [`/api/servers/[id]/activity`](../src/app/api/servers/[id]/activity/route.ts) | GET | 按权限汇总最近的命令、告警和服务器备份 | [服务器纳管与服务器管理](#servers) |
 | [`/api/servers/[id]/detect-os`](../src/app/api/servers/[id]/detect-os/route.ts) | POST | 探测目标系统、包管理器及服务管理器 | [服务器纳管与服务器管理](#servers) |
 | [`/api/servers/[id]/file-proxy`](../src/app/api/servers/[id]/file-proxy/route.ts) | GET / POST / DELETE | 受控临时文件代理的状态、启动与停止 | [服务器纳管与服务器管理](#servers) |
 | [`/api/servers/[id]/rdp-probe`](../src/app/api/servers/[id]/rdp-probe/route.ts) | GET | 检查 RDP TCP 端口可达性 | [浏览器 SSH、文件面板与 Windows 远程桌面](#remote-access) |

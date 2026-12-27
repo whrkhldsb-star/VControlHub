@@ -108,7 +108,7 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 </tbody>
 </table></div>
 <h3 id="section-1-3">1.3 当前代码规模与口径</h3>
-<p>项目包含：60 个 <code>page.tsx</code> 页面文件、238 个 API 路由文件和 91 个 Prisma 数据模型。业务权限、内置身份模板、后台 Worker、系统设置、个人偏好、AI 托管工具和快捷服务模板的逐项清单见第 24.6 节所列各节。</p>
+<p>项目包含：60 个 <code>page.tsx</code> 页面文件、239 个 API 路由文件和 91 个 Prisma 数据模型。业务权限、内置身份模板、后台 Worker、系统设置、个人偏好、AI 托管工具和快捷服务模板的逐项清单见第 24.6 节所列各节。</p>
 <p>这里的“页面”包含详情页、登录页和兼容跳转入口；“API 路由文件”可能同时处理多个 HTTP 方法；“应用模板”表示存在安装定义，不代表所有第三方应用在所有硬件和网络环境中都已逐项验收。</p>
 <p>依据：<a href="../README.md">README</a>、<a href="../src/generated/route-catalog.json">页面与接口目录</a>、<a href="../prisma/schema.prisma">数据模型</a>、<a href="../src/lib/composition/worker-registry.ts">Worker 注册表</a>。</p>
 <p><a id="functional-goals"></a></p>
@@ -1824,12 +1824,9 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 <p>“保留策略清理”只处理平台自有备份（含手动备份）。已完成备份须超过保留天数且排在每种类型最新保留份数之外。失败和作废记录按创建时间计算，超期即清理，不受保留份数保护；已开始的清理继续执行。先预览各状态候选数及估算空间，确认后由 <code>backup.retention</code> 任务重新核对并删除记录及本地文件。系统级备份定时器也可能独立存在，应避免将 Web 内计划和系统定时器重复安排成相同任务。</p>
 <h3 id="section-13-3">13.3 无损恢复演练的准确含义</h3>
 <p>备份记录显示最近一次演练的时间、结果和检查项，可直接打开任务报告查看详情。备份页的“无损恢复演练”检查产物是否存在且非空、SHA-256 是否一致、gzip 数据流是否完整；数据库备份检查 SQL 格式特征，文件备份检查归档目录，完整备份还验证内部数据库压缩流。</p>
-<p>它不会覆盖生产数据，也不是把数据库真正导入临时 PostgreSQL 后运行整套业务验证。因此：</p>
-<ul>
-<li>适合日常发现文件损坏、缺失、摘要不符和归档结构问题。</li>
-<li>跨版本数据库兼容、实际数据可用及应用启动仍需要独立环境的真实恢复验证。</li>
-<li>看到“演练通过”后应按恢复目标判断是否还要做更完整的验证。</li>
-</ul>
+<p>默认演练适合日常发现文件损坏、缺失、摘要不符和归档结构问题。要验证真实导入，请按<a href="windows-development.md">演练库配置</a>在 Worker 设置 <code>BACKUP_DRILL_DATABASE_URL</code>，指定独立 PostgreSQL 实例的专用建库账号。</p>
+<p>数据库备份和完整备份通过文件检查后，Worker 会创建随机命名的临时数据库，在独立目录中恢复备份。它在运行当前版本迁移和初始化前后检查管理员关联、用户、服务器和存储数据。完整备份还会逐一核对恢复后的历史文件摘要。任务结束时清理临时数据库和文件。报告中的“隔离数据库导入”和“当前版本迁移”记录这两项结果。</p>
+<p>演练期间业务服务保持在线。验证应用启动、外部存储和实际业务流程时，仍需使用独立环境。</p>
 <h3 id="section-13-4">13.4 实际恢复</h3>
 <p>恢复只能离线执行。运行中的平台无法安全替换自己的数据库和文件：Web 请求、Worker、Agent 回报、计划任务和终端会话都在写入。</p>
 <p><strong>在平台中准备</strong>：只有已完成、且具备校验信息的备份可以恢复。在备份页点击“恢复”，核对备份时间、文件名和备注，选择范围（完整备份可选全部／仅数据库／仅文件），然后点击“校验并生成步骤”。服务器会核对备份摘要并列出操作步骤。只有可执行的命令才提供“复制命令”；需手动完成的步骤在复制或下载的文本中以注释标出。</p>
@@ -3924,7 +3921,7 @@ npm run docs:check
 </tr>
 <tr>
 <td>无损恢复演练通过</td>
-<td>已验证产物完整性／结构，数据库真实导入与业务验证还需隔离环境</td>
+<td>查看报告中的检查项。已启用演练库时，数据库及完整备份还有隔离导入、迁移和业务校验记录</td>
 </tr>
 <tr>
 <td>AWS 账单账户不直接拉云账单</td>
@@ -4777,7 +4774,7 @@ npm run docs:check
 </table></div>
 <p>权限项是代码定义的授权词汇，不等于每项都有一个独立按钮。部分操作组合使用多个权限，部分平台级操作还明确检查内置 <code>admin</code> 身份。</p>
 <h3 id="section-24-3">24.3 全部 API 路由分组</h3>
-<p>按 <code>/api/</code> 下第一层路径分为 57 组，共 238 个 <code>route.ts</code> 文件。一个文件可提供多个方法，动态路径和协议入口也计入。完整路径、方法和声明权限可继续查看 <a href="../src/generated/route-catalog.json">route-catalog.json</a> 与运行实例中的 API 文档。</p>
+<p>按 <code>/api/</code> 下第一层路径分为 57 组，共 239 个 <code>route.ts</code> 文件。一个文件可提供多个方法，动态路径和协议入口也计入。完整路径、方法和声明权限可继续查看 <a href="../src/generated/route-catalog.json">route-catalog.json</a> 与运行实例中的 API 文档。</p>
 <div class="table-scroll" tabindex="0"><table>
 <thead>
 <tr>
@@ -4994,7 +4991,7 @@ npm run docs:check
 </tr>
 <tr>
 <td><a href="../src/app/api/servers/"><code>/api/servers</code></a></td>
-<td style="text-align:right">32</td>
+<td style="text-align:right">33</td>
 <td>采样、操作目标查询、SFTP、OS 探测、重载、RDP、网关、服务器备份及客户间转移</td>
 </tr>
 <tr>
@@ -5074,7 +5071,7 @@ npm run docs:check
 </tr>
 <tr>
 <td><strong>合计</strong></td>
-<td style="text-align:right"><strong>238</strong></td>
+<td style="text-align:right"><strong>239</strong></td>
 <td><strong>所有 API 路由文件</strong></td>
 </tr>
 </tbody>
@@ -6149,6 +6146,12 @@ npm run docs:check
 <td>GET</td>
 <td>页面搜索之外的授权资源搜索</td>
 <td><a href="#workspace">全站交互与个人工作台</a></td>
+</tr>
+<tr>
+<td><a href="../src/app/api/servers/%5Bid%5D/activity/route.ts"><code>/api/servers/[id]/activity</code></a></td>
+<td>GET</td>
+<td>按权限汇总最近的命令、告警和服务器备份</td>
+<td><a href="#servers">服务器纳管与服务器管理</a></td>
 </tr>
 <tr>
 <td><a href="../src/app/api/servers/%5Bid%5D/detect-os/route.ts"><code>/api/servers/[id]/detect-os</code></a></td>
