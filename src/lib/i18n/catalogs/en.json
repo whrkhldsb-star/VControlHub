@@ -3345,7 +3345,7 @@
   "commandsPage.replaceCanary": "The previous canary is unavailable or was removed. Choose a replacement or turn off Canary first before submitting.",
   "commandsPage.concurrency": "Maximum concurrent targets",
   "commandsPage.stopOnFailure": "Stop on failure",
-  "commandsPage.rolloutPreview": "Up to {parallel} of {count} servers run at once. Another starts as each finishes.",
+  "commandsPage.rolloutPreview": "Run on {count} {count|server|servers}, up to {parallel} at once. Queued runs start as others finish.",
   "commandsPage.rolloutCanaryPreview": "Start on {name}. If it succeeds, run the remaining {count} {count|server|servers}, up to {parallel} at once.",
   "commandsPage.rolloutStopPreview": "A failure stops new dispatches. Work already started continues.",
   "commandsPage.policyOverride": "Approval policy override applied",
