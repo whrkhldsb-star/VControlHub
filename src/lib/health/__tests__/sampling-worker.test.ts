@@ -113,7 +113,20 @@ describe("fleet health background sampling", () => {
     expect(mocks.enqueueJob).not.toHaveBeenCalled();
   });
 
-  it("collects, batches snapshots, prunes retention, rolls up uptime and completes the durable job", async () => {
+  it("closes yesterday's coverage before pruning the first samples of that day", async () => {
+    mocks.settingFindUnique.mockResolvedValue({ value: "1" });
+    await runHealthSamplingWorkerOnce("test");
+    expect(mocks.rollupRecentServerUptime).toHaveBeenCalledBefore(mocks.pruneMetricSnapshots);
+  });
+
+  it("preserves the raw samples for a retry when uptime rollup fails", async () => {
+    mocks.rollupRecentServerUptime.mockRejectedValueOnce(new Error("rollup interrupted"));
+    await runHealthSamplingWorkerOnce("test");
+    expect(mocks.pruneMetricSnapshots).not.toHaveBeenCalled();
+    expect(mocks.failJob).toHaveBeenCalled();
+  });
+
+  it("collects, batches snapshots, rolls up uptime, prunes retention and completes the durable job", async () => {
     expect(await runHealthSamplingWorkerOnce("test")).toBe(true);
     expect(mocks.collectAllHealth).toHaveBeenCalledWith(undefined, expect.objectContaining({
       persistTraffic: true, includeMonthlyTraffic: false,

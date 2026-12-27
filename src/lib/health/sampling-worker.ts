@@ -85,10 +85,12 @@ async function processSample(claim: SamplingClaim) {
     logger.warn("Skipping snapshot cleanup because the retention policy could not be read", { error: String(error) });
     return null;
   });
-  const pruned = retentionDays === null ? null : await pruneMetricSnapshots(new Date(Date.now() - retentionDays * DAY_MS), claim);
-  // Feed /status 90-day heatmap from metric samples (table was previously never written).
+  // At one day's retention the first tick after midnight still needs yesterday's earliest
+  // samples to close its final interval. Freeze the cutoff before rolling both days up.
+  const cutoff = retentionDays === null ? null : new Date(Date.now() - retentionDays * DAY_MS);
   signal.throwIfAborted();
   const uptime = await rollupRecentServerUptime(claim);
+  const pruned = cutoff ? await pruneMetricSnapshots(cutoff, claim) : null;
   return {
     sampled: sampled.count,
     online: overview.online,
