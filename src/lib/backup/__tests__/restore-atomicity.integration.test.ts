@@ -5,7 +5,7 @@ import { hostname, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { installFakeRestoreTools } from "../../../../scripts/__tests__/helpers/fake-restore-tools";
 
@@ -62,6 +62,7 @@ function psql(url: string, sql: string) {
 describe.skipIf(!enabled)("restore.mjs atomicity against PostgreSQL", () => {
   const database = `vch_restore_probe_${process.pid}_${Date.now()}`;
   let url: string;
+  let fixtures: string;
   let work: string;
   let failingDump: string;
   let fakeBin: string;
@@ -74,23 +75,28 @@ describe.skipIf(!enabled)("restore.mjs atomicity against PostgreSQL", () => {
     const dump = spawnSync("pg_dump", [url, "--no-owner", "--no-privileges", "--clean", "--if-exists"], { encoding: "utf8" });
     expect(dump.status, dump.stderr).toBe(0);
     psql(url, "UPDATE probe SET v = 'live-data'; CREATE TABLE created_after_backup (id int)");
-    work = mkdtempSync(join(tmpdir(), "vch-restore-atomicity-"));
-    fakeBin = await installFakeRestoreTools(work, { psql: false });
-    writeFileSync(join(work, ".env.restore"), `DATABASE_URL=${url}\n`);
+    fixtures = mkdtempSync(join(tmpdir(), "vch-restore-atomicity-"));
+    fakeBin = await installFakeRestoreTools(fixtures, { psql: false });
+    writeFileSync(join(fixtures, ".env.restore"), `DATABASE_URL=${url}\n`);
     // A dump that dies after its schema and data statements have executed.
-    failingDump = join(work, "database.sql.gz");
+    failingDump = join(fixtures, "database.sql.gz");
     writeFileSync(failingDump, gzipSync(`${dump.stdout}\nCOPY public.probe (id) FROM stdin;\nnot-an-integer\n\\.\n`));
   });
 
+  beforeEach(() => {
+    // Even a retry needs a clean installation tree for its directories and symlinks.
+    work = mkdtempSync(join(fixtures, "attempt-"));
+  });
+
   afterAll(() => {
-    if (work) rmSync(work, { recursive: true, force: true });
+    if (fixtures) rmSync(fixtures, { recursive: true, force: true });
     try { psql(adminUrl("postgres"), `DROP DATABASE IF EXISTS ${database} WITH (FORCE)`); } catch { /* best effort */ }
   });
 
   function runRestore(args: string[], appDir: string) {
     return spawnSync(process.execPath, [RESTORE_SCRIPT, ...args], {
       encoding: "utf8",
-      env: restoreEnv(appDir, join(work, ".env.restore")),
+      env: restoreEnv(appDir, join(fixtures, ".env.restore")),
     });
   }
 
