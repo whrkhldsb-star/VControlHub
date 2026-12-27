@@ -54,7 +54,11 @@ export type StorageAccessInput = {
   movedFrom?: string | null;
 };
 
-type StorageAccessGrantRow = Prisma.UserStorageAccessGetPayload<Record<string, never>>;
+const grantSelect = {
+  id: true, storageNodeId: true, pathPrefix: true, canRead: true, canWrite: true, canDelete: true,
+  quotaBytes: true, maxFileBytes: true,
+} satisfies Prisma.UserStorageAccessSelect;
+type StorageAccessGrantRow = Prisma.UserStorageAccessGetPayload<{ select: typeof grantSelect }>;
 
 export type StorageGrantScope = {
   targetPath: string;
@@ -145,19 +149,14 @@ export async function loadStorageGrants(
   storageNodeId: string | { in: string[] },
   db: Pick<Prisma.TransactionClient, "userStorageAccess"> = prisma,
 ) {
-  const grants: StorageAccessGrantRow[] = [];
-  let grantCursor: { id: string } | undefined;
-  do {
-    const page = await db.userStorageAccess.findMany({
-      where: { userId, storageNodeId },
-      orderBy: { id: "asc" },
-      take: 500,
-      ...(grantCursor ? { cursor: grantCursor, skip: 1 } : {}),
-    });
-    grants.push(...page);
-    grantCursor = page.length === 500 ? { id: page[page.length - 1]!.id } : undefined;
-  } while (grantCursor);
-  return grants;
+  // Saving permissions replaces the grant rows. Losing a cursor between pages would
+  // silently drop later limits or make a restricted node inherit the full template.
+  // Use one snapshot for the requested node or the bounded set of visible targets.
+  return db.userStorageAccess.findMany({
+    where: { userId, storageNodeId },
+    select: grantSelect,
+    orderBy: { id: "asc" },
+  });
 }
 
 export type StorageAccessCapability = {

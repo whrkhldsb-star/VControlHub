@@ -29,33 +29,27 @@ export async function getReadableStorageScope(
     where: nodeScope,
     select: { id: true, driver: true, basePath: true, server: { select: { operatingSystem: true } } },
   });
-  const nodeIds = nodes.map((node) => node.id);
+  const nodeIds = new Set(nodes.map((node) => node.id));
   const caseInsensitiveNodes = new Set(nodes.filter((node) => isCaseInsensitiveStorageNode(node)).map((node) => node.id));
-  if (nodeIds.length === 0) {
+  if (nodeIds.size === 0) {
     return { nodesWithoutGrants: [], grantRules: [] };
   }
 
-  const grants: Array<{ storageNodeId: string; pathPrefix: string; canRead: boolean }> = [];
-  let grantCursor: { id: string } | undefined;
-  do {
-    const page = await prisma.userStorageAccess.findMany({
-      where: { userId: session.userId, storageNodeId: { in: nodeIds } },
-      orderBy: { id: "asc" },
-      take: 500,
-      select: { id: true, storageNodeId: true, pathPrefix: true, canRead: true },
-      ...(grantCursor ? { cursor: grantCursor, skip: 1 } : {}),
-    });
-    grants.push(...page);
-    grantCursor = page.length === 500 ? { id: page[page.length - 1]!.id } : undefined;
-  } while (grantCursor);
+  // A permission save replaces rows, so read all restrictions in one statement.
+  // Scope through the node relation: an unbounded IN list can be split by Prisma.
+  const grants = await prisma.userStorageAccess.findMany({
+    where: { userId: session.userId, storageNode: nodeScope },
+    select: { storageNodeId: true, pathPrefix: true, canRead: true },
+    orderBy: { id: "asc" },
+  });
 
   // A node without any grant is not narrowed: all of it is visible. On a node
   // with grants only the readable granted prefixes are.
   const narrowedNodeIds = new Set(grants.map((grant) => grant.storageNodeId));
   const nodesWithoutGrants = sessionHasPermission(session, "storage:read")
-    ? nodeIds.filter((id) => !narrowedNodeIds.has(id))
+    ? [...nodeIds].filter((id) => !narrowedNodeIds.has(id))
     : [];
-  const readable = grants.filter((grant) => grant.canRead);
+  const readable = grants.filter((grant) => grant.canRead && nodeIds.has(grant.storageNodeId));
   const grantRules = readable.flatMap((grant) => {
     const prefix = normalizeStorageTargetDirectory(grant.pathPrefix);
     // An invalid grant must not turn into the empty (whole-node) prefix.
