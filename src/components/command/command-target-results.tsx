@@ -1,8 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { StatusBadge } from "@/components/status-badge";
 import { Badge } from "@/components/ui-primitives";
 import { commandStatusTone } from "@/lib/command/status-tone";
+import { compareTargetGroups, summarizeTargets, targetGroups, type CommandTargetCounts } from "@/lib/command/target-summary";
+import { serverDetailsHref } from "@/lib/ui/deep-links";
 import type { TFn } from "@/lib/i18n/core";
 import { getDomainStatusLabel } from "@/lib/i18n/domain-labels";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -22,24 +25,18 @@ export type CommandTargetDetail = {
   server?: { id: string; name: string; host?: string | null } | null;
 };
 
-export type CommandTargetCounts = { total: number; completed: number; failed: number; running: number; waiting: number; cancelled: number };
-
-const GROUPS = ["failed", "running", "waiting", "cancelled", "completed"] as const;
-const GROUP_OF: Record<string, (typeof GROUPS)[number]> = {
-  FAILED: "failed", RUNNING: "running", CANCELLING: "running", APPROVED: "waiting", PENDING_APPROVAL: "waiting",
-  REJECTED: "cancelled", CANCELLED: "cancelled", COMPLETED: "completed",
-};
-const groupOf = (target: CommandTargetDetail) => GROUP_OF[target.status] ?? "waiting";
-
-function countTargets(targets: CommandTargetDetail[]): CommandTargetCounts {
-  const counts = { total: targets.length, completed: 0, failed: 0, running: 0, waiting: 0, cancelled: 0 };
-  for (const target of targets) counts[groupOf(target)] += 1;
-  return counts;
+export function CommandTargetLabel({ serverId, label, status, outcomeUnknown }: {
+  serverId?: string; label: string; status: string; outcomeUnknown?: boolean;
+}) {
+  if (serverId && (status === "FAILED" || outcomeUnknown)) {
+    return <Link href={serverDetailsHref(serverId)} className="text-[var(--accent)] underline underline-offset-2">{label}</Link>;
+  }
+  return label;
 }
 
 /** "3 servers: 1 failed, 2 succeeded", failed ones first; the groups nothing is in are left out. */
 export function describeTargetCounts(t: TFn, counts: CommandTargetCounts) {
-  const parts = GROUPS.filter((group) => counts[group] > 0).map((group) => t(`operationTasksPage.targets.${group}`, { count: counts[group] }));
+  const parts = targetGroups.filter((group) => counts[group] > 0).map((group) => t(`operationTasksPage.targets.${group}`, { count: counts[group] }));
   return t("operationTasksPage.targets.summary", { count: counts.total, parts: parts.join(t("common.listSeparator")) });
 }
 
@@ -66,7 +63,9 @@ function TargetResult({ target, label, canary, hidden }: { target: CommandTarget
     <div data-inset className="space-y-2 px-3 py-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-          <span className="break-all text-xs font-medium text-[var(--text-primary)]">{label}</span>
+          <span className="break-all text-xs font-medium text-[var(--text-primary)]">
+            <CommandTargetLabel serverId={target.server?.id} label={label} status={target.status} outcomeUnknown={target.outcomeUnknown} />
+          </span>
           {canary ? <Badge tone="accent">{t("operationTasksPage.commandDialog.rolloutCanary")}</Badge> : null}
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -110,10 +109,10 @@ export function CommandTargetResults({ targets, canaryFirst = false, commandHidd
 }) {
   const { t } = useI18n();
   const numbered = targets.map((target, index) => ({ target, order: target.dispatchOrder ?? index, number: index + 1 }));
-  numbered.sort((a, b) => GROUPS.indexOf(groupOf(a.target)) - GROUPS.indexOf(groupOf(b.target)) || a.order - b.order);
+  numbered.sort((a, b) => compareTargetGroups(a.target, b.target) || a.order - b.order);
   return (
     <div className="space-y-3">
-      <p className="text-xs font-medium text-[var(--text-secondary)]">{describeTargetCounts(t, countTargets(targets))}</p>
+      <p className="text-xs font-medium text-[var(--text-secondary)]">{describeTargetCounts(t, summarizeTargets(targets))}</p>
       {numbered.map(({ target, order, number }) => (
         <TargetResult
           key={target.id}

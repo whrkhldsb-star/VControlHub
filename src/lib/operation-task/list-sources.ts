@@ -36,7 +36,7 @@ export type JobTaskRow = Omit<Job, "status"> & {
 // are fetched separately by `fetchTargetOutputTails`.
 const commandTargetSelect = {
   id: true, status: true, exitCode: true, finishedAt: true, fallbackReason: true, outcomeUnknown: true,
-  server: { select: { name: true, teamId: true } },
+  server: { select: { id: true, name: true, teamId: true } },
 } satisfies Prisma.CommandTargetSelect;
 function commandTaskInclude(session: TeamSession) {
   return {

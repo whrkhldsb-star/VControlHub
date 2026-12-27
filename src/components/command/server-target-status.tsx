@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { serverDetailsHref } from "@/lib/ui/deep-links";
 import { useI18n } from "@/lib/i18n/use-locale";
 import type { ServerOperationTargets } from "@/components/command/inventory-actions";
 
@@ -22,7 +23,7 @@ export function ServerTargetStatus({ serverId, reason }: { serverId: string; rea
   if (reason === "ssh-fallback") return <div className="text-xs text-[var(--text-secondary)]">{t("serversPage.command.sshFallback")}</div>;
   return <div className="text-xs text-[var(--danger)]">
     {t(reasonLabel[reason])}{" "}
-    <Link href={`/servers?serverId=${encodeURIComponent(serverId)}`} className="inline-block py-1 text-[var(--accent)] underline">
+    <Link href={serverDetailsHref(serverId)} className="inline-block py-1 text-[var(--accent)] underline">
       {t("serversPage.create.viewInventory")}
     </Link>
   </div>;

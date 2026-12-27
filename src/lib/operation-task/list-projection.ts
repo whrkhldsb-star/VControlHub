@@ -10,6 +10,7 @@ import { isCommandDerivedTitle, resolveCommandBodyOwners } from "@/lib/audit/com
 import { canReadCommandBody, withVisibleCommandLogs } from "@/lib/command/visibility";
 import { fetchTargetOutputTails, type OutputTail } from "@/lib/command/target-output";
 import { isOutcomeUnknown } from "@/lib/command/dispatch-evidence";
+import { compareTargetGroups, summarizeTargets } from "@/lib/command/target-summary";
 import { maskCommandOutput } from "@/lib/command/output-masker";
 import { readCommandApiToken } from "@/lib/command/policy-evidence";
 import { resolveTaskDrive } from "@/lib/downloads/destination";
@@ -64,24 +65,11 @@ function resolveDeploymentOperationStatus(item: DeploymentTaskRow): OperationTas
 
 /** How many of a command's targets its row names; the summary counts them all. */
 const SHOWN_TARGETS = 3;
-const TARGET_GROUP: Record<string, "completed" | "failed" | "running" | "waiting" | "cancelled"> = {
-  COMPLETED: "completed", FAILED: "failed", REJECTED: "cancelled", CANCELLED: "cancelled",
-  RUNNING: "running", CANCELLING: "running", APPROVED: "waiting", PENDING_APPROVAL: "waiting",
-};
-const GROUP_ORDER = ["failed", "running", "waiting", "cancelled", "completed"] as const;
-
 type CommandTarget = CommandTaskRow["targets"][number];
-const targetGroup = (target: CommandTarget) => TARGET_GROUP[target.status] ?? "waiting";
 
 /** Failed targets first, then what still runs; the ones that went well last. */
 const shownTargets = (targets: CommandTarget[]) =>
-  [...targets].sort((a, b) => GROUP_ORDER.indexOf(targetGroup(a)) - GROUP_ORDER.indexOf(targetGroup(b))).slice(0, SHOWN_TARGETS);
-
-function summarizeTargets(targets: CommandTarget[]) {
-  const summary = { total: targets.length, completed: 0, failed: 0, running: 0, waiting: 0, cancelled: 0 };
-  for (const target of targets) summary[targetGroup(target)] += 1;
-  return summary;
-}
+  [...targets].sort(compareTargetGroups).slice(0, SHOWN_TARGETS);
 
 function shortenLogLine(line: string) {
   return line.length > 180 ? `${line.slice(0, 177)}...` : line;
@@ -101,7 +89,7 @@ function compactLogPreview(parts: Array<string | null | undefined>) {
 
 /** The output a row quotes: of the servers where the command failed when it did, else of the ones shown. */
 function quotedOutput(targets: CommandTarget[], tails: Map<string, OutputTail>) {
-  const failed = targets.filter((target) => targetGroup(target) === "failed");
+  const failed = targets.filter((target) => target.status === "FAILED");
   return (failed.length ? failed : targets).flatMap((target) => {
     const tail = tails.get(target.id);
     return [maskCommandOutput(tail?.stdout ?? null, 1_000), maskCommandOutput(tail?.stderr ?? null, 1_000)];
@@ -161,6 +149,7 @@ async function projectCommands(
       actor: actorName(item.requester),
       targetEvidence: item.targets.map((target) => ({
         id: target.id,
+        serverId: target.server.id,
         label: target.server.name,
         status: target.status,
         exitCode: target.exitCode,

@@ -18,6 +18,7 @@
  */
 
 import type { CommandOriginFilter } from "@/lib/command/filed-through";
+import type { CommandTargetCounts } from "@/lib/command/target-summary";
 
 export type OperationTaskSource =
   | "job"
@@ -67,6 +68,7 @@ export type OperationTask = {
   /** The command's targets that say most, failed ones first; `targetSummary` counts all of them. */
   targetEvidence?: Array<{
     id: string;
+    serverId?: string;
     label: string;
     /** Raw `CommandTarget.status`. */
     status: string;
@@ -75,7 +77,7 @@ export type OperationTask = {
     outcomeUnknown: boolean;
     finishedAt: string | null;
   }>;
-  targetSummary?: { total: number; completed: number; failed: number; running: number; waiting: number; cancelled: number };
+  targetSummary?: CommandTargetCounts;
   /**
    * A queued or running playbook run behind a `playbook.run` job, when the viewer holds playbook:run: it can be
    * stopped from the task centre (`POST /api/playbooks/[playbookId]/runs/[id]/cancel`).
