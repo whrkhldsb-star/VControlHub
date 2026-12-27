@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({
   count: vi.fn(),
   unique: vi.fn(),
   entries: vi.fn(),
-  access: vi.fn(),
+  grants: vi.fn(),
   transaction: vi.fn(),
   options: vi.fn(),
   body: {} as Record<string, unknown>,
@@ -16,6 +16,8 @@ vi.mock("@/lib/db", () => ({
   prisma: {
     job: { findMany: mocks.list, findUnique: mocks.unique, findFirst: mocks.active, updateMany: mocks.requestCancel, count: mocks.count },
     fileEntry: { findMany: mocks.entries },
+    storageNode: { findMany: async () => [{ id: "node" }, { id: "another" }] },
+    userStorageAccess: { findMany: mocks.grants },
     $transaction: mocks.transaction,
   },
 }));
@@ -36,12 +38,10 @@ vi.mock("@/lib/settings/request-locale", () => ({ requestLocale: () => "en" }));
 vi.mock("@/lib/auth/team-scope", () => ({
   liveCustomerRowsWhere: () => ({}),
   activeCustomerTeamWhere: () => ({ teamId: "team" }),
+  isGlobalTeamManager: () => false,
 }));
 vi.mock("@/lib/auth/authorization", () => ({
-  sessionHasPermission: () => true,
-}));
-vi.mock("@/lib/storage/access-control", () => ({
-  assertStorageAccess: mocks.access,
+  sessionHasPermission: (_session: unknown, permission: string) => permission !== "storage:manage-node",
 }));
 import { GET, PATCH, POST } from "../route";
 
@@ -54,6 +54,7 @@ const payload = {
 };
 beforeEach(() => {
   vi.resetAllMocks();
+  mocks.grants.mockResolvedValue([]);
 });
 describe("file operation task listing", () => {
   it("does not acknowledge cancellation after the job has already settled", async () => {
@@ -79,7 +80,6 @@ describe("file operation task listing", () => {
     const storageNode = { driver: "SFTP", basePath, server: null };
     mocks.body = { ...payload, action: "move", fileEntryIds: ["root", "child", "other"] };
     mocks.unique.mockResolvedValue(null);
-    mocks.access.mockResolvedValue({ allowed: true });
     mocks.entries.mockResolvedValue([
       { id: "root", storageNodeId: "node", storageNode, relativePath: "Photos", entryType: "DIRECTORY" },
       { id: "child", storageNodeId: "node", storageNode, relativePath: "photos/item.jpg", entryType: "FILE" },
@@ -95,9 +95,11 @@ describe("file operation task listing", () => {
     });
   });
 
-  it.each(["copy", "move", "delete"])(
-    "checks source path permissions before persisting a %s task",
-    async (action) => {
+  it.each([
+    ["copy", "canRead"], ["move", "canRead"], ["move", "canWrite"], ["delete", "canDelete"],
+  ])(
+    "checks source path permissions before persisting a %s task without %s",
+    async (action, permission) => {
       mocks.body = { ...payload, action, fileEntryIds: ["private"] };
       mocks.unique.mockResolvedValue(null);
       mocks.entries.mockResolvedValue([
@@ -108,22 +110,28 @@ describe("file operation task listing", () => {
           entryType: "FILE",
         },
       ]);
-      mocks.access.mockResolvedValue({ allowed: false });
+      mocks.grants.mockResolvedValue([{
+        storageNodeId: "node", pathPrefix: "restricted", canRead: true, canWrite: true, canDelete: true,
+        [permission]: false,
+      }]);
       await expect(
         POST(
           new Request("http://local/api/files/operations", { method: "POST" }),
         ),
-      ).rejects.toThrow();
-      expect(mocks.access).toHaveBeenCalledWith(
-        expect.objectContaining({
-          relativePath: "restricted/private.txt",
-          operation:
-            action === "copy" ? "read" : action === "move" ? "write" : "delete",
-        }),
-      );
+      ).rejects.toMatchObject({ status: 403 });
+      expect(mocks.grants).toHaveBeenCalledOnce();
       expect(mocks.transaction).not.toHaveBeenCalled();
     },
   );
+  it("does not enqueue a job when the source grants could not be loaded", async () => {
+    mocks.body = { ...payload, fileEntryIds: ["private"] };
+    mocks.unique.mockResolvedValue(null);
+    mocks.entries.mockResolvedValue([{ id: "private", storageNodeId: "node", relativePath: "private.txt" }]);
+    const failure = new Error("grant lookup failed");
+    mocks.grants.mockRejectedValue(failure);
+    await expect(POST(new Request("http://local/api/files/operations", { method: "POST" }))).rejects.toBe(failure);
+    expect(mocks.transaction).not.toHaveBeenCalled();
+  });
   it("names the file operation when a request fails for a reason of its own", async () => {
     // The fallback message of all three handlers was the preferences route's: "Failed to save preferences".
     mocks.list.mockResolvedValue([]);

@@ -3,7 +3,15 @@ import { isUniqueViolation, prisma } from "@/lib/db";
 import type { Prisma } from "@prisma/client";
 import { activeCustomerTeamWhere, liveCustomerRowsWhere, lockLiveCustomer } from "@/lib/auth/team-scope";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
-import { assertStorageAccess, indexedAncestors, isCaseInsensitiveStorageNode, normalizeStorageTargetDirectory, storageAccessDeniedCopy } from "@/lib/storage";
+import {
+  assertStorageAccess,
+  getStorageAccessCapabilities,
+  getStorageAccessCapabilityKey,
+  indexedAncestors,
+  isCaseInsensitiveStorageNode,
+  normalizeStorageTargetDirectory,
+  storageAccessDeniedCopy,
+} from "@/lib/storage";
 import { isStorageDriverName } from "@/lib/storage/client";
 import {
   FILE_OPERATION_JOB_TYPE,
@@ -67,31 +75,27 @@ export async function enqueueFileOperation(session: SessionPayload, body: FileOp
     ? entries.filter(entry => entry.storageNodeId !== body.targetNodeId) : [];
   const targetTeams = crossing.length && body.targetNodeId
     ? [await assertTransferTarget(session, { ...body, targetNodeId: body.targetNodeId }, crossing)] : [];
-  for (let offset = 0; offset < entries.length; offset += 20) {
-    const slice = entries.slice(offset, offset + 20);
-    const ops: Array<"read" | "write" | "delete"> =
-      body.action === "copy"
-        ? ["read"]
-        : body.action === "delete"
-          ? ["delete"]
-          : body.action === "move"
-            ? ["read", "write"]
-            : ["write"];
-    const access = await Promise.all(
-      slice.flatMap((entry) =>
-        ops.map((operation) =>
-          assertStorageAccess({
-            session,
-            storageNodeId: entry.storageNodeId,
-            relativePath: entry.relativePath,
-            operation,
-          }),
-        ),
-      ),
-    );
-    if (access.some((item) => !item.allowed))
-      throw new ForbiddenError(apiCopy("apiCopy.files.op.unavailable"));
+  const capabilities = await getStorageAccessCapabilities({ session, targets: entries });
+  const accessFor = (entry: (typeof entries)[number]) => {
+    const key = getStorageAccessCapabilityKey(entry);
+    return key === null ? undefined : capabilities.get(key);
+  };
+  if (body.action === "move") {
+    for (const entry of crossing) {
+      if (accessFor(entry)?.canDelete) continue;
+      // A cross-node delete refusal has a specific reason and takes precedence over generic source errors.
+      const access = await assertStorageAccess({
+        session, storageNodeId: entry.storageNodeId, relativePath: entry.relativePath, operation: "delete",
+      });
+      if (!access.allowed) throw new ForbiddenError(storageAccessDeniedCopy(access.reason));
+    }
   }
+  const allowed = entries.every(entry => {
+    const access = accessFor(entry);
+    if (body.action === "delete") return access?.canDelete;
+    return access?.canRead && (body.action === "copy" || access.canWrite);
+  });
+  if (!allowed) throw new ForbiddenError(apiCopy("apiCopy.files.op.unavailable"));
   // A selected directory already handles its descendants. compat(remove by 2027-06-30): an index of a
   // case-insensitive node written before 2026-11-23 can spell the same parent differently in a child's path.
   const directories = new Map<string, Set<string>>();
@@ -165,25 +169,20 @@ export async function enqueueFileOperation(session: SessionPayload, body: FileOp
 
 /**
  * Before a copy or move to another node is queued: the target is a node of this customer the person may write to at
- * the destination, both nodes have a driver that can stream and publish, and a move may also delete its sources.
+ * the destination and both nodes have a driver that can stream and publish.
  * Returns the customer of the target.
  */
 async function assertTransferTarget(
   session: SessionPayload,
   body: FileOperationInput & { targetNodeId: string },
-  crossing: Array<{ storageNodeId: string; relativePath: string; storageNode: { driver: string } }>,
+  crossing: Array<{ storageNode: { driver: string } }>,
 ) {
-  const target = await prisma.storageNode.findFirst({ where: { id: body.targetNodeId, ...activeCustomerTeamWhere(session) }, select: { id: true, name: true, driver: true, teamId: true } });
+  const target = await prisma.storageNode.findFirst({ where: { id: body.targetNodeId, ...activeCustomerTeamWhere(session) }, select: { id: true, driver: true, teamId: true } });
   if (!target) throw new NotFoundError(apiCopy("apiCopy.files.transfer.targetMissing"));
   const unsupported = [target.driver, ...crossing.map(entry => entry.storageNode.driver)].find(driver => !isStorageDriverName(driver));
   if (unsupported) throw new ValidationError(apiCopy("apiCopy.files.transfer.unsupported", { v0: unsupported }));
   const write = await assertStorageAccess({ session, storageNodeId: target.id, relativePath: body.targetDir, operation: "write" });
   if (!write.allowed) throw new ForbiddenError(storageAccessDeniedCopy(write.reason));
-  if (body.action !== "move") return target.teamId;
-  for (const entry of crossing) {
-    const access = await assertStorageAccess({ session, storageNodeId: entry.storageNodeId, relativePath: entry.relativePath, operation: "delete" });
-    if (!access.allowed) throw new ForbiddenError(storageAccessDeniedCopy(access.reason));
-  }
   return target.teamId;
 }
 
