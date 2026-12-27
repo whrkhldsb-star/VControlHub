@@ -54,6 +54,37 @@ describe("GET /api/jobs/[id]/events", () => {
     expect(JSON.stringify(body)).not.toContain("vch:msg:");
   });
 
+  it("masks signed addresses in download event messages and nested results, including older rows", async () => {
+    const url = "HTTPS://files.invalid/it's-private?signature=secret";
+    const magnet = "magnet:?xt=urn:btih:private&tr=https%3A%2F%2Ftracker.invalid";
+    const message = encodeStructuredMessage({ code: "backend.stored.downloadPrepare", params: {
+      transfer: encodeStructuredMessage({ code: "backend.stored.transfer.direct" }), id: "archive " + url,
+    } });
+    const payload = { title: "Fetch " + url, attempts: 2, result: [{ source: magnet, finished: false }, null] };
+    mocks.jobFindFirst.mockResolvedValueOnce({ id: "job_1", type: "download.execute" });
+    mocks.listJobEvents.mockResolvedValueOnce([
+      { type: "progress", message, payload },
+      { type: "failed", message: "Failed " + magnet + " after redirect " + url, payload: null },
+    ]);
+    const body = await (await get("http://local/api/jobs/job_1/events")).json();
+    expect(body.events).toMatchObject([
+      { message: expect.stringContaining("archive [URL]"), payload: {
+        title: "Fetch [URL]", attempts: 2, result: [{ source: "[URL]", finished: false }, null],
+      } },
+      { message: "Failed [URL] after redirect [URL]", payload: null },
+    ]);
+    expect(JSON.stringify(body)).not.toMatch(/vch:msg:|private|secret|tracker\.invalid/);
+    expect(payload.title).toContain(url);
+  });
+
+  it("preserves addresses in unrelated job results", async () => {
+    const payload = { reference: "https://example.test/docs" };
+    mocks.jobFindFirst.mockResolvedValueOnce({ id: "job_1", type: "other" });
+    mocks.listJobEvents.mockResolvedValueOnce([{ type: "completed", message: "Done", payload }]);
+    const body = await (await get("http://local/api/jobs/job_1/events")).json();
+    expect(body.events[0].payload).toEqual(payload);
+  });
+
   it("a customer only sees events of jobs they created inside their tenant", async () => {
     const res = await get("http://local/api/jobs/job_1/events?limit=10");
     expect(res.status).toBe(200);

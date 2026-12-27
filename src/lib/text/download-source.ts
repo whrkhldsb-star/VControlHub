@@ -6,7 +6,10 @@ export function downloadSourceLabel(url: string) {
   } catch { return "download"; }
 }
 
+// An apostrophe is legal in a URL's path. Stopping there would leave the signature after it in the diagnostic.
+export const downloadUrlPattern = /(?:https?:|magnet:\?)[^\s"<>]+/gi;
+
 /** Older workers and external tools sometimes echoed the full signed link in a diagnostic. */
 export function withoutDownloadUrls(text: string) {
-  return text.replace(/(?:https?:\/\/|magnet:\?)[^\s"'<>]+/gi, "[URL]");
+  return text.replace(downloadUrlPattern, "[URL]");
 }
