@@ -60,6 +60,19 @@ describe("storage access control", () => {
     expect(prisma.userStorageAccess.findMany).not.toHaveBeenCalled();
   });
 
+  it("does not apply a visible node's role fallback to an invisible node in the same batch", async () => {
+    vi.mocked(prisma.storageNode.findMany).mockResolvedValueOnce([{ id: "visible" }] as never);
+    const capabilities = await getStorageAccessCapabilities({
+      session: { ...baseSession, currentTeamId: "team-a", roles: [], permissions: ["storage:read"] },
+      targets: [{ storageNodeId: "visible" }, { storageNodeId: "outside" }],
+    });
+    expect(capabilities.get("visible:")).toEqual({ canRead: true, canWrite: false, canDelete: false });
+    expect(capabilities.get("outside:")).toEqual({ canRead: false, canWrite: false, canDelete: false });
+    expect(prisma.userStorageAccess.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { userId: baseSession.userId, storageNodeId: { in: ["visible"] } },
+    }));
+  });
+
   it("quarantines unassigned storage nodes instead of sharing them across teams", async () => {
     // Regression: the node lookup used the loose teamWhere, whose
     // `{ teamId: null }` arm made every unassigned node reachable by any

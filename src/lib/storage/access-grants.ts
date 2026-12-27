@@ -165,13 +165,18 @@ export type StorageAccessCapability = {
   canDelete: boolean;
 };
 
+// A colon is legal in both a node id and a non-Windows path. Escape the id before joining them.
+function capabilityKey(storageNodeId: string, normalizedPath: string) {
+  return `${storageNodeId.replaceAll("%", "%25").replaceAll(":", "%3A")}:${normalizedPath}`;
+}
+
 export function getStorageAccessCapabilityKey(input: {
   storageNodeId: string;
   relativePath?: string | null;
 }) {
   const normalizedPath = normalizeAccessPath(input.relativePath);
   if (normalizedPath === null) return null;
-  return `${input.storageNodeId}:${normalizedPath}`;
+  return capabilityKey(input.storageNodeId, normalizedPath);
 }
 
 export async function getStorageAccessCapabilities(input: {
@@ -188,10 +193,10 @@ export async function getStorageAccessCapabilities(input: {
   for (const target of input.targets) {
     const normalizedPath = normalizeAccessPath(target.relativePath);
     if (normalizedPath === null) {
-      result.set(`${target.storageNodeId}:`, { canRead: false, canWrite: false, canDelete: false });
+      result.set(capabilityKey(target.storageNodeId, ""), { canRead: false, canWrite: false, canDelete: false });
       continue;
     }
-    uniqueTargets.set(`${target.storageNodeId}:${normalizedPath}`, {
+    uniqueTargets.set(capabilityKey(target.storageNodeId, normalizedPath), {
       storageNodeId: target.storageNodeId,
       relativePath: normalizedPath,
     });
@@ -208,47 +213,24 @@ export async function getStorageAccessCapabilities(input: {
     take: 5000,
   });
   const visibleNodeMap = new Map(visibleNodes.map((n) => [n.id, n]));
-  const visibleNodeIds = new Set(visibleNodeMap.keys());
+  const grants = bypassMemberGrants || !visibleNodeMap.size ? []
+    : await loadStorageGrants(input.session.userId, { in: [...visibleNodeMap.keys()] });
+  const grantsByNode = Map.groupBy(grants, grant => grant.storageNodeId);
 
-  // Mark foreign-team nodes as fully denied.
   for (const [key, target] of uniqueTargets) {
-    if (!visibleNodeIds.has(target.storageNodeId)) {
+    // Only a visible node can inherit the template's permissions when it has no grants.
+    const node = visibleNodeMap.get(target.storageNodeId);
+    if (!node) {
       result.set(key, { canRead: false, canWrite: false, canDelete: false });
+      continue;
     }
-  }
-
-  if (bypassMemberGrants) {
-    for (const [key, target] of uniqueTargets) {
-      if (visibleNodeIds.has(target.storageNodeId)) {
-        result.set(key, {
-          canRead: canRoleRead,
-          canWrite: canRoleWrite,
-          canDelete: canRoleDelete,
-        });
-      }
-    }
-    return result;
-  }
-
-  const nodeIds = [...visibleNodeIds];
-  if (nodeIds.length === 0) return result;
-  const grants = await loadStorageGrants(input.session.userId, { in: nodeIds });
-  const grantsByNode = new Map<string, StorageAccessGrantRow[]>();
-  for (const grant of grants) {
-    const rows = grantsByNode.get(grant.storageNodeId) ?? [];
-    rows.push(grant);
-    grantsByNode.set(grant.storageNodeId, rows);
-  }
-
-  for (const [key, target] of uniqueTargets) {
-    const nodeGrants = grantsByNode.get(target.storageNodeId) ?? [];
-    // No grant on the node: not narrowed, the template's permissions apply.
-    if (nodeGrants.length === 0) {
+    const nodeGrants = grantsByNode.get(target.storageNodeId);
+    if (!nodeGrants) {
       result.set(key, { canRead: canRoleRead, canWrite: canRoleWrite, canDelete: canRoleDelete });
       continue;
     }
 
-    const caseInsensitive = isCaseInsensitiveStorageNode(visibleNodeMap.get(target.storageNodeId) ?? null);
+    const caseInsensitive = isCaseInsensitiveStorageNode(node);
     const matchingGrants = nodeGrants.filter((grant) => pathMatchesGrant(target.relativePath, grant.pathPrefix, caseInsensitive));
     result.set(key, {
       canRead: canRoleRead && matchingGrants.some((grant) => grant.canRead),
