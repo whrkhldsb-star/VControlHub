@@ -24,6 +24,20 @@ describe("AlertIncidentsSection", () => {
     Element.prototype.scrollIntoView = vi.fn();
   });
 
+  it("links a group to its exact server once, only on pages the viewer can read", () => {
+    const service = { serverId: "db/a", metric: "service_down" };
+    const incidents = [incident("one", service), incident("two", service), incident("fleet", { serverId: null })];
+    const { rerender } = render(<AlertIncidentsSection {...actions} incidents={incidents} />);
+    expect(screen.queryByRole("link")).toBeNull();
+    rerender(<AlertIncidentsSection {...actions} incidents={incidents} canReadHealth />);
+    expect(screen.getByRole("link", { name: "查看指标趋势" })).toHaveAttribute("href", "/vps-status?server=db%2Fa");
+    expect(screen.getAllByRole("link")).toHaveLength(1);
+    rerender(<AlertIncidentsSection {...actions} incidents={incidents} canReadServers />);
+    expect(screen.getByRole("link", { name: "诊断服务器" })).toHaveAttribute("href", "/servers?serverId=db%2Fa");
+    expect(screen.getByRole("link", { name: "查看这台服务器的服务" })).toHaveAttribute("href", "/servers/db%2Fa/services");
+    expect(screen.getAllByRole("link")).toHaveLength(2);
+  });
+
   it("groups rules by server id and metric while keeping their own source and actions", async () => {
     const shared = { serverName: "db", serverId: "db-1" };
     render(<AlertIncidentsSection {...actions} incidents={[

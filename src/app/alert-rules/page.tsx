@@ -57,7 +57,7 @@ export default async function AlertRulesPage({ searchParams }: AlertRulesPagePro
   return (
     <PageShell>
       <AlertRuleListClient
-        key={JSON.stringify([session.userId, session.currentTeamId, canManage, canReadServers, canReadPlaybooks, focusIncidentId])}
+        key={JSON.stringify([session.userId, session.currentTeamId, canManage, canReadServers, canReadHealth, canReadPlaybooks, focusIncidentId])}
         header={{
           eyebrow: t("alertRulesPage.eyebrow", locale),
           title: t("alertRulesPage.title", locale),
@@ -74,6 +74,7 @@ export default async function AlertRulesPage({ searchParams }: AlertRulesPagePro
         focusIncidentId={focusIncidentId}
         canManageSettings={canManageSettings}
         canReadPlaybooks={canReadPlaybooks}
+        canReadServers={canReadServers}
         canReadHealth={canReadHealth}
       />
     </PageShell>

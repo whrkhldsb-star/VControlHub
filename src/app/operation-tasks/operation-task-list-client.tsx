@@ -16,6 +16,7 @@ import { AuditChainDrawer } from "@/components/audit-chain-drawer";
 import { ActionButton, ButtonLink } from "@/components/action-button";
 import { getOperationTaskTitle, getTaskTypeLabel } from "@/lib/i18n/domain-labels";
 import { JobEventsDialog } from "./job-events-dialog";
+import { JobQueueSummary } from "./job-queue-summary";
 import { CommandDetailDialog } from "@/components/command/command-detail-dialog";
 import { OperationTaskInsights } from "./operation-task-insights";
 import { TaskRow } from "./operation-task-row";
@@ -350,6 +351,7 @@ export function OperationTaskListClient({
   return (
     <div className="flex flex-col gap-5">
       {error && <Notice tone="danger">{error}</Notice>}
+      {canReadAudit ? <JobQueueSummary /> : null}
 
       <TaskFilters filters={filters} />
 

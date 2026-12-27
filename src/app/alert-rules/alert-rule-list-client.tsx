@@ -41,6 +41,7 @@ type Props = {
   focusIncidentId?: string | null;
   canManageSettings?: boolean;
   canReadPlaybooks?: boolean;
+  canReadServers?: boolean;
   canReadHealth?: boolean;
 };
 
@@ -57,6 +58,7 @@ export function AlertRuleListClient({
   focusIncidentId = null,
   canManageSettings = false,
   canReadPlaybooks = false,
+  canReadServers = false,
   canReadHealth = false,
 }: Props) {
   const { t } = useI18n();
@@ -160,6 +162,8 @@ export function AlertRuleListClient({
       <AlertIncidentsSection
         key={`${incidentStatus}:${linkedId ?? ""}`}
         closed={incidentStatus === "RESOLVED"}
+        canReadServers={canReadServers}
+        canReadHealth={canReadHealth}
         onStatusChange={setIncidentStatus}
         incidents={incidents}
         incidentsLoading={incidentsLoading}

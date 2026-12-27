@@ -12,13 +12,15 @@ import { MenuItem } from "@/components/ui/menu";
 import { Badge, Notice } from "@/components/ui-primitives";
 import { formatDateTime } from "@/lib/datetime/format";
 import { useI18n } from "@/lib/i18n/use-locale";
-import { serverServicesHref } from "@/lib/ui/deep-links";
+import { nodeStatusHref, serverDetailsHref, serverServicesHref } from "@/lib/ui/deep-links";
 
 import type { AlertIncident } from "@/lib/alert/incident-dto";
 import { incidentDetail, incidentTitle } from "@/lib/alert/incident-labels";
 
 type Props = {
   incidents: AlertIncident[];
+  canReadServers?: boolean;
+  canReadHealth?: boolean;
   closed?: boolean;
   onStatusChange?: (status: "ACTIVE" | "RESOLVED") => void;
   incidentsLoading: boolean;
@@ -48,6 +50,8 @@ export function incidentRowId(incidentId: string) {
 
 export function AlertIncidentsSection({
   incidents,
+  canReadServers = false,
+  canReadHealth = false,
   incidentsLoading,
   incidentsLoaded = true,
   busyAction,
@@ -125,7 +129,10 @@ export function AlertIncidentsSection({
       >
         {visible.map(({ key, rows }) => (
           <div key={key}>
-            <h3 className="ui-title-group break-words px-4 pt-3 sm:px-5">{incidentTitle(rows[0]!, t)}</h3>
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 pt-3 sm:px-5">
+              <h3 className="ui-title-group min-w-0 break-words">{incidentTitle(rows[0]!, t)}</h3>
+              <IncidentLinks incident={rows[0]!} canReadServers={canReadServers} canReadHealth={canReadHealth} />
+            </div>
             {rows.map(incident => (
               <IncidentRow
                 key={incident.id}
@@ -176,6 +183,27 @@ export function AlertIncidentsSection({
         />
       ) : null}
     </section>
+  );
+}
+
+/** Rules in a group share the host and metric, so the operator needs just one set of links. */
+function IncidentLinks({ incident: { serverId, metric }, canReadServers, canReadHealth }: Pick<Props, "canReadServers" | "canReadHealth"> & {
+  incident: AlertIncident;
+}) {
+  const { t } = useI18n();
+  if (!serverId || (!canReadServers && !canReadHealth)) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-1">
+      {canReadServers && metric === "service_down" ? (
+        <ButtonLink size="xs" variant="ghost" href={serverServicesHref(serverId)}>{t("alertRulesPage.incidents.openServices")}</ButtonLink>
+      ) : null}
+      {canReadServers ? (
+        <ButtonLink size="xs" variant="ghost" href={serverDetailsHref(serverId)}>{t("alertRulesPage.incidents.diagnose")}</ButtonLink>
+      ) : null}
+      {canReadHealth ? (
+        <ButtonLink size="xs" variant="ghost" href={nodeStatusHref(serverId)}>{t("alertRulesPage.incidents.history")}</ButtonLink>
+      ) : null}
+    </div>
   );
 }
 
@@ -243,10 +271,6 @@ function IncidentRow({ incident, focused, busyAction, ackIncident, resolveIncide
           ) : null}
         </div>
         <p className="mt-1 break-words text-xs text-[var(--text-secondary)]">{incidentDetail(incident, t)}</p>
-        {/* A stopped service is mended on its server's services page, not read off its status page. */}
-        {incident.metric === "service_down" && incident.serverId ? (
-          <ButtonLink size="xs" variant="ghost" className="mt-1" href={serverServicesHref(incident.serverId)}>{t("alertRulesPage.incidents.openServices")}</ButtonLink>
-        ) : null}
         {(incident.openingsInDay ?? 0) > 1 || incident.pushesHeld ? (
           <p className="mt-1 text-xs text-[var(--text-secondary)]">
             {[
