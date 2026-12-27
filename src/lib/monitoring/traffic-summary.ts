@@ -3,8 +3,9 @@ import { isGlobalTeamManager } from "@/lib/auth/team-scope";
 import { calculateTrafficRate, persistTrafficSample, selectPrimaryInterface, type NetworkDeviceStats, type TrafficCounterSample } from "./traffic";
 import { formatBytes, formatBytesPerSecond } from "@/lib/format/bytes";
 import { readLocalNetworkDeviceStats } from "./local-network";
+import { createRateBaselines } from "./rate-baselines";
 
-const previousSamples = new Map<string, TrafficCounterSample>();
+const previousSamples = createRateBaselines<TrafficCounterSample>();
 
 /**
  * The durable `traffic.sample` worker owns traffic_snapshots and writes one row
@@ -33,13 +34,14 @@ function shouldPersistLocalSample(iface: string, intervalSeconds: number) {
 }
 
 function summarizeInterface(sample: NetworkDeviceStats) {
+  const now = Date.now();
   const current = {
     rxBytes: sample.rxBytes,
     txBytes: sample.txBytes,
-    sampledAt: new Date().toISOString(),
+    sampledAt: new Date(now).toISOString(),
   };
-  const previous = previousSamples.get(sample.iface) ?? null;
-  previousSamples.set(sample.iface, current);
+  const previous = previousSamples.get(sample.iface, now) ?? null;
+  previousSamples.set(sample.iface, now, current);
   const rate = calculateTrafficRate(previous, current);
   return {
     iface: sample.iface,

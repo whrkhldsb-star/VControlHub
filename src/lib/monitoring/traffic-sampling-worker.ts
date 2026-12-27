@@ -25,6 +25,7 @@ import { computeLeaseMs } from "@/lib/job/lease";
 import { defineJob } from "@/lib/job/runner";
 import { createLogger } from "@/lib/logging";
 import { readLocalNetworkDeviceStats } from "@/lib/monitoring/local-network";
+import { createRateBaselines } from "./rate-baselines";
 import { pruneSampleBatches, samplePruneStatus, type SamplingClaim } from "@/lib/monitoring/sampling-claim";
 import {
   calculateTrafficRate,
@@ -46,7 +47,7 @@ const TRAFFIC_SAMPLE_WORKER_ID = `${config.app.hostname || "vcontrolhub"}:traffi
 const TRAFFIC_SAMPLE_JOB_KEEP_LATEST = 50;
 const logger = createLogger("traffic-sampling-worker");
 
-const previousLocalSamples = new Map<string, TrafficCounterSample>();
+const previousLocalSamples = createRateBaselines<TrafficCounterSample>();
 
 async function sampleLocalPrimary(claim: SamplingClaim): Promise<{
   sampled: boolean;
@@ -59,12 +60,12 @@ async function sampleLocalPrimary(claim: SamplingClaim): Promise<{
   if (!primary) return { sampled: false, iface: null };
   const sampledAt = new Date();
   const current = { ...primary, sampledAt: sampledAt.toISOString() };
-  const rate = calculateTrafficRate(previousLocalSamples.get(primary.iface) ?? null, current);
+  const rate = calculateTrafficRate(previousLocalSamples.get(primary.iface, sampledAt.getTime()) ?? null, current);
   const written = await persistTrafficSample({
     ...primary, source: "local", serverId: null, sampledAt,
     rxRateBps: rate.rxBytesPerSecond, txRateBps: rate.txBytesPerSecond,
   }, claim);
-  if (written) previousLocalSamples.set(primary.iface, current);
+  if (written) previousLocalSamples.set(primary.iface, sampledAt.getTime(), current);
   return { sampled: true, iface: primary.iface };
 }
 

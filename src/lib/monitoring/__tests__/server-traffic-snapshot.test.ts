@@ -150,4 +150,25 @@ describe("persistServerTrafficFromMetrics", () => {
       persistServerTrafficFromMetrics("srv_k", metrics({ timestamp: "2026-08-31T12:00:00.000Z" })),
     ).resolves.toBe(true);
   });
+
+  it("ignores duplicate and failed writes and a late commit from an older report", async () => {
+    const sample = (minute: number, rxBytes: number) => persistServerTrafficFromMetrics("commit-order", metrics({
+      timestamp: new Date(Date.UTC(2026, 9, 1, 12, minute)).toISOString(), rxBytes,
+    }));
+    await sample(0, 0);
+    const started = Promise.withResolvers<void>();
+    const writing = Promise.withResolvers<{ count: number }>();
+    mocks.create.mockImplementationOnce(() => { started.resolve(); return writing.promise; });
+    const slow = sample(1, 80_000);
+    await started.promise;
+    await sample(2, 120_000);
+    writing.resolve({ count: 1 });
+    await slow;
+    mocks.create.mockResolvedValueOnce({ count: 0 });
+    await expect(sample(3, 900_000)).resolves.toBe(false);
+    mocks.create.mockRejectedValueOnce(new Error("disconnected"));
+    await expect(sample(4, 950_000)).rejects.toThrow("disconnected");
+    await sample(5, 300_000);
+    expect(lastData().rxRateBps).toBe(1_000);
+  });
 });

@@ -3,9 +3,10 @@ import { lockForTransaction } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
 import { checkSamplingClaim, sampleId, type SamplingClaim } from "@/lib/monitoring/sampling-claim";
 import { trafficBytes, type NetworkCounters } from "./counters";
-import { calculateTrafficRate, evictStaleTrafficSamples, selectPrimaryInterface, type TrafficCounterSample } from "./traffic";
+import { createRateBaselines } from "./rate-baselines";
+import { calculateTrafficRate, selectPrimaryInterface, type TrafficCounterSample } from "./traffic";
 
-const previousSamples = new Map<string, TrafficCounterSample>();
+const previousSamples = createRateBaselines<TrafficCounterSample>();
 
 export async function persistServerTrafficFromMetrics(
   serverId: string, metrics: { network: NetworkCounters[]; timestamp: string },
@@ -17,12 +18,9 @@ export async function persistServerTrafficFromMetrics(
   if (!primary) return false;
   const key = JSON.stringify([serverId, primary.iface, endpoint]);
   const current = { rxBytes: primary.rxBytes, txBytes: primary.txBytes, sampledAt: metrics.timestamp };
-  // Evict before the lookup so this sample's own stale baseline is dropped too:
-  // a rate computed against it would be a long-run average, not a current rate.
   const sampleTime = Date.parse(current.sampledAt);
   if (!Number.isFinite(sampleTime)) return false;
-  evictStaleTrafficSamples(previousSamples, sampleTime);
-  const rate = calculateTrafficRate(previousSamples.get(key) ?? null, current);
+  const rate = calculateTrafficRate(previousSamples.get(key, sampleTime) ?? null, current);
   const sampledAt = new Date(sampleTime);
   const written = await prisma.$transaction(async (tx) => {
     await checkSamplingClaim(tx, claim);
@@ -53,7 +51,6 @@ export async function persistServerTrafficFromMetrics(
     await checkSamplingClaim(tx, claim);
     return result.count === 1;
   });
-  const previous = previousSamples.get(key);
-  if (written && (!previous || sampleTime > Date.parse(previous.sampledAt))) previousSamples.set(key, current);
+  if (written) previousSamples.set(key, sampleTime, current);
   return written;
 }

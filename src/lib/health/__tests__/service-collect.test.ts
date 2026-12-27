@@ -411,5 +411,10 @@ describe("collectAllHealth — TR-050 TCP probe integration", () => {
     const reset = await read(report(0, "2026-10-19T10:03:00.000Z"));
     expect(reset.networkInKbps).toBeUndefined();
     expect(reset.networkOutKbps).toBe(0);
+    const reconnected = await read(report(1_000_000_000, "2026-10-19T12:03:00.000Z"));
+    expect(reconnected.networkInKbps).toBeUndefined();
+    expect((await read(report(1_000_061_440, "2026-10-19T12:04:00.000Z"))).networkInKbps).toBe(1);
+    servers[0]!.host = "10.0.0.3";
+    expect((await read(report(1_000_122_880, "2026-10-19T12:05:00.000Z"))).networkInKbps).toBeUndefined();
   });
 });

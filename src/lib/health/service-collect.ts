@@ -1,5 +1,5 @@
 import { counterDto, trafficBytes, type CounterDto } from "@/lib/monitoring/counters";
-import { sampledEndpoint, sampledServerScope, type HealthEndpoint, type ServerMetrics } from "@/lib/monitoring";
+import { createRateBaselines, sampledEndpoint, sampledServerScope, type HealthEndpoint, type ServerMetrics } from "@/lib/monitoring";
 import { SSH_ENDPOINT_IDENTITY_SELECT } from "@/lib/ssh/server-connection-select";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import type { SamplingClaim } from "@/lib/monitoring/sampling-claim";
@@ -37,7 +37,7 @@ const HEALTH_CHECK_CONCURRENCY = 8;
  * and would fire any reasonable network_* alert rule after a few hours of uptime.
  */
 type NetSample = { atMs: number; rxBytes: bigint; txBytes: bigint; rates: { inKbps?: number; outKbps?: number } };
-const lastNetSampleByServer = new Map<string, NetSample>();
+const lastNetSampleByServer = createRateBaselines<NetSample>();
 
 /**
  * Rates between consecutive samples, timed by when each sample was taken
@@ -53,7 +53,7 @@ function networkRatesKbps(
   totalTx: bigint,
   sampledAtMs: number,
 ): { inKbps?: number; outKbps?: number } {
-  const prev = lastNetSampleByServer.get(serverId);
+  const prev = lastNetSampleByServer.get(serverId, sampledAtMs);
   if (prev && sampledAtMs <= prev.atMs) return prev.rates;
   let rates: NetSample["rates"] = {};
   if (prev) {
@@ -64,7 +64,7 @@ function networkRatesKbps(
       outKbps: totalTx >= prev.txBytes ? Math.round(Number(totalTx - prev.txBytes) / 1024 / elapsedSec) : undefined,
     };
   }
-  lastNetSampleByServer.set(serverId, { atMs: sampledAtMs, rxBytes: totalRx, txBytes: totalTx, rates });
+  lastNetSampleByServer.set(serverId, sampledAtMs, { atMs: sampledAtMs, rxBytes: totalRx, txBytes: totalTx, rates });
   return rates;
 }
 
