@@ -13,7 +13,7 @@ vi.mock("@/lib/storage/health", async (importOriginal) => ({
   scheduleStorageNodeHealthProbe: vi.fn(),
 }));
 
-/** The platform-wide totals this suite measures run in their own Vitest group (vitest.config.ts). */
+/** The platform-wide totals this suite measures run in their own Vitest group (vitest.config.mts). */
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("platform status over deleted customers", () => {
   const prefix = `status-${randomUUID()}`;
   const activeTeam = `${prefix}-active`;

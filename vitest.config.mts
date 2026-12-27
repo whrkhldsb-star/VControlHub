@@ -67,7 +67,7 @@ export default defineConfig({
         "**/.next/**",
         "**/dist/**",
         "**/coverage/**",
-        "**/*.config.{ts,js,mjs,cjs}",
+        "**/*.config.{ts,mts,js,mjs,cjs}",
         "**/prisma/**",
         "**/scripts/**",
         "**/public/**",
@@ -95,7 +95,7 @@ export default defineConfig({
   },
   resolve: {
     alias: {
-      "@": path.resolve(__dirname, "./src"),
+      "@": path.resolve(import.meta.dirname, "./src"),
     },
   },
 });

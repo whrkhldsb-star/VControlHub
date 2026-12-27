@@ -56,7 +56,7 @@ for. What was behind them, and what keeps it away:
 
 - **The machine was slow.** A test limit ends what is stuck and measures nothing: 60 seconds in
   Vitest, 90 in Playwright. `vi.waitFor`, `expect.poll` and Testing Library wait up to
-  15 seconds for a condition (`src/test/setup.ts`, `vitest.config.ts`). Do not give a wait a
+  15 seconds for a condition (`src/test/setup.ts`, `vitest.config.mts`). Do not give a wait a
   shorter limit, and never pause for a fixed time and then expect a result.
 - **Two suites met in one database.** With `RUN_DATABASE_INTEGRATION_TESTS=1` each test file works
   in its own copy of the migrated database (`src/test/own-database.ts`). It may count whole tables,
@@ -78,7 +78,7 @@ npx vitest run <files> --retry=0 --maxWorkers=200% --sequence.shuffle.files --se
 npx playwright test <spec> --project=chromium --retries=0 --repeat-each=5
 ```
 
-The order of files makes no difference, and the unit tests inside a file are shuffled by `vitest.config.ts`: in one
+The order of files makes no difference, and the unit tests inside a file are shuffled by `vitest.config.mts`: in one
 order for every change, here and in CI, and in a new one each night (`--sequence.seed=20261224` repeats that
 night's). `mockReset` ends with each test what it told a stand-in to answer. A file that uses PostgreSQL keeps
 its order, because its tests tell one story.
@@ -372,7 +372,7 @@ changing the pages they cover:
 
 ## Coverage
 
-The nightly `coverage` job fails below the floors in `vitest.config.ts`, which stand a few points under what is measured.
+The nightly `coverage` job fails below the floors in `vitest.config.mts`, which stand a few points under what is measured.
 Route shells (`page.tsx`, `layout.tsx`, …) and files that only pass names on are not counted. Raise the floors when the
 measured value has risen; never lower them for a change.
 
