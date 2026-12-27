@@ -55,9 +55,63 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("PostgreSQL 
       )`));
       await tx.executeRaw(statement("INSERT INTO deferred_probe VALUES (1, 2)"));
       await expect(tx.commit()).rejects.toMatchObject({ cause: { originalCode: "23503" } });
-      expect(adapter.underlyingDriver().idleCount).toBe(1);
+      // A COMMIT error can arrive before ReadyForQuery. In that case the pool
+      // must discard this session. In either case its only slot must be free.
+      const pool = adapter.underlyingDriver();
+      expect(pool.totalCount).toBe(pool.idleCount);
       expect(await adapter.queryRaw(statement("SELECT to_regclass('pg_temp.deferred_probe') IS NULL")))
         .toMatchObject({ rows: [[true]] });
+      expect(pool.idleCount).toBe(1);
+    } finally {
+      await adapter.dispose();
+    }
+  });
+
+  it.each(["url", "pool", "server"])("keeps a later commit separate after a %s query timeout", async source => {
+    const url = assertDisposableTestDatabase();
+    if (source === "url") url.searchParams.set("query_timeout", "1000");
+    const client = new PrismaClient({ adapter: createPrismaPgAdapter(url.href, {
+      max: 1,
+      query_timeout: source === "pool" ? 1_000 : undefined,
+      statement_timeout: source === "server" ? 1_000 : 15_000,
+    }) });
+    const holder = new Client({ connectionString: process.env.DATABASE_URL });
+    await holder.connect();
+    try {
+      const job = { type: "timeout", title: "timeout", payload: {} };
+      const first = source + "-first", second = source + "-second";
+      const pid = () => client.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+      const before = await pid();
+      await holder.query("SELECT pg_advisory_lock(55)");
+      const work = client.$transaction(async tx => {
+        await tx.job.create({ data: { ...job, id: first } });
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(55)`;
+      });
+      // The server cancels the statement itself. A client timeout instead leaves
+      // it blocked long enough that pg drops the queued ROLLBACK as well.
+      await expect(work).rejects.toThrow(source === "server" ? "57014" : "Query read timeout");
+      await holder.query("SELECT pg_advisory_unlock(55)");
+      const [after] = await client.$transaction([pid(), client.job.create({ data: { ...job, id: second } })]);
+      const { rows } = await holder.query("SELECT id FROM jobs WHERE id = ANY($1)", [[first, second]]);
+      expect(rows).toEqual([{ id: second }]);
+      if (source === "server") expect(after).toEqual(before);
+      else expect(after).not.toEqual(before);
+    } finally {
+      await holder.end();
+      await client.$disconnect();
+    }
+  });
+
+  it("discards a connection even if BEGIN times out before its first transaction status", async () => {
+    const url = assertDisposableTestDatabase();
+    const adapter = await createPrismaPgAdapter(url.href, { max: 1, query_timeout: 1_000 }).connect();
+    const pool = adapter.underlyingDriver();
+    try {
+      // Deliver BEGIN to PostgreSQL, but withhold its reply from pg.
+      pool.once("acquire", (client: Client) => client.connection.stream.pause());
+      await expect(adapter.startTransaction()).rejects.toThrow("Query read timeout");
+      expect(pool.totalCount).toBe(0);
+      expect(await adapter.queryRaw(statement("SELECT 1"))).toMatchObject({ rows: [[1]] });
     } finally {
       await adapter.dispose();
     }

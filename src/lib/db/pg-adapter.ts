@@ -84,7 +84,22 @@ function orderedTransaction(tx: PgTransaction): PgTransaction {
   };
 }
 
+// pg 8.22 exposes the last ReadyForQuery status. @types/pg 8.20 omits it and
+// the underlying Client's end() from PoolClient.
+type PgSession = pg.PoolClient & Pick<pg.Client, "end"> & { getTransactionStatus(): string | null };
+
+function discardOpenTransaction(error: Error | undefined, client: pg.PoolClient) {
+  // A driver read timeout can expire both a statement and its queued ROLLBACK
+  // while PostgreSQL is still executing the first one. pg-pool emits release
+  // before offering the client to another caller, and removes ending clients.
+  // A failed BEGIN already releases with an error, so the pool discards it.
+  if (error) return;
+  const session = client as PgSession;
+  if (session.getTransactionStatus() !== "I") void session.end();
+}
+
 function pooledAdapter(adapter: PgAdapter): Pick<PgAdapter, keyof PgAdapter> {
+  adapter.underlyingDriver().on("release", discardOpenTransaction);
   return {
     provider: adapter.provider,
     adapterName: adapter.adapterName,

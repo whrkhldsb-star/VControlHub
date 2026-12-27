@@ -18,6 +18,8 @@ All pools are process globals, however many bundles load their modules. A single
 
 Each Prisma transaction sends its statements to its one PostgreSQL client in submission order, including split writes and relation reads. A failed statement still lets a rollback or savepoint recovery proceed. The adapter stops accepting statements as soon as Prisma asks to commit or roll back, even if an earlier statement still waits for a lock. It issues the terminal SQL after those statements settle and then releases the connection. This keeps the remaining steps of a timed-out nested write out of autocommit. Separate transactions and pool queries can run concurrently.
 
+For a deadline on PostgreSQL execution, set `statement_timeout` in milliseconds in `DATABASE_URL`. The server cancels the statement, then the client can roll back and reuse the connection. The driver's `query_timeout` ends a client wait while the statement may still be running. If it expires on rollback too, the Prisma pool closes that connection before a later request can inherit the transaction.
+
 A process that ends closes its pools ([server.ts](../../server.ts), [worker.ts](../../worker.ts), [gateway.ts](../../ssh-ws-proxy/gateway.ts)): idle connections at once, held ones as soon as they are returned, at most two seconds later.
 
 ## Dedicated clients outside the pools
