@@ -527,16 +527,14 @@ describe("SshTerminalPanel on a touch screen", () => {
 
   it("[F-03] keeps the everyday keys under the terminal and sends them without taking the focus", async () => {
     const { send, sent } = await connected();
-    const row = screen.getByTestId("ssh-terminal-key-row");
-    const esc = within(row).getByRole("button", { name: "Esc" });
+    const row = within(screen.getByTestId("ssh-terminal-key-row"));
     // A press that took the focus would lower the phone's keyboard.
-    expect(fireEvent.mouseDown(esc)).toBe(false);
-    fireEvent.click(within(row).getByRole("button", { name: "Ctrl+C" }));
-    expect(send).toHaveBeenLastCalledWith(sent("\u0003"));
-    fireEvent.click(within(row).getByRole("button", { name: "Tab" }));
-    expect(send).toHaveBeenLastCalledWith(sent("\t"));
-    fireEvent.click(within(row).getByRole("button", { name: "竖线" }));
-    expect(send).toHaveBeenLastCalledWith(sent("|"));
+    expect(fireEvent.mouseDown(row.getByRole("button", { name: "Esc" }))).toBe(false);
+    const keys = { "Ctrl+C": "\u0003", Tab: "\t", 竖线: "|", Home: "\u001b[H", End: "\u001b[F", Del: "\u001b[3~", PgUp: "\u001b[5~", PgDn: "\u001b[6~" };
+    for (const [name, data] of Object.entries(keys)) {
+      fireEvent.click(row.getByRole("button", { name }));
+      expect(send).toHaveBeenLastCalledWith(sent(data));
+    }
   });
 
   it("[F-03] holds Ctrl for the next key, from the row or from the phone's keyboard", async () => {
@@ -555,13 +553,13 @@ describe("SshTerminalPanel on a touch screen", () => {
     expect(send).toHaveBeenLastCalledWith(sent("\u001b[1;5D"));
   });
 
-  it("[F-03] sends the arrows a full-screen program asked for", async () => {
+  it.each(Object.entries({ 上方向键: "A", Home: "H", End: "F" }))("[F-03] sends %s in the requested cursor mode", async (name, final) => {
     const { send, term, sent } = await connected();
-    fireEvent.click(screen.getByRole("button", { name: "上方向键" }));
-    expect(send).toHaveBeenLastCalledWith(sent("\u001b[A"));
-    term.modes.applicationCursorKeysMode = true;
-    fireEvent.click(screen.getByRole("button", { name: "上方向键" }));
-    expect(send).toHaveBeenLastCalledWith(sent("\u001bOA"));
+    for (const applicationMode of [false, true]) {
+      term.modes.applicationCursorKeysMode = applicationMode;
+      fireEvent.click(screen.getByRole("button", { name }));
+      expect(send).toHaveBeenLastCalledWith(sent((applicationMode ? "\u001bO" : "\u001b[") + final));
+    }
   });
 
   it("[F-04] shows the output as text a phone can select, with copy everything on top", async () => {

@@ -13,8 +13,8 @@ type RowKey = {
   aria?: string;
 };
 
-const ARROW_FINAL = { up: "A", down: "B", right: "C", left: "D" } as const;
-type Arrow = keyof typeof ARROW_FINAL;
+const CURSOR_FINAL = { up: "A", down: "B", right: "C", left: "D", home: "H", end: "F" } as const;
+type CursorKey = keyof typeof CURSOR_FINAL;
 
 /**
  * The keys a phone's keyboard does not have, in the order thumbs want them: leave, complete, Ctrl and the two
@@ -30,6 +30,11 @@ const ROW_KEYS: readonly RowKey[] = [
   { id: "down", label: <ArrowDown size={16} aria-hidden />, aria: "sshTerminalModal.key.down" },
   { id: "left", label: <ArrowLeft size={16} aria-hidden />, aria: "sshTerminalModal.key.left" },
   { id: "right", label: <ArrowLeft size={16} className="rotate-180" aria-hidden />, aria: "sshTerminalModal.key.right" },
+  { id: "home", label: "Home" },
+  { id: "end", label: "End" },
+  { id: "delete", label: "Del" },
+  { id: "page-up", label: "PgUp" },
+  { id: "page-down", label: "PgDn" },
   { id: "|", label: "|", aria: "sshTerminalModal.key.pipe" },
   { id: "/", label: "/", aria: "sshTerminalModal.key.slash" },
   { id: "-", label: "-", aria: "sshTerminalModal.key.dash" },
@@ -53,12 +58,12 @@ export function withCtrl(data: string): string {
 }
 
 /**
- * What a key of the row sends. Arrows follow the program's cursor mode (vim and less ask for the application
+ * What a key of the row sends. Cursor keys follow the program's cursor mode (vim and less ask for the application
  * form, as xterm itself does for a real arrow key); with Ctrl latched they carry the Ctrl modifier.
  */
 export function rowKeyData(id: string, options: { ctrl: boolean; applicationCursor: boolean }): string {
-  if (id in ARROW_FINAL) {
-    const final = ARROW_FINAL[id as Arrow];
+  if (Object.hasOwn(CURSOR_FINAL, id)) {
+    const final = CURSOR_FINAL[id as CursorKey];
     if (options.ctrl) return `\u001b[1;5${final}`;
     return options.applicationCursor ? `\u001bO${final}` : `\u001b[${final}`;
   }
@@ -67,6 +72,9 @@ export function rowKeyData(id: string, options: { ctrl: boolean; applicationCurs
     case "tab": return "\t";
     case "ctrl-c": return "\u0003";
     case "ctrl-d": return "\u0004";
+    case "delete": return options.ctrl ? "\u001b[3;5~" : "\u001b[3~";
+    case "page-up": return options.ctrl ? "\u001b[5;5~" : "\u001b[5~";
+    case "page-down": return options.ctrl ? "\u001b[6;5~" : "\u001b[6~";
     default: return options.ctrl ? withCtrl(id) : id;
   }
 }

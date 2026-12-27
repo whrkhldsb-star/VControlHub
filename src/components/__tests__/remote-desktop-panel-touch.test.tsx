@@ -230,6 +230,44 @@ it("sends the extra keys, with a modifier armed for the next key and locked by a
   expect(keyRows(socket)).toEqual([["65507", "0"]]);
 });
 
+it("lets a finger scroll across Delete without sending a keystroke or consuming a modifier", async () => {
+  const { socket } = await connectedTouchDesktop();
+  fireEvent.click(screen.getByTestId("rdp-keyboard"));
+  fireEvent.click(screen.getByTestId("rdp-key-ctrl"));
+  const del = screen.getByTestId("rdp-key-del");
+  const finger = { pointerType: "touch", pointerId: 1, clientX: 80, clientY: 20 };
+  socket.send.mockClear();
+  fireEvent.pointerDown(del, finger);
+  fireEvent.pointerCancel(del, finger);
+  fireEvent.pointerDown(del, finger);
+  fireEvent.pointerMove(del, { ...finger, clientX: 20 });
+  fireEvent.pointerUp(del, finger);
+  expect(keyRows(socket)).toEqual([]);
+  expect(screen.getByTestId("rdp-key-ctrl")).toHaveAttribute("data-state", "armed");
+
+  fireEvent.pointerDown(del, finger);
+  fireEvent.pointerUp(del, finger);
+  fireEvent.click(del, { detail: 1 });
+  expect(keyRows(socket)).toEqual([["65507", "1"], ["65535", "1"], ["65535", "0"], ["65507", "0"]]);
+});
+
+it("releases a held arrow once on a page switch and accepts keyboard activation on the next page", async () => {
+  const { socket } = await connectedTouchDesktop();
+  fireEvent.click(screen.getByTestId("rdp-keyboard"));
+  vi.useFakeTimers();
+  const right = screen.getByTestId("rdp-key-right");
+  fireEvent.pointerDown(right, { pointerType: "touch", pointerId: 2 });
+  expect(keyRows(socket)).toEqual([]);
+  act(() => vi.advanceTimersByTime(420));
+  expect(keyRows(socket)).toEqual([["65363", "1"]]);
+  fireEvent.click(screen.getByTestId("rdp-key-page"));
+  act(() => vi.advanceTimersByTime(600));
+  expect(keyRows(socket)).toEqual([["65363", "1"], ["65363", "0"]]);
+  socket.send.mockClear();
+  fireEvent.click(screen.getByTestId("rdp-key-f1"), { detail: 0 });
+  expect(keyRows(socket)).toEqual([["65470", "1"], ["65470", "0"]]);
+});
+
 it("holds an armed modifier through a tap on the desktop, for Ctrl-click", async () => {
   const { socket, desktop } = await connectedTouchDesktop();
   fireEvent.click(screen.getByTestId("rdp-keyboard"));

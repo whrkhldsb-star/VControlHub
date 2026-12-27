@@ -12,7 +12,7 @@ import { StatusBadge } from "@/components/status-badge";
 
 type TFn = (key: string, vars?: Record<string, string | number>) => string;
 
-export const chipBase = "min-h-9 rounded-full border px-3 py-1 text-xs transition";
+export const chipBase = "min-h-9 any-pointer-coarse:min-h-11 any-pointer-coarse:min-w-11 rounded-full border px-3 py-1 text-xs transition";
 export const chipIdle = "border-[var(--border-subtle)] light:border-[var(--border)] bg-[var(--surface-subtle)] light:bg-[var(--surface)] text-[var(--text-secondary)] light:text-[var(--text-muted)] hover:bg-[var(--surface-elevated)] light:hover:bg-[var(--surface-hover)]/50";
 export const chipActive = "border-[var(--color-action-border)] bg-[var(--color-action-bg)] text-[var(--color-action-text)]";
 /** Chip whose icon stands alone (phones, the full-screen strip): a square touch target. */
@@ -30,6 +30,39 @@ function sessionStatus(status: TerminalStatus, t: TFn): { tone: Tone; label: str
           ? t("sshTerminalModal.statusError")
           : t("sshTerminalModal.statusClosed"),
   };
+}
+
+/** The actions may scroll on a narrow phone. Keep the way out of full screen in reach. */
+function FullscreenStrip({ serverName, status, t, latency, children, onExit, exitTestId }: {
+  serverName: string;
+  status: TerminalStatus;
+  t: TFn;
+  latency?: ReactNode;
+  children: ReactNode;
+  onExit?: () => void;
+  exitTestId: string;
+}) {
+  const { tone, label } = sessionStatus(status, t);
+  return (
+    <div className="flex min-w-0 items-center gap-1 border-b border-[var(--border-subtle)] px-2 py-1 light:border-[var(--border)]">
+      <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto overscroll-x-contain">
+        <StatusBadge tone={tone} size="sm" role="status" aria-live="polite">{label}</StatusBadge>
+        <span className="min-w-0 truncate text-xs font-medium text-[var(--text-primary)]" title={serverName}>{serverName}</span>
+        {latency}
+        <div className="ml-auto flex shrink-0 items-center gap-1">{children}</div>
+      </div>
+      <button
+        type="button"
+        onClick={onExit}
+        aria-label={t("sshTerminalModal.fullscreenExit")}
+        title={t("sshTerminalModal.fullscreenExit")}
+        className={cn(chipBase, chipIcon, chipIdle, "shrink-0")}
+        data-testid={exitTestId}
+      >
+        <Minimize2 size={14} aria-hidden="true" />
+      </button>
+    </div>
+  );
 }
 
 export function SshTerminalToolbar({
@@ -67,7 +100,6 @@ export function SshTerminalToolbar({
   onReconnect: () => void;
   onClose: () => void;
 }) {
-  const { tone: statusTone, label: statusLabel } = sessionStatus(status, t);
   const reconnectButton = (status === "error" || status === "closed") && (
     <ActionButton size="sm" variant="outline" onClick={onReconnect} data-tone="accent">
       {t("sshTerminalModal.reconnect")}
@@ -76,41 +108,26 @@ export function SshTerminalToolbar({
 
   if (fullscreen) {
     return (
-      <div className="flex items-center gap-2 border-b border-[var(--border-subtle)] light:border-[var(--border)] px-2 py-1">
-        <StatusBadge tone={statusTone} size="sm" role="status" aria-live="polite">
-          {statusLabel}
-        </StatusBadge>
-        <span className="min-w-0 truncate text-xs font-medium text-[var(--text-primary)]">{serverName}</span>
-        <div className="ml-auto flex shrink-0 items-center gap-1">
-          {reconnectButton}
-          <button
-            type="button"
-            onClick={onToggleSidePanel}
-            aria-expanded={showSidePanel}
-            aria-label={t("sshTerminalModal.panelToggle")}
-            title={t("sshTerminalModal.panelToggle")}
-            className={cn(chipBase, chipIcon, showSidePanel ? chipActive : chipIdle)}
-          >
-            <ClipboardList size={14} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            onClick={onToggleFullscreen}
-            aria-label={t("sshTerminalModal.fullscreenExit")}
-            title={t("sshTerminalModal.fullscreenExit")}
-            className={cn(chipBase, chipIcon, chipIdle)}
-            data-testid="ssh-terminal-fullscreen-exit"
-          >
-            <Minimize2 size={14} aria-hidden="true" />
-          </button>
-        </div>
-      </div>
+      <FullscreenStrip serverName={serverName} status={status} t={t} onExit={onToggleFullscreen} exitTestId="ssh-terminal-fullscreen-exit">
+        {reconnectButton}
+        <button
+          type="button"
+          onClick={onToggleSidePanel}
+          aria-expanded={showSidePanel}
+          aria-label={t("sshTerminalModal.panelToggle")}
+          title={t("sshTerminalModal.panelToggle")}
+          className={cn(chipBase, chipIcon, showSidePanel ? chipActive : chipIdle)}
+        >
+          <ClipboardList size={14} aria-hidden="true" />
+        </button>
+      </FullscreenStrip>
     );
   }
 
+  const { tone: statusTone, label: statusLabel } = sessionStatus(status, t);
   return (
     // One row on a phone: the tab above already names the server, so the row keeps the host, the state and icons.
-    <div className="flex items-center gap-2 border-b border-[var(--border-subtle)] light:border-[var(--border)] px-3 py-1.5 sm:flex-wrap sm:px-4 sm:py-2">
+    <div className="flex items-center gap-2 border-b border-[var(--border-subtle)] light:border-[var(--border)] px-3 py-1.5 sm:flex-wrap sm:px-4 sm:py-2 max-sm:overflow-x-auto max-sm:overscroll-x-contain">
       <div className="flex min-w-0 flex-1 items-center gap-2">
         <Server size={15} className="shrink-0 text-[var(--text-muted)] max-sm:hidden" aria-hidden="true" />
         <span className="truncate text-sm font-medium text-[var(--text-primary)] max-sm:hidden">
@@ -252,7 +269,6 @@ export function RemoteDesktopToolbar({
   onReconnect: () => void;
   onClose: () => void;
 }) {
-  const { tone: statusTone, label: statusLabel } = sessionStatus(status, t);
   const connected = status === "connected";
   const pointerLabel = t(touchMode === "touchpad" ? "rdp.pointer.touchpad" : "rdp.pointer.touch");
   const reconnectButton = (status === "error" || status === "closed") && (
@@ -322,33 +338,17 @@ export function RemoteDesktopToolbar({
 
   if (fullscreen) {
     return (
-      <div className="flex items-center gap-2 border-b border-[var(--border-subtle)] light:border-[var(--border)] px-2 py-1">
-        <StatusBadge tone={statusTone} size="sm" role="status" aria-live="polite">
-          {statusLabel}
-        </StatusBadge>
-        <span className="min-w-0 truncate text-xs font-medium text-[var(--text-primary)]">{serverName}</span>
-        {latencyNote}
-        <div className="ml-auto flex shrink-0 items-center gap-1">
-          {reconnectButton}
-          {touchChips}
-          {inputMethodChip}
-          {resolutionSelect}
-          {chip("Ctrl+Alt+Del", <span className="text-[10px] font-semibold">CAD</span>, onCtrlAltDel, { disabled: !connected, iconOnly: true })}
-          <button
-            type="button"
-            onClick={onToggleFullscreen}
-            aria-label={t("sshTerminalModal.fullscreenExit")}
-            title={t("sshTerminalModal.fullscreenExit")}
-            className={cn(chipBase, chipIcon, chipIdle)}
-            data-testid="rdp-fullscreen-exit"
-          >
-            <Minimize2 size={14} aria-hidden="true" />
-          </button>
-        </div>
-      </div>
+      <FullscreenStrip serverName={serverName} status={status} t={t} latency={latencyNote} onExit={onToggleFullscreen} exitTestId="rdp-fullscreen-exit">
+        {reconnectButton}
+        {touchChips}
+        {inputMethodChip}
+        {resolutionSelect}
+        {chip("Ctrl+Alt+Del", <span className="text-[10px] font-semibold">CAD</span>, onCtrlAltDel, { disabled: !connected, iconOnly: true })}
+      </FullscreenStrip>
     );
   }
 
+  const { tone: statusTone, label: statusLabel } = sessionStatus(status, t);
   return (
     <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border-subtle)] light:border-[var(--border)] px-4 py-2">
       <div className="flex min-w-0 items-center gap-2">

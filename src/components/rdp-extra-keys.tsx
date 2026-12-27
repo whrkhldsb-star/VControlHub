@@ -16,6 +16,20 @@ const KEY = {
 } as const;
 
 type PlainKey = { id: string; label: string; aria?: string; keysym: number; repeat?: boolean };
+type HeldKey = {
+  pointerId: number;
+  touchStart?: { x: number; y: number };
+  pressed: boolean;
+  delay?: ReturnType<typeof setTimeout>;
+  interval?: ReturnType<typeof setInterval>;
+  release: () => void;
+};
+
+function releaseHeldKey(held: HeldKey) {
+  clearTimeout(held.delay);
+  clearInterval(held.interval);
+  if (held.pressed) held.release();
+}
 
 const MAIN_KEYS: readonly PlainKey[] = [
   { id: "esc", label: "Esc", keysym: KEY.esc },
@@ -62,18 +76,29 @@ export type RdpExtraKeysProps = {
  * modifiers are sticky: tap once for the next key, twice to hold.
  *
  * The buttons never take the focus from the keyboard's text field (that would
- * lower the keyboard on every tap): pressing is handled on pointer down.
+ * lower the keyboard on every tap). A finger can also scroll the row: wait for
+ * a tap or intentional hold before sending a key to Windows.
  */
 export function RdpExtraKeys({ t, modifiers, onModifier, onKeyDown, onKeyRepeat, onKeyUp, onStart, onHideKeyboard }: RdpExtraKeysProps) {
   const [page, setPage] = useState<"keys" | "function">("keys");
-  const timers = useRef(new Map<string, { delay?: ReturnType<typeof setTimeout>; interval?: ReturnType<typeof setInterval> }>());
+  const heldKeys = useRef(new Map<string, HeldKey>());
+  const keyStrip = useRef<HTMLDivElement>(null);
   const winHold = useRef<{ timer: ReturnType<typeof setTimeout>; armed: boolean } | null>(null);
 
-  useEffect(() => () => {
-    for (const timer of timers.current.values()) { clearTimeout(timer.delay); clearInterval(timer.interval); }
-    timers.current.clear();
-    if (winHold.current) clearTimeout(winHold.current.timer);
-  }, []);
+  useEffect(() => {
+    const held = heldKeys.current;
+    const releaseAll = () => {
+      for (const key of held.values()) releaseHeldKey(key);
+      held.clear();
+      if (winHold.current) clearTimeout(winHold.current.timer);
+      winHold.current = null;
+    };
+    window.addEventListener("blur", releaseAll);
+    return () => {
+      window.removeEventListener("blur", releaseAll);
+      releaseAll();
+    };
+  }, [page]);
 
   const keepFocus = (event: ReactPointerEvent | ReactMouseEvent) => event.preventDefault();
   const dropWinHold = () => {
@@ -81,27 +106,36 @@ export function RdpExtraKeys({ t, modifiers, onModifier, onKeyDown, onKeyRepeat,
     winHold.current = null;
   };
 
-  const stopRepeat = (id: string) => {
-    const entry = timers.current.get(id);
-    if (entry) { clearTimeout(entry.delay); clearInterval(entry.interval); timers.current.delete(id); }
-  };
   const pressKey = (key: PlainKey) => (event: ReactPointerEvent<HTMLButtonElement>) => {
     event.preventDefault();
+    if (heldKeys.current.has(key.id)) return;
     event.currentTarget.setPointerCapture?.(event.pointerId);
-    onKeyDown(key.keysym);
+    const held: HeldKey = {
+      pointerId: event.pointerId,
+      touchStart: event.pointerType === "touch" ? { x: event.clientX, y: event.clientY } : undefined,
+      pressed: event.pointerType !== "touch",
+      release: () => onKeyUp(key.keysym),
+    };
+    heldKeys.current.set(key.id, held);
+    if (held.pressed) onKeyDown(key.keysym);
     if (!key.repeat) return;
-    // A second finger on the same key: its timer takes the place of the first one's, which is stopped here —
-    // left running it had nothing to stop it, and the key repeated on the remote desktop from then on.
-    stopRepeat(key.id);
-    const entry: { delay?: ReturnType<typeof setTimeout>; interval?: ReturnType<typeof setInterval> } = {};
-    entry.delay = setTimeout(() => {
-      entry.interval = setInterval(() => onKeyRepeat(key.keysym), REPEAT_INTERVAL_MS);
+    held.delay = setTimeout(() => {
+      if (!held.pressed) {
+        held.pressed = true;
+        onKeyDown(key.keysym);
+      }
+      held.interval = setInterval(() => onKeyRepeat(key.keysym), REPEAT_INTERVAL_MS);
     }, REPEAT_DELAY_MS);
-    timers.current.set(key.id, entry);
   };
-  const releaseKey = (key: PlainKey) => () => {
-    stopRepeat(key.id);
-    onKeyUp(key.keysym);
+  const releaseKey = (key: PlainKey, tapped: boolean) => (event: ReactPointerEvent<HTMLButtonElement>) => {
+    const held = heldKeys.current.get(key.id);
+    if (!held || held.pointerId !== event.pointerId) return;
+    heldKeys.current.delete(key.id);
+    if (tapped && !held.pressed) {
+      held.pressed = true;
+      onKeyDown(key.keysym);
+    }
+    releaseHeldKey(held);
   };
 
   const plain = (key: PlainKey) => (
@@ -112,9 +146,21 @@ export function RdpExtraKeys({ t, modifiers, onModifier, onKeyDown, onKeyRepeat,
       data-testid={`rdp-key-${key.id}`}
       aria-label={key.aria ? t(key.aria) : key.label}
       onPointerDown={pressKey(key)}
-      onPointerUp={releaseKey(key)}
-      onPointerCancel={releaseKey(key)}
-      className={cn(chipBase, chipIdle, "min-w-10 shrink-0 select-none px-2 touch-manipulation")}
+      onPointerMove={event => {
+        // At either end of the strip a swipe may never start a browser scroll.
+        const start = heldKeys.current.get(key.id)?.touchStart;
+        if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10) releaseKey(key, false)(event);
+      }}
+      onPointerUp={releaseKey(key, true)}
+      onPointerCancel={releaseKey(key, false)}
+      onLostPointerCapture={releaseKey(key, false)}
+      onClick={event => {
+        // Keyboard and assistive activation have no matching pointer events.
+        if (event.detail !== 0) return;
+        onKeyDown(key.keysym);
+        onKeyUp(key.keysym);
+      }}
+      className={cn(chipBase, chipIdle, "min-w-10 shrink-0 select-none px-2 touch-pan-x")}
     >
       {key.label}
     </button>
@@ -142,6 +188,10 @@ export function RdpExtraKeys({ t, modifiers, onModifier, onKeyDown, onKeyRepeat,
   );
 
   // Win on its own is the Start menu; held a moment it is a modifier for Win+R, Win+E and the like.
+  const tapWin = () => {
+    if (modifiers.win !== "off") onModifier("win");
+    else onStart();
+  };
   const winKey = (
     <button
       key="win"
@@ -154,6 +204,7 @@ export function RdpExtraKeys({ t, modifiers, onModifier, onKeyDown, onKeyRepeat,
       title={t("rdp.keys.winHint")}
       onPointerDown={event => {
         event.preventDefault();
+        dropWinHold();
         const hold = { armed: false, timer: setTimeout(() => { hold.armed = true; onModifier("win"); }, WIN_HOLD_MS) };
         winHold.current = hold;
       }}
@@ -162,13 +213,12 @@ export function RdpExtraKeys({ t, modifiers, onModifier, onKeyDown, onKeyRepeat,
         winHold.current = null;
         if (!hold) return;
         clearTimeout(hold.timer);
-        if (hold.armed) return;
-        // A tap on an armed or locked Win ends it; otherwise it opens the Start menu.
-        if (modifiers.win !== "off") onModifier("win");
-        else onStart();
+        if (!hold.armed) tapWin();
       }}
       onPointerCancel={dropWinHold}
       onPointerLeave={dropWinHold}
+      onLostPointerCapture={dropWinHold}
+      onClick={event => { if (event.detail === 0) tapWin(); }}
       className={cn(chipBase, "min-w-10 shrink-0 select-none px-2 touch-manipulation", modifiers.win === "off" ? chipIdle : chipActive, modifiers.win === "locked" && "font-semibold underline decoration-2 underline-offset-4")}
     >
       Win
@@ -182,32 +232,26 @@ export function RdpExtraKeys({ t, modifiers, onModifier, onKeyDown, onKeyRepeat,
       aria-label={t("rdp.keys.label")}
       // A long press on a key (it repeats) is not a request for the browser's menu.
       onContextMenu={event => event.preventDefault()}
-      className="flex items-center gap-1.5 overflow-x-auto border-t border-[var(--border-subtle)] px-2 py-1.5 light:border-[var(--border)]"
+      className="flex min-w-0 items-center gap-1.5 border-t border-[var(--border-subtle)] px-2 py-1.5 light:border-[var(--border)]"
     >
-      {page === "keys" ? (
-        <>
-          {MAIN_KEYS.map(plain)}
-          {modifier("ctrl", "Ctrl")}
-          {modifier("alt", "Alt")}
-          {modifier("shift", "Shift")}
-          {winKey}
-          {NAVIGATION_KEYS.map(plain)}
-        </>
-      ) : (
-        <>
-          {modifier("ctrl", "Ctrl")}
-          {modifier("alt", "Alt")}
-          {modifier("shift", "Shift")}
-          {FUNCTION_KEYS.map(plain)}
-        </>
-      )}
+      <div ref={keyStrip} className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto overscroll-x-contain">
+        {page === "keys" && MAIN_KEYS.map(plain)}
+        {modifier("ctrl", "Ctrl")}
+        {modifier("alt", "Alt")}
+        {modifier("shift", "Shift")}
+        {page === "keys" && winKey}
+        {(page === "keys" ? NAVIGATION_KEYS : FUNCTION_KEYS).map(plain)}
+      </div>
       <button
         type="button"
         onMouseDown={keepFocus}
         data-testid="rdp-key-page"
         aria-pressed={page === "function"}
         onPointerDown={keepFocus}
-        onClick={() => setPage(value => (value === "keys" ? "function" : "keys"))}
+        onClick={() => {
+          if (keyStrip.current) keyStrip.current.scrollLeft = 0;
+          setPage(value => (value === "keys" ? "function" : "keys"));
+        }}
         className={cn(chipBase, "min-w-10 shrink-0 select-none px-2 touch-manipulation", page === "function" ? chipActive : chipIdle)}
       >
         Fn
