@@ -85,7 +85,7 @@ export async function evaluateAlerts(options?: { ruleWhere?: Record<string, unkn
   const rules = await loadEnabledAlertRules(ruleScope, options?.claim);
   const finish = async () => {
     await escalateOverdueAlertIncidents(escalateOptions);
-    await retryPendingRecoveries(escalateOptions);
+    await retryPendingRecoveries({ ...escalateOptions, rules });
   };
   if (rules.length === 0) return finish();
 
