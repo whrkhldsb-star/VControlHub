@@ -43,6 +43,19 @@ it("searches with Enter without submitting the surrounding command form", async 
   expect(load).toHaveBeenLastCalledWith("command", { query: "host-24", page: 1 });
   expect(submit).not.toHaveBeenCalled();
 });
+it("lets an operator review and remove a server outside the search without losing the search", async () => {
+  renderWithI18n(<Harness />);
+  fireEvent.click(await screen.findByRole("checkbox", { name: /Node 0\s*host-0/ }));
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "host-24" } });
+  fireEvent.keyDown(screen.getByRole("searchbox"), { key: "Enter" });
+  fireEvent.click(await screen.findByRole("checkbox", { name: /Node 24\s*host-24/ }));
+  expect(screen.getByText("已选服务器中有 1 台不在当前页。")).toBeVisible();
+  fireEvent.click(screen.getByText("核对已选服务器"));
+  fireEvent.click(screen.getByRole("button", { name: "从选择中移除 Node 0（host-0）" }));
+  expect(screen.getByTestId("selection")).toHaveTextContent(/^node-24$/);
+  expect(screen.getByRole("searchbox")).toHaveValue("host-24");
+  expect(screen.queryByText(/不在当前页/)).toBeNull();
+});
 it("names SSH as the channel and allows selection when the Agent is offline", async () => {
   load.mockResolvedValueOnce({ rows: [{ ...rows[0], reason: "ssh-fallback" }], total: 1, page: 1, pageSize: 24 });
   renderWithI18n(<Harness />);

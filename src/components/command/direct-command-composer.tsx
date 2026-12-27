@@ -10,6 +10,7 @@ import { Badge, Notice } from "@/components/ui-primitives";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { WindowsCommandHint } from "@/components/windows-command-hint";
 import { riskReasonKey } from "@/lib/command/risk-level";
+import { MAX_PUBLIC_COMMAND_TARGETS } from "@/lib/command/schema";
 import { commandStatusTone } from "@/lib/command/status-tone";
 import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { useIdempotencyKey } from "@/lib/hooks/use-idempotency-key";
@@ -229,7 +230,7 @@ export function DirectCommandComposer({ servers, allowDirectExecution, remoteTar
   });
   const previewPayload = { command: body, serverIds: selected, ...(staged ? rollout : DEFAULT_ROLLOUT), ...(!allowDirectExecution || peer ? { approvalRequired: true } : {}) };
   const validBody = !!body && complete && body.length <= MAX_COMMAND_BODY_LENGTH;
-  const withinTargetLimit = selected.length <= 500;
+  const withinTargetLimit = selected.length <= MAX_PUBLIC_COMMAND_TARGETS;
   const previewKey = validBody && withinTargetLimit && !needsCanary && !receipt ? JSON.stringify(previewPayload) : null;
   const assessment = useApiResource({
     key: previewKey,
@@ -305,7 +306,7 @@ export function DirectCommandComposer({ servers, allowDirectExecution, remoteTar
         const ids = new Set(rows.map(s => s.id));
         setSelected(prev => [...prev.filter(id => ids.delete(id)), ...ids]);
       }} /> : <LocalCommandTargets servers={servers} selected={selected} preselected={initial?.serverIds} setSelected={setSelected} canAddServers={canAddServers} />}
-      {!emptyInventory && <p className="text-xs" role="status">{selected.length ? t("serversPage.command.selectedSummary", { count: selected.length, names: targets.map(s => s.name).join(t("common.listSeparator")) }) : t("serversPage.command.selectRequired")}</p>}
+      {!emptyInventory && (!remoteTargets || !selected.length) && <p className="text-xs [overflow-wrap:anywhere]" role="status">{selected.length ? t("serversPage.command.selectedSummary", { count: selected.length, names: targets.map(s => s.name).join(t("common.listSeparator")) }) : t("serversPage.command.selectRequired")}</p>}
       {!withinTargetLimit && <Notice tone="warning">{t("commandsPage.tooManyTargets")}</Notice>}
     </section>
     {staged && <section data-card className="space-y-3 p-4" data-rollout-controls><h2 className="ui-title-section">{t("commandsPage.rollout")}</h2>

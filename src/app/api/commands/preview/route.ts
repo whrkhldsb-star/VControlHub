@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { verifiedBearerTokenId } from "@/lib/auth/bearer-token";
-import { rolloutConcurrencySchema } from "@/lib/command/schema";
+import { MAX_PUBLIC_COMMAND_TARGETS, rolloutConcurrencySchema } from "@/lib/command/schema";
 import { previewCommandSubmission } from "@/lib/command/preview";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 
 const previewCommandBodySchema = z.object({
   command: z.string().max(10_000, "Command content is too long"),
-  serverIds: z.array(z.string().trim().min(1)).max(500).optional(),
+  serverIds: z.array(z.string().trim().min(1)).max(MAX_PUBLIC_COMMAND_TARGETS).optional(),
   approvalRequired: z.boolean().optional(),
   canaryFirst: z.boolean().optional(),
   maxConcurrency: rolloutConcurrencySchema.optional(),

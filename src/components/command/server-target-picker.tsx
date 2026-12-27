@@ -3,6 +3,7 @@
 import { useId, useState } from "react";
 import { ActionButton } from "@/components/action-button";
 import { EmptyState } from "@/components/page-shell";
+import { Disclosure } from "@/components/ui/disclosure";
 import { InlineLoading } from "@/components/ui-primitives";
 import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -14,6 +15,30 @@ import { ReachableFirst } from "@/components/command/reachable-first";
 
 export type ServerTarget = ServerOperationTargets["rows"][number];
 const TARGET_GRID = "grid gap-2 sm:grid-cols-2 xl:grid-cols-3";
+
+/** A selection spans filters and pages. A host hidden by the current search can still be removed. */
+export function SelectedServerTargets({ selected, onChange }: {
+  selected: ServerTarget[];
+  onChange: (rows: ServerTarget[]) => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <ul className="max-h-64 divide-y divide-[var(--border-subtle)] overflow-y-auto overscroll-contain">
+      {selected.map(row => (
+        <li key={row.id} className="flex items-center justify-between gap-2 py-2">
+          <div className="min-w-0 text-sm [overflow-wrap:anywhere]">
+            <span className="font-medium">{row.name}</span>
+            <span className="block font-mono text-xs text-[var(--text-muted)]">{row.host}</span>
+          </div>
+          <ActionButton size="sm" variant="ghost" aria-label={t("serversPage.targets.removeNamed", { name: row.name, host: row.host })}
+            onClick={() => onChange(selected.filter(item => item.id !== row.id))}>
+            {t("serversPage.targets.remove")}
+          </ActionButton>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 /** Keeps only the visible slice and explicitly selected rows in the browser. */
 export function ServerTargetPicker({ kind, selected, onChange, onEnabledCount }: {
@@ -32,10 +57,11 @@ export function ServerTargetPicker({ kind, selected, onChange, onEnabledCount }:
     keepPreviousData: true,
     onSuccess: (page) => onEnabledCount?.(page.enabledCount),
   });
-  const rows = pending ? [] : data?.rows ?? [];
+  const rows = pending || error ? [] : data?.rows ?? [];
   const ids = new Set(selected.map((row) => row.id));
   const selectable = rows.filter((row) => kind === "batch" || row.available);
   const allPageSelected = selectable.length > 0 && selectable.every((row) => ids.has(row.id));
+  const elsewhere = selected.length - rows.filter(row => ids.has(row.id)).length;
   const search = () => {
     const query = draft.trim();
     // The same words again: whoever presses the button wants to see what is there now.
@@ -45,7 +71,7 @@ export function ServerTargetPicker({ kind, selected, onChange, onEnabledCount }:
   return <section aria-label={t("serversPage.command.targetNodes")} aria-busy={pending} className="space-y-3 min-w-0">
     <label htmlFor={id} className="ui-label block">{t("serversPage.inventory.search")}</label>
     <div className="flex gap-2">
-      <input id={id} type="search" maxLength={200} className={UI_INPUT} value={draft}
+      <input id={id} type="search" maxLength={200} className={`${UI_INPUT} min-w-0 flex-1`} value={draft}
         onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => {
           if (isImeComposition(event)) return;
           if (event.key === "Enter") { event.preventDefault(); search(); }
@@ -62,6 +88,12 @@ export function ServerTargetPicker({ kind, selected, onChange, onEnabledCount }:
       <ActionButton variant="secondary" disabled={!selected.length} onClick={() => onChange([])}>{t("serversPage.command.deselectAll")}</ActionButton>
       <span role="status">{t("serversPage.targets.summary", { count: selected.length, total: data?.total ?? 0 })}</span>
     </div>
+    {selected.length > 0 ? (
+      <Disclosure variant="inset" title={t("serversPage.targets.review")}
+        description={!pending && !error && elsewhere > 0 ? t("serversPage.targets.outside", { count: elsewhere }) : undefined}>
+        <SelectedServerTargets selected={selected} onChange={onChange} />
+      </Disclosure>
+    ) : null}
     {pending ? <InlineLoading label={t("common.loading")} /> : error ? <div role="alert">
       <p>{t("serversPage.inventory.loadFailed")}</p>
       <ActionButton variant="secondary" onClick={reload}>{t("common.retry")}</ActionButton>

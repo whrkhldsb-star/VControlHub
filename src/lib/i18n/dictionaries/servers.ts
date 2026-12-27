@@ -4,6 +4,11 @@ import { zh as zhEntries } from "./servers-zh";
 import { en as enEntries } from "./servers-en";
 
 export const zh: Record<string, string> = {
+  "serversPage.targets.review": "核对已选服务器",
+  "serversPage.targets.outside": "已选服务器中有 {count} 台不在当前页。",
+  "serversPage.targets.removeNamed": "从选择中移除 {name}（{host}）",
+  "serversPage.targets.remove": "移除",
+  "serversPage.batchPanel.review": "将停用以下 {count} 台服务器",
   "serverOverviewDetails.activity.title": "近期活动",
   "serverOverviewDetails.activity.order": "按开始时间从新到旧排列，显示当前状态。",
   "serverOverviewDetails.activity.empty": "暂无可见活动。",
@@ -68,6 +73,11 @@ export const zh: Record<string, string> = {
 };
 
 export const en: Record<string, string> = {
+  "serversPage.targets.review": "Review selected servers",
+  "serversPage.targets.outside": "{count} selected {count|server is|servers are} outside this page.",
+  "serversPage.targets.removeNamed": "Remove {name} ({host}) from selection",
+  "serversPage.targets.remove": "Remove",
+  "serversPage.batchPanel.review": "The following {count} {count|server|servers} will be disabled",
   "serverOverviewDetails.activity.title": "Recent activity",
   "serverOverviewDetails.activity.order": "Latest starts first, with each item’s current status.",
   "serverOverviewDetails.activity.empty": "No visible activity yet.",

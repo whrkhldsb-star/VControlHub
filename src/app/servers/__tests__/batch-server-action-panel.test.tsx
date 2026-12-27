@@ -44,6 +44,8 @@ describe("BatchServerActionPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "停用服务器" }));
 
     const confirm = screen.getByRole("button", { name: "确认停用 2 台服务器" });
+    expect(screen.getByText("将停用以下 2 台服务器")).toBeVisible();
+    expect(screen.getByRole("button", { name: "从选择中移除 东京生产节点（203.0.113.2）" })).toBeEnabled();
     const cancel = screen.getByRole("button", { name: "取消" });
     expect(cancel.compareDocumentPosition(confirm) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.queryByRole("button", { name: "停用服务器" })).not.toBeInTheDocument();
@@ -51,6 +53,19 @@ describe("BatchServerActionPanel", () => {
     fireEvent.click(cancel);
     expect(screen.getByRole("button", { name: "停用服务器" })).toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: /香港生产节点/ })).toBeChecked();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("requires a fresh review when the set of servers changes during confirmation", async () => {
+    renderWithI18n(<BatchServerActionPanel />);
+    await screen.findByRole("checkbox", { name: /香港生产节点/ });
+    fireEvent.click(screen.getByRole("button", { name: "选择本页" }));
+    fireEvent.click(screen.getByRole("button", { name: "停用服务器" }));
+    fireEvent.click(screen.getByRole("button", { name: "从选择中移除 香港生产节点（203.0.113.1）" }));
+    expect(screen.queryByRole("button", { name: /确认停用/ })).toBeNull();
+    expect(screen.getByRole("checkbox", { name: /东京生产节点/ })).toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: "停用服务器" }));
+    expect(screen.getByRole("button", { name: "确认停用 1 台服务器" })).toBeEnabled();
     expect(post).not.toHaveBeenCalled();
   });
 

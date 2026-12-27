@@ -146,6 +146,8 @@ it("preserves persisted order rather than inventory order through preview and su
   await screen.findByText("Will queue for approval");
   const payload = { serverIds: ["b", "a"], canaryFirst: true, maxConcurrency: 2, stopOnFailure: true };
   expect(screen.getByLabelText("Target #1 (canary)")).toHaveValue("b");
+  expect(screen.getByText(/Start on Beta\. If it succeeds, run the remaining 1 server, up to 1 at once\./)).toBeVisible();
+  expect(screen.getByText(/Work already started continues/)).toBeVisible();
   expect(api.post).toHaveBeenCalledWith("/api/commands/preview", expect.objectContaining(payload), expect.anything());
   fireEvent.click(screen.getByRole("button", { name: "Request approval" }));
   await screen.findByText("Command receipt"); expect(command).toHaveBeenCalledWith(expect.objectContaining(payload));
