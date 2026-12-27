@@ -1,6 +1,7 @@
 export const zh: Record<string, string> = {
   "backend.storage.serverOwnerMismatch": "无法确认存储节点与服务器属于同一客户，请核对绑定",
   "backend.storage.finalizationBusy": "上传提交繁忙，请稍后重试",
+  "backend.storage.uploadBudgetExceeded": "本次上传会超出该客户同时上传的总大小上限。请等待其他上传完成、取消未完成的上传，或选择较小的文件。",
   "backend.storage.chunksMissing": "上传分块不完整",
   "backend.storage.invalidUploadSize": "上传文件大小无效",
   "backend.storage.assembledSizeChanged": "合并后的文件大小与上传声明不一致",
@@ -114,6 +115,7 @@ export const zh: Record<string, string> = {
 export const en: Record<string, string> = {
   "backend.storage.serverOwnerMismatch": "Cannot verify that the storage node and server belong to the same customer. Check their binding.",
   "backend.storage.finalizationBusy": "Upload finalization is busy; retry shortly",
+  "backend.storage.uploadBudgetExceeded": "This file would exceed the customer's limit for active uploads. Wait for other uploads to finish, cancel unfinished uploads, or choose a smaller file.",
   "backend.storage.chunksMissing": "Upload has missing chunks",
   "backend.storage.invalidUploadSize": "Invalid upload size",
   "backend.storage.assembledSizeChanged": "Assembled upload size changed",

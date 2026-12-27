@@ -185,6 +185,11 @@ export const config = {
 
   /** Storage / direct-access gateway. */
   storage: {
+    get maxActiveUploadBytesPerTeam(): bigint {
+      const value = readString("STORAGE_MAX_ACTIVE_UPLOAD_BYTES_PER_TEAM", "0");
+      if (!/^\d+$/.test(value)) throw new Error("STORAGE_MAX_ACTIVE_UPLOAD_BYTES_PER_TEAM must be a nonnegative byte count");
+      return BigInt(value);
+    },
     get backupDir(): string | undefined { return readOptionalString("BACKUP_DIR"); },
     get imageUploadDir(): string | undefined { return readOptionalString("IMAGE_UPLOAD_DIR"); },
     /** Local storage root for hub-side paths (VPS backup cache, etc.). */

@@ -5,6 +5,7 @@ import { UploadOutcomeUnknownError, ConflictError } from "@/lib/errors";
 import { runWithLeaseHeartbeat } from "@/lib/job/heartbeat-runner";
 import { t } from "@/lib/i18n/service-translations";
 import { logError } from "@/lib/logging";
+import { withUploadBudget } from "./upload-limits";
 
 export const FINALIZATION_LEASE_MS = 120_000;
 export const FINALIZATION_HEARTBEAT_MS = 15_000;
@@ -13,10 +14,10 @@ export const UPLOAD_REVIEW_MESSAGE = "Upload result is unconfirmed. Inspect the 
 export type FinalizationLease = Awaited<ReturnType<typeof beginUploadFinalization>>;
 export async function beginUploadFinalization(sessionId: string, userId: string, teamId: string | null = null) {
   const token = randomUUID();
-  const claimed = await prisma.mediaUploadSession.updateMany({
+  const claimed = await withUploadBudget(teamId, 0, db => db.mediaUploadSession.updateMany({
     where: { id: sessionId, userId, teamId, teamBound: true, status: { in: ["PENDING", "UPLOADING"] }, expiresAt: { gt: new Date() } },
     data: { status: "FINALIZING", finalizationToken: token, finalizationLeaseUntil: new Date(Date.now() + FINALIZATION_LEASE_MS), recoveryRequired: false },
-  });
+  }));
   if (claimed.count !== 1) throw new ConflictError(t("backend.storage.uploadSessionNotActive"));
   let stopped = false;
   let lost = false;

@@ -16,7 +16,7 @@ import { getStorageFileNode } from "./file-content";
 import { pathEquals } from "./path-filter";
 import { isCaseInsensitiveStorageNode } from "./path-utils";
 import { cleanupMediaUploadTempDir, sessionDir } from "./upload-chunks";
-import { freeBytesOn, readStorageUploadMaxBytes, requiredUploadHeadroom } from "./upload-limits";
+import { freeBytesOn, readStorageUploadMaxBytes, requiredUploadHeadroom, withUploadBudget } from "./upload-limits";
 import { captureUploadTarget, type UploadTarget } from "./upload-target";
 import {
   DEFAULT_CHUNK_SIZE,
@@ -85,6 +85,9 @@ export async function initMediaUploadSession(
   input: InitMediaUploadInput,
 ): Promise<MediaUploadSessionView> {
   const chunkSize = input.chunkSize ?? DEFAULT_CHUNK_SIZE;
+  if (!Number.isSafeInteger(input.totalSize) || input.totalSize < 1) {
+    throw new MediaUploadError("invalid_upload_size", t("backend.storage.invalidUploadSize"));
+  }
   const maxBytes = await readStorageUploadMaxBytes();
   if (input.totalSize > maxBytes) {
     throw new MediaUploadError(
@@ -154,7 +157,7 @@ export async function initMediaUploadSession(
     }
   }
 
-  const row = await prisma.mediaUploadSession.create({
+  const row = await withUploadBudget(effectiveTeamId, input.totalSize, db => db.mediaUploadSession.create({
     data: {
       userId: input.userId,
       teamId: effectiveTeamId,
@@ -171,7 +174,7 @@ export async function initMediaUploadSession(
       status: "PENDING",
       expiresAt,
     },
-  });
+  }));
 
   // Create temp dir eagerly so the first chunk can be appended without
   // an extra round trip. Best-effort: failure to mkdir does not block
