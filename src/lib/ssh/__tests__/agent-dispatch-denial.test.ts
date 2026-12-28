@@ -31,6 +31,12 @@ describe("Agent dispatch denial", () => {
     expect(localizeDispatchDenial("Permission denied (publickey)", "zh")).toBeNull();
   });
 
+  it("distinguishes a token that lost its grant from the creator losing access", () => {
+    const stderr = agentDispatchDenialText(encodeStructuredMessage({ code: "backend.stored.requester.tokenUnavailable" }));
+    expect(localizeDispatchDenial(stderr, "zh")).toBe("命令没有发出：提交命令时使用的 API 令牌已失效，或已无权免审批执行此命令");
+    expect(localizeDispatchDenial(stderr, "en")).toBe("The command was not sent: the API token used to submit this command is no longer valid or no longer allows it to run without approval");
+  });
+
   it.each([
     ["an Agent's own failure", refused(agentDispatchDenialText("x"), { claimedAt: new Date() })],
     ["a completed job", refused(agentDispatchDenialText("x"), { status: "COMPLETED" })],

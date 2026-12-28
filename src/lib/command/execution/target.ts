@@ -90,6 +90,7 @@ async function prepareTargetDispatch(
           executionEpoch: true,
           requesterId: true,
           teamId: true,
+          origin: true, policyEvidence: true, riskLevel: true,
           // A request someone approved runs on that decision, not on the requester's own execute permission.
           approvals: { where: { approved: true }, select: { id: true }, take: 1 },
           executionLogs: { where: { id: { startsWith: "approval-" } }, select: { id: true }, take: 1 },
@@ -130,7 +131,10 @@ async function prepareTargetDispatch(
 
   const authorizeDispatch = () => assertRequesterMayExecuteCommand(
     live.commandRequest.requesterId, live.commandRequest.teamId, target.server.id,
-    { requireExecutePermission: live.commandRequest.approvals.length === 0 },
+    {
+      requireExecutePermission: live.commandRequest.approvals.length === 0, origin: live.commandRequest.origin,
+      policyEvidence: live.commandRequest.policyEvidence, riskLevel: live.commandRequest.riskLevel,
+    },
   );
   const authorization = await authorizeDispatch();
   if (!authorization.ok) {

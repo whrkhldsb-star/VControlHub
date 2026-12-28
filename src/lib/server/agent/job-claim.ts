@@ -104,6 +104,7 @@ export function claimNextServerAgentJob(serverId: string, authenticatedHash: str
         where: { id: next.commandTargetId, serverId, status: "RUNNING", commandRequest: { status: "RUNNING", executionEpoch: agentAttemptEpoch(next.id) } },
         select: { commandRequest: { select: {
           requesterId: true, teamId: true,
+          origin: true, policyEvidence: true, riskLevel: true,
           approvals: { where: { approved: true }, select: { id: true }, take: 1 },
         } } },
       });
@@ -113,6 +114,7 @@ export function claimNextServerAgentJob(serverId: string, authenticatedHash: str
       const request = target?.commandRequest;
       const authorization = request && await assertRequesterMayExecuteCommand(request.requesterId, request.teamId, serverId, {
         requireExecutePermission: request.approvals.length === 0, db: tx,
+        origin: request.origin, policyEvidence: request.policyEvidence, riskLevel: request.riskLevel,
       });
       if (!authorization?.ok) {
         const stderr = authorization ? agentDispatchDenialText(authorization.reason) : "Command target is no longer runnable";

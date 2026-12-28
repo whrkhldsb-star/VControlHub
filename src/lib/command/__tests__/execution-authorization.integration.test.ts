@@ -27,16 +27,17 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("queued comm
   // templates that memberships reference must be created here, as the deploy seed does.
   beforeAll(async () => { await syncBuiltinIdentityTemplates(); });
   afterEach(async () => {
-    for (const fixture of created.splice(0)) {
-      await prisma.commandRequest.deleteMany({ where: { id: fixture.request } });
-      await prisma.server.deleteMany({ where: { id: fixture.server } });
-      await prisma.user.deleteMany({ where: { id: fixture.user } });
-      await prisma.team.deleteMany({ where: { id: fixture.team } });
-    }
+    const fixtures = created.splice(0);
+    await prisma.commandRequest.deleteMany({ where: { id: { in: fixtures.map(row => row.request) } } });
+    await prisma.server.deleteMany({ where: { id: { in: fixtures.map(row => row.server) } } });
+    await prisma.user.deleteMany({ where: { id: { in: fixtures.map(row => row.user) } } });
+    await prisma.team.deleteMany({ where: { id: { in: fixtures.map(row => row.team) } } });
     state.ssh.mockClear();
   });
 
-  it.each(["disabled-user", "removed-membership", "disabled-node"])("refuses dispatch after %s", async (revocation) => {
+  it.each([
+    "disabled-user", "removed-membership", "disabled-node", "revoked-token", "expired-token", "missing-token", "changed-token-owner",
+  ])("refuses dispatch after %s", async (revocation) => {
     assertDisposableTestDatabase();
     const prefix = `vch-authz-audit-${randomUUID()}`;
     const fixture = { user: prefix, team: prefix, server: prefix, request: prefix };
@@ -45,13 +46,33 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("queued comm
     await prisma.user.create({ data: { id: prefix, username: prefix, passwordHash: "not-a-login-hash", status: "ACTIVE", mustChangePassword: false, currentTeamId: prefix,
       teamMembership: { create: { teamId: prefix, identityTemplateId: "identity:customer_admin" } } } });
     await prisma.server.create({ data: { id: prefix, name: prefix, host: "192.0.2.5", username: "audit", tags: [], teamId: prefix, connectionType: "PASSWORD", password: "audit-only", hostKeySha256: "SHA256:audit-only" } });
-    await prisma.commandRequest.create({ data: { id: prefix, title: "Audit harmless command", command: "printf audit", requesterId: prefix, teamId: prefix, initiatedByType: "USER", origin: "USER_UI", status: "RUNNING", workerId: COMMAND_WORKER_ID,
+    const tokenBacked = revocation.includes("token");
+    const policyEvidence = tokenBacked ? { apiToken: { id: prefix, approvalMode: "high_risk" } } : undefined;
+    if (tokenBacked) {
+      await prisma.apiToken.create({ data: {
+        id: prefix, name: prefix, tokenHash: prefix, tokenPrefix: "audit", tokenSuffix: "audit",
+        createdBy: prefix, teamId: prefix, scopes: ["command:create", "command:execute"],
+      } });
+      expect(await assertRequesterMayExecuteCommand(prefix, prefix, prefix, { policyEvidence, riskLevel: "low" })).toEqual({ ok: true });
+    }
+    await prisma.commandRequest.create({ data: { id: prefix, title: "Audit harmless command", command: "printf audit", requesterId: prefix, teamId: prefix, initiatedByType: "USER",
+      origin: tokenBacked ? "API" : "USER_UI", policyEvidence, riskLevel: "low", status: "RUNNING", workerId: COMMAND_WORKER_ID,
       targets: { create: { id: prefix, serverId: prefix, status: "APPROVED" } } } });
     expect(await assertRequesterMayExecuteCommand(prefix, prefix)).toEqual({ ok: true });
     if (revocation === "disabled-user") await prisma.user.update({ where: { id: prefix }, data: { status: "DISABLED" } });
     if (revocation === "removed-membership") await prisma.teamMember.delete({ where: { userId: prefix } });
     if (revocation === "disabled-node") await prisma.server.update({ where: { id: prefix }, data: { enabled: false } });
-    if (revocation !== "disabled-node") expect((await assertRequesterMayExecuteCommand(prefix, prefix)).ok).toBe(false);
+    if (revocation === "revoked-token") await prisma.apiToken.update({ where: { id: prefix }, data: { revokedAt: new Date() } });
+    if (revocation === "expired-token") await prisma.apiToken.update({ where: { id: prefix }, data: { expiresAt: new Date(0) } });
+    if (revocation === "missing-token") await prisma.apiToken.delete({ where: { id: prefix } });
+    if (revocation === "changed-token-owner") {
+      const replacement = prefix + "-replacement";
+      created.push({ ...fixture, user: replacement });
+      await prisma.user.create({ data: { id: replacement, username: replacement, passwordHash: "not-a-login-hash", status: "ACTIVE", mustChangePassword: false,
+        currentTeamId: prefix, teamMembership: { create: { teamId: prefix, identityTemplateId: "identity:customer_admin" } } } });
+      await prisma.apiToken.update({ where: { id: prefix }, data: { createdBy: replacement } });
+    }
+    expect((await assertRequesterMayExecuteCommand(prefix, prefix, prefix, { policyEvidence, riskLevel: "low" })).ok).toBe(false);
     state.ssh.mockResolvedValue({ stdout: "audit", stderr: "", exitCode: 0 });
     await executeTargets(prefix, undefined, 0);
     expect(state.ssh).not.toHaveBeenCalled();

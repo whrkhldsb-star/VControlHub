@@ -303,31 +303,27 @@ describe("executeTarget", () => {
   });
 
   it("asks for the requester's execute permission only when no reviewer approved the request", async () => {
-    // Refuse both times so neither run goes on to SSH; Once, so the default (allowed) stays for other tests.
-    mocks.assertRequesterMayExecuteCommand
-      .mockResolvedValueOnce({ ok: false, reason: "stop here" })
-      .mockResolvedValueOnce({ ok: false, reason: "stop here" });
     mocks.prisma.commandTarget.updateMany.mockResolvedValue({ count: 1 });
     mocks.prisma.executionLog.create.mockResolvedValue({});
-    const live = (approvals: Array<{ id: string }>) => ({
-      id: "target-1",
-      status: "RUNNING",
-      commandRequest: { status: "RUNNING", requesterId: "user-1", teamId: "team-1", approvals },
-    });
-
-    // A request someone approved runs on that decision: a member who may only create requests is not refused.
-    mocks.prisma.commandTarget.findUnique.mockResolvedValue(live([{ id: "approval-1" }]));
-    await executeTarget("req-1", buildTarget());
-    expect(mocks.assertRequesterMayExecuteCommand).toHaveBeenLastCalledWith("user-1", "team-1", "srv-1", { requireExecutePermission: false });
-
-    // Nobody approved it (an unattended run): the requester's own authority is checked as before.
-    mocks.prisma.commandTarget.findUnique.mockResolvedValue(live([]));
-    await executeTarget("req-1", buildTarget());
-    expect(mocks.assertRequesterMayExecuteCommand).toHaveBeenLastCalledWith("user-1", "team-1", "srv-1", { requireExecutePermission: true });
+    const evidence = { origin: "API", riskLevel: "high", policyEvidence: { apiToken: { id: "token-1", approvalMode: "never" } } };
+    for (const approved of [true, false]) {
+      const approvals = approved ? [{ id: "approval-1" }] : [];
+      mocks.assertRequesterMayExecuteCommand.mockResolvedValueOnce({ ok: false, reason: "stop before SSH" });
+      mocks.prisma.commandTarget.findUnique.mockResolvedValue({
+        id: "target-1", status: "RUNNING",
+        commandRequest: { status: "RUNNING", requesterId: "user-1", teamId: "team-1", approvals, ...evidence },
+      });
+      await executeTarget("req-1", buildTarget());
+      expect(mocks.assertRequesterMayExecuteCommand).toHaveBeenLastCalledWith("user-1", "team-1", "srv-1", {
+        requireExecutePermission: !approved, ...evidence,
+      });
+    }
     // The lookup only counts approvals that said yes.
     expect(mocks.prisma.commandTarget.findUnique).toHaveBeenCalledWith(expect.objectContaining({
       select: expect.objectContaining({
-        commandRequest: { select: expect.objectContaining({ approvals: { where: { approved: true }, select: { id: true }, take: 1 } }) },
+        commandRequest: { select: expect.objectContaining({
+          origin: true, riskLevel: true, policyEvidence: true, approvals: { where: { approved: true }, select: { id: true }, take: 1 },
+        }) },
       }),
     }));
   });

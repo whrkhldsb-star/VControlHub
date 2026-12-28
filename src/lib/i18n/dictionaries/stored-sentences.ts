@@ -110,6 +110,7 @@ export const zh: Record<string, string> = {
   "backend.stored.requester.notMember": "创建者已不是目标客户的成员",
   "backend.stored.requester.noExecute": "创建者没有执行命令的权限",
   "backend.stored.requester.noExecuteInTeam": "创建者在目标客户中没有执行命令的权限",
+  "backend.stored.requester.tokenUnavailable": "提交命令时使用的 API 令牌已失效，或已无权免审批执行此命令",
   "backend.stored.requester.targetUnavailable": "目标服务器已停用，或创建者已无法访问它",
   // Records given up by the maintenance sweeps.
   "backend.stored.jobPendingTooLong": "等待 7 天仍没有执行器领取，已取消",
@@ -305,6 +306,7 @@ export const en: Record<string, string> = {
   "backend.stored.requester.notMember": "the creator is no longer a member of the target customer",
   "backend.stored.requester.noExecute": "the creator may not execute commands",
   "backend.stored.requester.noExecuteInTeam": "the creator may not execute commands in the target customer",
+  "backend.stored.requester.tokenUnavailable": "the API token used to submit this command is no longer valid or no longer allows it to run without approval",
   "backend.stored.requester.targetUnavailable": "the target server is disabled or no longer accessible to the creator",
   "backend.stored.jobPendingTooLong": "Cancelled: no worker picked it up within 7 days",
   "backend.stored.jobTypeWithoutWorker": "Cancelled: no worker handles this kind of job ({type})",

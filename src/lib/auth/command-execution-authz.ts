@@ -1,9 +1,19 @@
 import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
-import type { Prisma } from "@prisma/client";
+import type { CommandOrigin, Prisma } from "@prisma/client";
+import { jobTokenSession } from "@/lib/auth/job-token-session";
 import { loadApiTokenOwnerSession, loadJobOwnerSession } from "@/lib/auth/owner-session";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { serverTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
+import { isRecord } from "@/lib/type-guards";
+
+type DispatchOptions = {
+  requireExecutePermission?: boolean;
+  policyEvidence?: unknown;
+  origin?: CommandOrigin;
+  riskLevel?: string | null;
+  db?: Pick<Prisma.TransactionClient, "user" | "team" | "server" | "apiToken">;
+};
 
 /**
  * Shared live authorization re-check for background workers that execute
@@ -33,7 +43,7 @@ export async function assertRequesterMayExecuteCommand(
   requesterId: string,
   teamId: string | null,
   serverId?: string,
-  options: { requireExecutePermission?: boolean; db?: Pick<Prisma.TransactionClient, "user" | "team" | "server"> } = {},
+  options: DispatchOptions = {},
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
   const db = options.db ?? prisma;
   const accountSession = await loadApiTokenOwnerSession(requesterId, undefined, db);
@@ -57,8 +67,23 @@ export async function assertRequesterMayExecuteCommand(
       code: platformAdmin ? "backend.stored.requester.noExecute" : "backend.stored.requester.noExecuteInTeam",
     }) };
   }
+  let actor = teamSession;
+  const { policyEvidence, riskLevel, origin } = options;
+  if (options.requireExecutePermission !== false && isRecord(policyEvidence) && "apiToken" in policyEvidence) {
+    const token = policyEvidence.apiToken;
+    const denied = { ok: false as const, reason: encodeStructuredMessage({ code: "backend.stored.requester.tokenUnavailable" }) };
+    if (!isRecord(token) || !teamId || teamSession.userId !== requesterId || teamSession.currentTeamId !== teamId) return denied;
+    // Older token evidence predates the mode. Only a known ordinary risk can use its default.
+    if (token.approvalMode !== undefined && token.approvalMode !== "high_risk" && token.approvalMode !== "never") return denied;
+    const required = origin === "DEPLOYMENT" || origin === "DEPLOYMENT_ROLLBACK" ? "deploy:run" : "command:create";
+    const tokenSession = await jobTokenSession(teamSession, token.id, "command:execute", {
+      db, optional: [required], requireUnattended: token.approvalMode === "never" || (riskLevel !== "low" && riskLevel !== "medium"),
+    });
+    if (!tokenSession || !sessionHasPermission(tokenSession, required)) return denied;
+    actor = tokenSession;
+  }
   if (serverId && !await db.server.findFirst({
-    where: { AND: [{ id: serverId, enabled: true }, serverTeamWhere(teamSession, "connect")] },
+    where: { AND: [{ id: serverId, enabled: true }, serverTeamWhere(actor, "connect")] },
     select: { id: true },
   })) {
     return { ok: false, reason: encodeStructuredMessage({ code: "backend.stored.requester.targetUnavailable" }) };
