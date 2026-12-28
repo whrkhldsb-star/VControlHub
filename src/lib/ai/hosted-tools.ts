@@ -104,10 +104,13 @@ const MODE_NOTE = "Changes the server: whether it runs at once or first waits fo
 export const HOSTED_TOOLS: HostedTool[] = [
   {
     name: "list_servers",
-    description: "List servers that the current user can bind/operate. When the user says 'bind a server' or 'operate on a server' (or calls it a VPS or a node) but does not provide a serverId, call this tool first to get the id, name, and IP. Does not return passwords, keys, or connection credentials; this tool does not require serverId/serverQuery.",
+    description: "List visible servers (VPS or nodes) to find their IDs, names and addresses. For the last recorded status, set includeMetrics to true. Report the check and sample times with the readings; metrics is null if no check exists. This reads inventory without connecting to any server.",
     parameters: {
       type: "object",
-      properties: {},
+      properties: {
+        query: { type: "string", description: "Exact server ID or part of its name or address. Omit to list the fleet." },
+        includeMetrics: { type: "boolean", description: "Include last online state, CPU, memory and disk percentages, and 1-minute load. Defaults to false." },
+      },
       additionalProperties: false,
     },
     riskLevel: "low",
@@ -122,7 +125,7 @@ export const HOSTED_TOOLS: HostedTool[] = [
   // === 安全操作（自动批准） ===
   {
     name: "get_server_status",
-    description: "Get the server's running status, including CPU, memory, disk usage, and uptime. Works on Linux servers and on Agent-managed Windows servers (a fixed PowerShell summary). You may pass serverId; if the user only provided a server name/IP/keyword, pass serverQuery to let the backend resolve and bind.",
+    description: "Probe the server live for CPU, memory, disk usage, and uptime. Works on Linux servers and on Agent-managed Windows servers (a fixed PowerShell summary). You may pass serverId; if the user only provided a server name/IP/keyword, pass serverQuery to let the backend resolve and bind.",
     parameters: {
       type: "object",
       properties: {

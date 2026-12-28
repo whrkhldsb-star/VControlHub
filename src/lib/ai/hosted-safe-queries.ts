@@ -100,13 +100,24 @@ export async function executeServerlessQuery(
   }
 
   if (action.actionType === "list_servers") {
+    const visible = scope ? serverTeamWhere(scope) : { teamId: null };
+    const query = typeof action.params.query === "string" ? action.params.query.trim() : "";
+    const contains = escapeLikeLiteral(query);
     const servers = await prisma.server.findMany({
-      where: scope ? serverTeamWhere(scope) : { teamId: null },
+      where: query ? { AND: [visible, { OR: [
+        { id: query },
+        { name: { contains, mode: "insensitive" } },
+        { host: { contains, mode: "insensitive" } },
+      ] }] } : visible,
       orderBy: [{ enabled: "desc" }, { name: "asc" }],
       // The OS and management mode tell the model which tools a server supports (Windows: Agent-only).
       select: { id: true, name: true, host: true, port: true, username: true, enabled: true, operatingSystem: true, managementMode: true },
       take: 500, // P2: server 总数有限
     });
+    if (scope && action.params.includeMetrics === true) {
+      const { withInventoryMetrics } = await import("@/lib/operations/server-inventory");
+      return { success: true, data: { servers: await withInventoryMetrics(scope, servers) } };
+    }
     return { success: true, data: { servers } };
   }
 

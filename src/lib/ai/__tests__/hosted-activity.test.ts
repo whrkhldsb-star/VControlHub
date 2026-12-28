@@ -1,12 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { TeamSession } from "@/lib/auth/team-scope";
+import { serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { actionDisclosure, type ServerDisclosureGrants } from "../hosted-disclosure";
 import { offeredTools } from "../hosted-helpers";
 import { createHostedAction, executeSafeAction, parseToolCall } from "../hosted-service";
 import { publicHostedParams } from "../hosted-snapshot";
 
-const mocks = vi.hoisted(() => ({ tasks: vi.fn(), command: vi.fn(), create: vi.fn() }));
-vi.mock("@/lib/db", () => ({ prisma: { server: { findMany: async () => [{ id: "s1", teamId: "team-a" }] } } }));
+const mocks = vi.hoisted(() => ({ tasks: vi.fn(), command: vi.fn(), create: vi.fn(), inventory: vi.fn(), metrics: vi.fn() }));
+vi.mock("@/lib/db", () => ({
+  prisma: { server: { findMany: mocks.inventory }, serverMetricLatest: { findMany: mocks.metrics } },
+}));
 vi.mock("@/lib/operation-task/service", () => ({ listOperationTaskResult: mocks.tasks }));
 vi.mock("@/lib/command/service", () => ({ getCommandRequestDetailForViewer: mocks.command }));
 vi.mock("../hosted-action-mode", () => ({
@@ -23,11 +25,11 @@ const grants: ServerDisclosureGrants = { read: servers, connect: servers };
 const parse = (name: string, args: unknown) =>
   parseToolCall({ id: "call", type: "function", function: { name, arguments: JSON.stringify(args) } });
 
-async function read(name: string, args: unknown) {
+async function read(name: string, args: unknown, viewer = session) {
   const call = parse(name, args)!;
-  const action = await createHostedAction({ ...call, conversationId: "c", messageId: "m", userId: session.userId, session });
+  const action = await createHostedAction({ ...call, conversationId: "c", messageId: "m", userId: viewer.userId, session: viewer });
   const params = JSON.parse(action.params);
-  const response = await executeSafeAction({ ...action, params }, { session, locale: "en" });
+  const response = await executeSafeAction({ ...action, params }, { session: viewer, locale: "en" });
   expect(publicHostedParams(params)).toEqual(call.args);
   return { response, card: { ...action, result: JSON.stringify(response.data) } };
 }
@@ -35,6 +37,7 @@ async function read(name: string, args: unknown) {
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.create.mockImplementation(async ({ data }) => ({ ...data, id: "card" }));
+  mocks.inventory.mockResolvedValue([{ id: "s1", teamId: "team-a" }]);
 });
 
 describe("the operations shared by chat and API tools", () => {
@@ -58,6 +61,42 @@ describe("the operations shared by chat and API tools", () => {
     await expect(createHostedAction({ ...call, conversationId: "c", messageId: "m", userId: session.userId, session }))
       .rejects.toMatchObject({ name: "ForbiddenError" });
     expect(mocks.create).not.toHaveBeenCalled();
+  });
+
+  it("offers inventory readers stored samples without a live probe and rechecks all grants on replay", async () => {
+    const viewer: TeamSession = { ...session, permissions: ["ai:chat", "server:read"] };
+    const group = offeredTools("ASSISTED", viewer).find(tool => tool.function.name === "servers");
+    expect(group?.function.parameters).toMatchObject({ properties: {
+      action: { enum: ["list"] }, input: { properties: { includeMetrics: { type: "boolean" } } },
+    } });
+    mocks.inventory.mockResolvedValue([{ id: "s1" }, { id: "s2" }]);
+    const checkedAt = new Date("2026-12-21T01:00:05Z");
+    const metricsAt = new Date("2026-12-21T01:00:00Z");
+    mocks.metrics.mockResolvedValue([{
+      serverId: "s1", online: true, checkedAt, metricsAt, cpuUsage: 12.34, memUsage: 50, diskUsage: null, load1: 0.5,
+      offlineReason: "private detail",
+    }]);
+    const { response, card } = await read("servers", { action: "list", input: { query: "web_%", includeMetrics: true } }, viewer);
+    const access = serverTeamWhere(viewer);
+    expect(mocks.inventory.mock.calls[0]![0].where).toEqual({ AND: [access, { OR: [
+      { id: "web_%" },
+      { name: { contains: "web\\_\\%", mode: "insensitive" } },
+      { host: { contains: "web\\_\\%", mode: "insensitive" } },
+    ] }] });
+    expect(mocks.metrics).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      where: { serverId: { in: ["s1", "s2"] }, server: access },
+    }));
+    expect(response.data).toEqual({ servers: [
+      { id: "s1", metrics: {
+        online: true, checkedAt: checkedAt.toISOString(), sampledAt: metricsAt.toISOString(),
+        cpuPercent: 12.3, memoryPercent: 50, diskPercent: null, load1: 0.5,
+      } },
+      { id: "s2", metrics: null },
+    ] });
+    const readOnly = { read: new Map([["s1", "team-a"], ["s2", "team-a"]]), connect: new Map() };
+    expect(actionDisclosure(viewer, readOnly, card).allVisible).toBe(true);
+    expect(actionDisclosure(viewer, grants, card).allVisible).toBe(false);
+    expect(actionDisclosure({ ...viewer, permissions: ["ai:chat"] }, readOnly, card).allVisible).toBe(false);
   });
 
   it("reads recent task statuses without copying private titles, storage paths or logs into chat", async () => {

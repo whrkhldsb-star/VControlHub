@@ -1,4 +1,4 @@
-/** Read-only, credential-free inventory projection shared by REST and MCP. */
+/** Read-only inventory projections shared by REST, MCP and web chat. */
 import { serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { listCommandTargetOptions } from "@/lib/command/service";
 import { prisma } from "@/lib/db";
@@ -29,7 +29,28 @@ function readMetricRows(session: TeamSession, serverIds: string[]) {
 
 const percent = (value: number | null) => (value === null ? null : Math.round(value * 10) / 10);
 
-function serverSummary(server: InventoryServer, metric: Awaited<ReturnType<typeof readMetricRows>>[number] | undefined) {
+function metricSummary(metric: Awaited<ReturnType<typeof readMetricRows>>[number]) {
+  return {
+    online: metric.online,
+    checkedAt: metric.checkedAt.toISOString(),
+    sampledAt: metric.metricsAt?.toISOString() ?? null,
+    cpuPercent: percent(metric.cpuUsage),
+    memoryPercent: percent(metric.memUsage),
+    diskPercent: percent(metric.diskUsage),
+    load1: metric.load1,
+  };
+}
+
+/** Attach a single batch of samples to already projected, caller-visible inventory rows. */
+export async function withInventoryMetrics<T extends { id: string }>(session: TeamSession, servers: T[]) {
+  const metrics = await latestMetrics(session, servers.map(server => server.id));
+  return servers.map(server => {
+    const metric = metrics.get(server.id);
+    return { ...server, metrics: metric ? metricSummary(metric) : null };
+  });
+}
+
+function serverSummary(server: InventoryServer) {
   const agent = server.managementMode === "AGENT";
   return {
     id: server.id,
@@ -40,33 +61,22 @@ function serverSummary(server: InventoryServer, metric: Awaited<ReturnType<typeo
     enabled: server.enabled,
     tags: server.tags,
     agent: agent ? { online: server.agent.online, lastSeenAt: server.agent.lastSeenAt } : null,
-    metrics: metric ? {
-      online: metric.online,
-      checkedAt: metric.checkedAt.toISOString(),
-      sampledAt: metric.metricsAt?.toISOString() ?? null,
-      cpuPercent: percent(metric.cpuUsage),
-      memoryPercent: percent(metric.memUsage),
-      diskPercent: percent(metric.diskUsage),
-      load1: metric.load1,
-    } : null,
   };
 }
 
-export async function serverSummaries(session: TeamSession, servers: InventoryServer[]) {
-  const metrics = await latestMetrics(session, servers.map(server => server.id));
-  return servers.map(server => serverSummary(server, metrics.get(server.id)));
+export function serverSummaries(session: TeamSession, servers: InventoryServer[]) {
+  return withInventoryMetrics(session, servers.map(serverSummary));
 }
 
 export async function serverStatusSummary(session: TeamSession, server: InventoryServer, commandLink: (id: string) => string) {
   const [metrics, targets, watchedServices] = await Promise.all([latestMetrics(session, [server.id]), listCommandTargetOptions(session), watchedServicesOf(server.id)]);
   const metric = metrics.get(server.id);
   const target = targets.find((option) => option.id === server.id);
-  const summary = serverSummary(server, metric);
   return {
-    ...summary,
+    ...serverSummary(server),
     description: server.description ?? null,
     metrics: metric ? {
-      ...summary.metrics,
+      ...metricSummary(metric),
       offlineReason: metric.offlineReason,
       load5: metric.load5,
       load15: metric.load15,
