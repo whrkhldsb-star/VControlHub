@@ -152,10 +152,39 @@ function useTokenCreation(refresh: () => void) {
   };
 }
 
-export function ApiTokenManagerClient({ header, initialPage, pageSize, allowedScopes, canSkipApproval = false, currentCustomerName, publicOrigin }: Props) {
+function TokenMetadata({ token, mode }: { token: SafeApiToken; mode: ApprovalPolicyMode }) {
   const { t, locale } = useI18n();
-  const approvalGrants = { canExecute: allowedScopes.includes("command:execute"), canSkipApproval };
   const canReadTasks = useSessionGate().permissions.includes("task:read");
+  const status = tokenStatus(t, token);
+  return (
+    <div className="min-w-0">
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="ui-title-group">{token.name}</h3>
+        <StatusBadge tone={status.tone}>{status.label}</StatusBadge>
+        {token.scopes.includes("command:create") || token.scopes.includes("command:execute") ? (
+          <Badge>{t("apiTokensPage.approval.current", { mode: t(`apiTokensPage.approval.${mode}`) })}</Badge>
+        ) : null}
+        <span className="text-xs text-[var(--text-muted)]">{t("apiTokensPage.customer.bound", { name: token.team?.name ?? "—" })}</span>
+      </div>
+      <p className="mt-2 font-mono text-xs text-[var(--text-secondary)]">{token.tokenPrefix}…{token.tokenSuffix}</p>
+      <div className="mt-3 flex flex-wrap gap-1.5">
+        {token.scopes.map((scope) => <Badge className="font-mono" key={scope}>{scope}</Badge>)}
+      </div>
+      <dl className="mt-3 grid gap-2 text-xs text-[var(--text-muted)] sm:grid-cols-3">
+        <div><dt className="text-[var(--text-muted)]">{t("apiTokensPage.list.createdAt")}</dt><dd>{formatDateTime(token.createdAt, locale)}</dd></div>
+        <div><dt className="text-[var(--text-muted)]">{t("apiTokensPage.list.expiresAt")}</dt><dd>{formatDateTime(token.expiresAt, locale)}</dd></div>
+        <div><dt className="text-[var(--text-muted)]">{t("apiTokensPage.list.lastUsedAt")}</dt><dd>{formatDateTime(token.lastUsedAt, locale)}</dd></div>
+      </dl>
+      {/* The task centre finds what came through a token by its name. */}
+      {token.lastUsedAt && canReadTasks ? <ButtonLink className="mt-3" size="xs" variant="secondary"
+        href={`/operation-tasks?${new URLSearchParams({ source: "api", q: token.name })}`}>{t("apiTokensPage.list.tasks")}</ButtonLink> : null}
+    </div>
+  );
+}
+
+export function ApiTokenManagerClient({ header, initialPage, pageSize, allowedScopes, canSkipApproval = false, currentCustomerName, publicOrigin }: Props) {
+  const { t } = useI18n();
+  const approvalGrants = { canExecute: allowedScopes.includes("command:execute"), canSkipApproval };
   const [query, setQuery] = useState<TokenQuery>({ status: "all", cursors: [] });
   const { status, cursors } = query;
   // The server rendered the first page of every token. A filter or a page change reads its own page: the read for
@@ -301,41 +330,16 @@ export function ApiTokenManagerClient({ header, initialPage, pageSize, allowedSc
         description={t("apiTokensPage.list.note")}
         empty={empty}
       >
-        {listReady && page.tokens.map((token) => {
-          const status = tokenStatus(t, token);
-          const mode = effectiveTokenApprovalMode(token, approvalGrants);
-          return (
-            <ListRow key={token.id} className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="ui-title-group">{token.name}</h3>
-                  <StatusBadge tone={status.tone}>{status.label}</StatusBadge>
-                  {token.scopes.includes("command:create") || token.scopes.includes("command:execute") ? (
-                    <Badge>{t("apiTokensPage.approval.current", { mode: t(`apiTokensPage.approval.${mode}`) })}</Badge>
-                  ) : null}
-                  <span className="text-xs text-[var(--text-muted)]">{t("apiTokensPage.customer.bound", { name: token.team?.name ?? "—" })}</span>
-                </div>
-                <p className="mt-2 font-mono text-xs text-[var(--text-secondary)]">{token.tokenPrefix}…{token.tokenSuffix}</p>
-                <div className="mt-3 flex flex-wrap gap-1.5">
-                  {token.scopes.map((scope) => <Badge className="font-mono" key={scope}>{scope}</Badge>)}
-                </div>
-                <dl className="mt-3 grid gap-2 text-xs text-[var(--text-muted)] sm:grid-cols-3">
-                  <div><dt className="text-[var(--text-muted)]">{t("apiTokensPage.list.createdAt")}</dt><dd>{formatDateTime(token.createdAt, locale)}</dd></div>
-                  <div><dt className="text-[var(--text-muted)]">{t("apiTokensPage.list.expiresAt")}</dt><dd>{formatDateTime(token.expiresAt, locale)}</dd></div>
-                  <div><dt className="text-[var(--text-muted)]">{t("apiTokensPage.list.lastUsedAt")}</dt><dd>{formatDateTime(token.lastUsedAt, locale)}</dd></div>
-                </dl>
-                {/* The task centre finds what came through a token by its name. */}
-                {token.lastUsedAt && canReadTasks ? <ButtonLink className="mt-3" size="xs" variant="secondary"
-                  href={`/operation-tasks?${new URLSearchParams({ source: "api", q: token.name })}`}>{t("apiTokensPage.list.tasks")}</ButtonLink> : null}
-              </div>
-              {!token.revokedAt && (
-                <ActionButton variant="danger" aria-label={t("apiTokensPage.revoke.aria", { name: token.name })} disabled={revokingId === token.id} onClick={() => { setRevokeError(null); setTokenPendingRevoke(token); }}>
-                  {revokingId === token.id ? t("apiTokensPage.revoke.revoking") : t("apiTokensPage.revoke.button")}
-                </ActionButton>
-              )}
-            </ListRow>
-          );
-        })}
+        {listReady && page.tokens.map((token) => (
+          <ListRow key={token.id} className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+            <TokenMetadata token={token} mode={effectiveTokenApprovalMode(token, approvalGrants)} />
+            {!token.revokedAt && (
+              <ActionButton variant="danger" aria-label={t("apiTokensPage.revoke.aria", { name: token.name })} disabled={revokingId === token.id} onClick={() => { setRevokeError(null); setTokenPendingRevoke(token); }}>
+                {revokingId === token.id ? t("apiTokensPage.revoke.revoking") : t("apiTokensPage.revoke.button")}
+              </ActionButton>
+            )}
+          </ListRow>
+        ))}
       </ListPanel>
       {listReady && (page.nextCursor || cursors.length > 0) && (
         <nav aria-label={t("common.pagination.label")} className="flex gap-2">
