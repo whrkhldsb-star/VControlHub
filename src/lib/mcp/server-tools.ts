@@ -3,25 +3,17 @@
  * newest stored metrics. Nothing here probes a host: a reading is what the hub last sampled, with its time.
  */
 import { z } from "zod";
-import { serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
-import { listCommandTargetOptions } from "@/lib/command/service";
-import { prisma } from "@/lib/db";
+import type { TeamSession } from "@/lib/auth/team-scope";
+import { serverStatusSummary, serverSummaries } from "@/lib/operations/server-inventory";
 import { NotFoundError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { getServerInventory } from "@/lib/server/inventory";
-import { watchedServicesOf } from "@/lib/server-services";
 import { defineTool } from "./tool-types";
 
 /** Inventory pages read per call (12 servers each): far above a fleet one person runs, and bounded. */
 const MAX_INVENTORY_PAGES = 25;
 
 type InventoryServer = Awaited<ReturnType<typeof getServerInventory>>["servers"][number];
-
-const METRIC_SELECT = {
-  serverId: true, checkedAt: true, online: true, offlineReason: true, metricsAt: true,
-  cpuUsage: true, load1: true, load5: true, load15: true, memUsage: true, memUsedMb: true, memTotalMb: true,
-  diskUsage: true, diskUsedBytes: true, diskTotalBytes: true, uptimeSeconds: true,
-} as const;
 
 /** Every inventory page for this filter, as the servers page counts and orders them. */
 async function readInventory(session: TeamSession, filter: Record<string, unknown>) {
@@ -33,45 +25,6 @@ async function readInventory(session: TeamSession, filter: Record<string, unknow
     if (page >= pages) return { servers, total: result.stats.matching, complete: true };
   }
   return { servers, total: servers.length, complete: false };
-}
-
-/** The newest stored sample of each server, read under the same server scope as the inventory. */
-async function latestMetrics(session: TeamSession, serverIds: string[]) {
-  if (!serverIds.length) return new Map<string, Awaited<ReturnType<typeof readMetricRows>>[number]>();
-  const rows = await readMetricRows(session, serverIds);
-  return new Map(rows.map((row) => [row.serverId, row]));
-}
-
-function readMetricRows(session: TeamSession, serverIds: string[]) {
-  return prisma.serverMetricLatest.findMany({
-    where: { serverId: { in: serverIds }, server: serverTeamWhere(session) },
-    select: METRIC_SELECT,
-  });
-}
-
-const percent = (value: number | null) => (value === null ? null : Math.round(value * 10) / 10);
-
-function serverSummary(server: InventoryServer, metric: Awaited<ReturnType<typeof readMetricRows>>[number] | undefined) {
-  const agent = server.managementMode === "AGENT";
-  return {
-    id: server.id,
-    name: server.name,
-    host: server.host,
-    operatingSystem: server.operatingSystem,
-    management: agent ? "agent" : "ssh",
-    enabled: server.enabled,
-    tags: server.tags,
-    agent: agent ? { online: server.agent.online, lastSeenAt: server.agent.lastSeenAt } : null,
-    metrics: metric ? {
-      online: metric.online,
-      checkedAt: metric.checkedAt.toISOString(),
-      sampledAt: metric.metricsAt?.toISOString() ?? null,
-      cpuPercent: percent(metric.cpuUsage),
-      memoryPercent: percent(metric.memUsage),
-      diskPercent: percent(metric.diskUsage),
-      load1: metric.load1,
-    } : null,
-  };
 }
 
 const listServersInput = z.object({
@@ -99,11 +52,10 @@ const listServers = defineTool({
       ...(input.query ? { query: input.query } : {}),
       ...(input.operatingSystem ? { operatingSystem: input.operatingSystem } : {}),
     });
-    const metrics = await latestMetrics(session, servers.map((server) => server.id));
     return {
       total,
       ...(complete ? {} : { truncated: true }),
-      servers: servers.map((server) => serverSummary(server, metrics.get(server.id))),
+      servers: await serverSummaries(session, servers),
     };
   },
 });
@@ -144,37 +96,7 @@ const getServerStatus = defineTool({
   annotations: { title: "Get server status", readOnlyHint: true, openWorldHint: false },
   async run(input, session, context) {
     const server = await findServer(session, input.server);
-    const [metrics, targets, watchedServices] = await Promise.all([latestMetrics(session, [server.id]), listCommandTargetOptions(session), watchedServicesOf(server.id)]);
-    const metric = metrics.get(server.id);
-    const target = targets.find((option) => option.id === server.id);
-    const summary = serverSummary(server, metric);
-    return {
-      ...summary,
-      description: server.description ?? null,
-      metrics: metric ? {
-        ...summary.metrics,
-        offlineReason: metric.offlineReason,
-        load5: metric.load5,
-        load15: metric.load15,
-        memoryUsedMb: metric.memUsedMb,
-        memoryTotalMb: metric.memTotalMb,
-        diskUsedBytes: metric.diskUsedBytes,
-        diskTotalBytes: metric.diskTotalBytes,
-        uptimeSeconds: metric.uptimeSeconds,
-      } : null,
-      // The services marked "tell me when it stops" on the services page, as the newest check saw them.
-      watchedServices,
-      // Not offered at all: the token's owner may see this server but not connect to it.
-      commandTarget: target ? { available: target.available, reason: target.reason } : { available: false, reason: "no-access" },
-      recentCommands: server.latestCommands.map((command) => ({
-        id: command.id,
-        title: command.title,
-        status: command.requestStatus,
-        targetStatus: command.targetStatus,
-        createdAt: command.createdAt,
-        url: context.links.commandRequest(command.id),
-      })),
-    };
+    return serverStatusSummary(session, server, context.links.commandRequest);
   },
 });
 
