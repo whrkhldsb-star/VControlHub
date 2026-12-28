@@ -15,10 +15,9 @@ import path from "path";
 import { toRemoteChildPath } from "@/lib/downloads/remote-command";
 import { shellQuote } from "@/lib/shell-quote";
 import { relativePathFromDownloadTarget, indexDownloadedFileEntry } from "@/lib/downloads/helpers";
-import { loadJobOwnerSession } from "@/lib/auth/owner-session";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { serverTeamWhere, activeCustomerTeamWhere } from "@/lib/auth/team-scope";
-import { executionRefusal, loadExecutionActor } from "@/lib/auth/execution-actor";
+import { executionRefusal } from "@/lib/auth/execution-actor";
 import {
   assertNotRecycled,
   assertStorageAccess,
@@ -34,7 +33,7 @@ import { resolveDownloadTargetPath } from "./target-path";
 import { BusinessError } from "@/lib/errors";
 import { createHash } from "node:crypto";
 import type { TransferManifest } from "./transfer-manifest";
-import type { DownloadServer } from "./execution-context";
+import { loadDownloadActor, type DownloadServer } from "./execution-context";
 
 /**
  * Every file aria2 left in the relay folder, as "/"-separated paths. A
@@ -125,7 +124,7 @@ export async function publishSftpDownloadFile(taskId: string, server: DownloadSe
   if (!relative) throw new BusinessError(encodeStructuredMessage({ code: "backend.downloads.taskStorageMissing" }));
   const task = await prisma.downloadTask.findFirstOrThrow({ where: { id: taskId, serverId: server.id, status: "RUNNING",
       server: { enabled: true, storageNode: { id: node.id } } }, select: { createdBy: true, teamId: true } });
-  const actor = await loadExecutionActor(task.createdBy, task.teamId);
+  const actor = await loadDownloadActor(task.createdBy, task.teamId, claim);
   if (!actor) throw new BusinessError(encodeStructuredMessage({ code: "backend.execution.ownerInactive" }));
   const refusal = await executionRefusal({ actor, createdBy: task.createdBy, teamId: task.teamId,
     permission: "storage:write", serverIds: [server.id], writesTo: { storageNodeId: node.id, relativePath: relative } }, assertStorageAccess);
@@ -154,7 +153,7 @@ export async function publishSftpDownloadFile(taskId: string, server: DownloadSe
        AND d.status = 'RUNNING' AND d."createdBy" = ${task.createdBy} FOR SHARE OF u, n, s, d`;
         if (!binding.length) throw new BusinessError(encodeStructuredMessage({ code: "backend.downloads.taskStorageMissing" }));
         await verifyRelayDestination(tx, server, node);
-        const actor = task.createdBy && await loadJobOwnerSession(task.createdBy, task.teamId, tx);
+        const actor = await loadDownloadActor(task.createdBy, task.teamId, claim, tx);
         if (!actor || !sessionHasPermission(actor, "storage:write")) throw new BusinessError(encodeStructuredMessage({ code: "backend.execution.permissionRevoked" }));
         const accessible = await tx.server.findFirst({ where: { id: server.id, enabled: true, ...serverTeamWhere(actor, "connect"),
             storageNode: { is: { id: node.id, ...activeCustomerTeamWhere(actor) } } }, select: { id: true } });

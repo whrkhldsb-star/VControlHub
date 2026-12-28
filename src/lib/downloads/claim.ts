@@ -2,8 +2,9 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { DB_UTC_CLOCK_NOW } from "@/lib/db/utc-now";
+import type { DownloadAuthority } from "./execution-context";
 
-export type DownloadClaim = { id: string; workerId: string; attempts: number };
+export type DownloadClaim = DownloadAuthority & { id: string; workerId: string; attempts: number };
 
 export async function lockDownloadClaim(tx: Prisma.TransactionClient, claim?: DownloadClaim) {
   if (!claim) return;

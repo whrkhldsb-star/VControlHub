@@ -389,6 +389,7 @@ describe("download execution durable job worker", () => {
 
     it("refuses a queued download its creator may no longer run, without touching the VPS", async () => {
       claimNextJobMock.mockResolvedValueOnce(makeJob());
+      vi.mocked(prisma.$queryRaw).mockResolvedValueOnce([{ id: "job-dl-1" }]);
       executionMocks.executionRefusal.mockResolvedValueOnce("creator disabled");
 
       await runDownloadExecutionJobWorkerOnce();
@@ -614,14 +615,8 @@ describe("download execution durable job worker", () => {
     });
   });
 
-  // The execute* helpers mark the downloadTask row
-  // FAILED / CANCELLED on their own catch chains and return normally (no
-  // throw). With up to three attempts, the durable
-  // job layer now retries transient errors, so a worker tick can come
-  // back and find the business row already in a terminal state. The
-  // worker must NOT re-launch the side effects; it must mirror the
-  // business state into the job.
-  describe("New-C: idempotency guard on terminal downloadTask status", () => {
+  // A retry mirrors the terminal result its executor saved, even if the executor threw afterwards.
+  describe("idempotency guard on terminal downloadTask status", () => {
     it.each([null, "job-dl-retry"])("never dispatches for a task its link does not name (%s)", async jobId => {
       claimNextJobMock.mockResolvedValueOnce(makeJob());
       prismaDownloadTaskFindUniqueMock.mockResolvedValueOnce({ ...makeTaskRow(), jobId });

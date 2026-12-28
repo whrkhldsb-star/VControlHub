@@ -1,6 +1,7 @@
 import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { z } from "zod";
 import { auditUserAction } from "@/lib/auth/audit-log";
+import { tokenAuditDetail, verifiedBearerTokenId } from "@/lib/auth/bearer-token";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { SessionPayload } from "@/lib/auth/session";
 import { teamCreateData } from "@/lib/auth/team-scope";
@@ -176,6 +177,7 @@ export async function createDownloadTasks(
     throw new DownloadOutcomeError("CONFLICT", t("backend.fileAgent.unavailable", locale));
   }
   const createdTaskIds: string[] = [];
+  const apiTokenId = verifiedBearerTokenId(session) ?? undefined;
   // Each URL commits its task and executor together. Earlier batch items keep their own jobs.
   let dispatchError: string | null = null;
 
@@ -206,8 +208,9 @@ export async function createDownloadTasks(
           },
         });
         await enqueueDownloadExecutionJob({
-          mode: relayMode ? "aria2_relay" : "direct", taskId: row.id, previousJobId: row.jobId, userId: session.userId,
+          mode: relayMode ? "aria2_relay" : "direct", taskId: row.id, previousJobId: row.jobId, userId: session.userId, apiTokenId,
           teamId: downloadTeamId, serverId, storageNodeId: storageNode.id, sourceResolution: sourceResolutions.get(taskUrl),
+          retryTaskId: retry?.taskId,
         }, tx);
         return row;
       });
@@ -228,6 +231,7 @@ export async function createDownloadTasks(
     }
 
     await auditUserAction(session.userId, "download.create", {
+      ...tokenAuditDetail(session),
       url: downloadSourceLabel(taskUrl),
       serverId,
       targetPath: withoutDownloadUrls(resolvedTargetPath),
@@ -241,6 +245,7 @@ export async function createDownloadTasks(
 
   if (dispatchError) {
     await auditUserAction(session.userId, "download.dispatch_failed", {
+      ...tokenAuditDetail(session),
       serverId,
       taskId: null,
       taskIds: [],

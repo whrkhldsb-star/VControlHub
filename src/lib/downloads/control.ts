@@ -16,7 +16,8 @@ import { changeRelaySpeed, DownloadBandwidthBusy } from "./bandwidth";
 import { DownloadOutcomeError } from "./outcome-error";
 import { completeDirectDownload } from "./direct-publication";
 import { enqueueDownloadExecutionJob } from "./execution-worker";
-import { captureDownloadAttempt, findRunnableDownloadJob } from "./job-link";
+import { downloadAuthority } from "./execution-context";
+import { captureDownloadAttempt, downloadExecutor, findRunnableDownloadJob } from "./job-link";
 import { isMagnetLink, mapAria2RelayStatus, buildProgressText } from "./helpers";
 import { directProgress, probeDirectDownloadRemote } from "./reconcile";
 import { relayContentStatus } from "./relay-status";
@@ -166,9 +167,14 @@ export async function controlDownloadTask(session: SessionPayload, body: z.infer
       if (!changed.count) return false;
       const executor = await findRunnableDownloadJob(tx, attempt.detail);
       if (!executor) {
-        // The winning update holds the row, still linked to the attempt captured before the unpause.
+        // The task is locked and still linked to this attempt. A replacement must retain its original credential.
+        const previous = task.jobId ? await tx.job.findUniqueOrThrow({
+          where: { id: task.jobId, type: downloadExecutor.type, teamId: task.teamId, payload: { path: [downloadExecutor.payloadKey], equals: taskId } },
+          select: { payload: true },
+        }) : null;
         await enqueueDownloadExecutionJob({ taskId, previousJobId: task.jobId, mode: "aria2_relay", teamId: task.teamId,
-          userId: task.createdBy, serverId: task.serverId, storageNodeId: task.server.storageNode?.id }, tx);
+          userId: task.createdBy, serverId: task.serverId, storageNodeId: task.server.storageNode?.id,
+          ...downloadAuthority(previous?.payload) }, tx);
       }
       return true;
     }).catch(async (error: unknown) => {

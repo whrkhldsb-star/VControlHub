@@ -5,7 +5,8 @@ import { link, mkdir, mkdtemp, open, rm, statfs } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { request } from "undici";
-import { loadExecutionActor, executionRefusal } from "@/lib/auth/execution-actor";
+import { executionRefusal } from "@/lib/auth/execution-actor";
+import { loadDownloadActor } from "./execution-context";
 import { prisma } from "@/lib/db";
 import { BusinessError, ConflictError } from "@/lib/errors";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
@@ -40,11 +41,11 @@ export async function publishAgentDownloadFile(input: Destination & { localPath:
   const where = { id: taskId, agentStorageNodeId: nodeId, serverId: input.serverId, status: "RUNNING" as const };
   const task = await prisma.downloadTask.findFirstOrThrow({ where, select: { createdBy: true, teamId: true, agentRootIdentity: true } });
   if (!task.agentRootIdentity) throw new BusinessError(encodeStructuredMessage({ code: "backend.fileAgent.unavailable" }));
-  const actor = await loadExecutionActor(task.createdBy, task.teamId);
+  const actor = await loadDownloadActor(task.createdBy, task.teamId, input.claim);
   const verify = async () => {
     signal?.throwIfAborted();
     if (!await prisma.downloadTask.count({ where })) throw new Error("Inactive download");
-    const live = await loadExecutionActor(task.createdBy, task.teamId);
+    const live = await loadDownloadActor(task.createdBy, task.teamId, input.claim);
     const refusal = await executionRefusal({ actor: live, createdBy: task.createdBy, teamId: task.teamId,
       permission: "storage:write", serverIds: [input.serverId], writesTo: { storageNodeId: nodeId, relativePath } }, assertStorageAccess);
     if (refusal) throw new BusinessError(refusal);

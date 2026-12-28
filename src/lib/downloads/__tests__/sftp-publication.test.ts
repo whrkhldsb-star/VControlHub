@@ -8,14 +8,17 @@ import { encryptServerPassword } from "@/lib/ssh/ssh-key-crypto";
 
 const mocks = vi.hoisted(() => ({
   query: vi.fn(),
+  token: vi.fn(), tokenAtCommit: vi.fn(),
   owner: vi.fn(), capacity: vi.fn(), refusal: vi.fn(async () => null as string | null), rename: vi.fn(), readNode: vi.fn(), run: vi.fn(), open: vi.fn(), index: vi.fn(), receive: vi.fn(),
 }));
 vi.mock("../agent-relay", () => ({ receiveAgentHttpDownload: mocks.receive }));
 vi.mock("@/lib/db", () => ({
   prisma: {
+    apiToken: { findFirst: mocks.token },
     storageNode: { findFirst: mocks.readNode },
     downloadTask: { findFirstOrThrow: vi.fn(async () => ({ createdBy: "user", teamId: "team" })) },
     $transaction: (body: (tx: unknown) => Promise<void>) => body({
+      apiToken: { findFirst: mocks.tokenAtCommit },
       $queryRaw: mocks.query, server: { findFirst: vi.fn(async () => ({ id: "server" })) }, downloadTask: { count: vi.fn(async () => 1) }, storageNode: { findFirst: mocks.readNode },
     }),
   },
@@ -24,7 +27,7 @@ vi.mock("@/lib/downloads/helpers", async importOriginal => ({
   ...await importOriginal<typeof import("../helpers")>(), indexDownloadedFileEntry: mocks.index,
 }));
 vi.mock("@/lib/auth/execution-actor", () => ({
-  loadExecutionActor: vi.fn(async () => ({ userId: "user" })), executionRefusal: mocks.refusal,
+  loadExecutionActor: mocks.owner, executionRefusal: mocks.refusal,
 }));
 vi.mock("@/lib/auth/owner-session", () => ({ loadJobOwnerSession: mocks.owner }));
 vi.mock("../write-capacity", () => ({ downloadWriteCapacity: mocks.capacity }));
@@ -65,7 +68,18 @@ describe("SFTP relay publication", () => {
     mocks.open.mockImplementation(async (_ssh, _remote, _prefix, _digest, _local, commit) => commit(mocks.rename));
   });
   afterEach(async () => { await rm(temp, { recursive: true, force: true }); });
-  const publish = () => executeAria2RelayDownload({ taskId: "task", server, urls: ["https://example.test/file"], targetPath: "/drive", fileName: null, maxSpeedKb: null, userId: "user", stagedHttp: true, claim: { id: "job", workerId: "worker", attempts: 2 } });
+  const publish = (apiTokenId?: string) => executeAria2RelayDownload({ taskId: "task", server, urls: ["https://example.test/file"], targetPath: "/drive", fileName: null, maxSpeedKb: null, userId: "user", stagedHttp: true, claim: { id: "job", workerId: "worker", attempts: 2, apiTokenId } });
+
+  it("stops a staged relay if its token was revoked before publication", async () => {
+    mocks.token.mockResolvedValueOnce({ scopes: ["storage:write"] });
+    mocks.tokenAtCommit.mockResolvedValueOnce(null);
+    await expect(publish("original-token")).rejects.toThrow();
+    expect(mocks.tokenAtCommit).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ id: "original-token", createdBy: "user", teamId: "team" }),
+    }));
+    expect(mocks.rename).not.toHaveBeenCalled();
+    expect(mocks.index).not.toHaveBeenCalled();
+  });
 
   it("rejects a replaced job claim before acknowledging the remote rename", async () => {
     mocks.query.mockResolvedValueOnce([]);

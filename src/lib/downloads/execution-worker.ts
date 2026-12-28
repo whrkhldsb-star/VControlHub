@@ -11,7 +11,9 @@ import { defineJob, type JobContext } from "@/lib/job/runner";
 import { enqueueJob, pruneTerminalJobsByType } from "@/lib/job/service";
 import { notifyDownloadResult } from "@/lib/notification/service";
 import { failRelayTask, reconcileStaleRunningDownloadTasks } from "./reconcile";
-import { executionRefusal, loadExecutionActor } from "@/lib/auth/execution-actor";
+import { executionRefusal } from "@/lib/auth/execution-actor";
+import { downloadAuthority, loadDownloadActor, type DownloadAuthority } from "./execution-context";
+import { updateClaimedDownload } from "./claim";
 import { downloadSourceLabel } from "@/lib/text/download-source";
 import { deriveDownloadFileNameFromUrl, isMagnetLink } from "./helpers";
 import { downloadWriteCapacity } from "./write-capacity";
@@ -33,33 +35,21 @@ import {
 } from "./execution";
 import { isBadDownloadPort } from "./source-port";
 import type { DownloadSourceResolution } from "./source-url";
-import { getDownloadTargetRelativePath } from "./target-path";
+import { taskTargetRelativePath } from "./route-helpers";
 import { isRecord } from "@/lib/type-guards";
 
 const logger = createLogger("download-execution-worker");
 
-// The fire-and-forget executeAria2RelayDownload / executeDirectDownload
-// dispatches in src/app/api/downloads/route.ts have been migrated to durable
-// jobs in the jobs table. The actual aria2 RPC + remote SCP/SSH work now runs
-// from a worker poll loop (claim + lease + heartbeat) so the downloads center
-// becomes observable in /operation-tasks and survives process restarts. The
-// same shape is used by the other durable workers (command.execution, scheduled-
-// task.tick, alert.evaluate, quick_service.lifecycle, backup.create/restore).
 export { DOWNLOAD_EXECUTION_JOB_TYPE };
 
-// Aria2 relay downloads can take up to 2 hours (maxWait = 7200 in execution.ts),
-// so the worker lease must outlive the longest possible single dispatch by a
-// safe margin. Direct downloads finish in seconds; the same lease is fine.
-// 跨 worker lease 公式统一。computeLeaseMs 默认返 preset (= DOWNLOAD_EXECUTION_LEASE_MS 等同原值)。
+// The lease covers a two-hour aria2 transfer as well as a direct launch.
 const DOWNLOAD_EXECUTION_LEASE_MS = computeLeaseMs("download-execution");
 const DOWNLOAD_EXECUTION_WORKER_ID = `${config.app.hostname || "vcontrolhub"}:download-execution:${process.pid}`;
-// Downloads run frequently; keep only the newest terminal job rows so the
-// jobs table cannot grow unbounded (mirrors alert-worker's prune pattern).
 const DOWNLOAD_EXECUTION_KEEP_LATEST = 25;
 
 type DownloadExecutionMode = "aria2_relay" | "direct";
 
-type DownloadExecutionJobPayload = {
+type DownloadExecutionJobPayload = DownloadAuthority & {
   mode: DownloadExecutionMode;
   taskId: string;
   userId?: string | null;
@@ -70,58 +60,37 @@ type DownloadExecutionJobPayload = {
 let samplingDirect = false;
 let nextDirectSample = 0;
 
-function parseMode(value: unknown): DownloadExecutionMode {
-  if (value === "aria2_relay" || value === "direct") return value;
-  throw new Error("download.execute job payload is missing a valid mode");
-}
-
 export function parseDownloadExecutionJobPayload(
   payload: Prisma.JsonValue,
 ): DownloadExecutionJobPayload {
   if (!isRecord(payload)) throw new Error("Invalid download.execute job payload");
-  const taskId =
-    typeof payload.taskId === "string" && payload.taskId.trim()
-      ? payload.taskId.trim()
-      : null;
+  const taskId = typeof payload.taskId === "string" && payload.taskId.trim();
   if (!taskId) throw new Error("download.execute job missing taskId");
-  const mode = parseMode(payload.mode);
-  const userId =
-    typeof payload.userId === "string" && payload.userId.trim()
-      ? payload.userId.trim()
-      : null;
+  const { mode, sourceHostname, sourceAddress } = payload;
+  if (mode !== "aria2_relay" && mode !== "direct") throw new Error("download.execute job payload is missing a valid mode");
+  const userId = typeof payload.userId === "string" ? payload.userId.trim() || null : null;
   const sourcePort = typeof payload.sourcePort === "number" && !isBadDownloadPort(payload.sourcePort) ? payload.sourcePort : undefined;
-  const sourceResolution =
-    typeof payload.sourceHostname === "string" &&
-    typeof payload.sourceAddress === "string" &&
-    sourcePort !== undefined
-      ? {
-          hostname: payload.sourceHostname,
-          address: payload.sourceAddress,
-          port: sourcePort,
-        }
-      : undefined;
+  const sourceResolution = typeof sourceHostname === "string" && typeof sourceAddress === "string" && sourcePort !== undefined
+    ? { hostname: sourceHostname, address: sourceAddress, port: sourcePort }
+    : undefined;
   return {
     mode,
     taskId,
     userId,
+    ...downloadAuthority(payload),
     requestedAt: typeof payload.requestedAt === "string" ? payload.requestedAt : undefined,
     ...(sourceResolution ? { sourceResolution } : {}),
   };
 }
 
-export async function enqueueDownloadExecutionJob(input: {
+export async function enqueueDownloadExecutionJob(input: DownloadAuthority & {
   mode: DownloadExecutionMode;
   taskId: string;
   previousJobId?: string | null;
   serverId?: string | null;
   userId?: string | null;
   teamId?: string | null;
-  /**
-   * Storage node the download is targeting, propagated to
-   * the durable job so `claimNextJob` can apply the per-node concurrency
-   * cap. Caller is responsible for resolving it (the downloads route
-   * already has it on the joined `server.storageNode` row).
-   */
+  /** The queue uses the selected drive for its per-node concurrency cap. */
   storageNodeId?: string | null;
   sourceResolution?: DownloadSourceResolution;
 }, client?: Prisma.TransactionClient) {
@@ -140,6 +109,7 @@ export async function enqueueDownloadExecutionJob(input: {
         taskId,
         serverId,
         userId: input.userId ?? null,
+        ...(input.apiTokenId !== undefined && { apiTokenId: input.apiTokenId, retryTaskId: input.retryTaskId }),
         teamId: input.teamId ?? null,
         requestedAt: new Date().toISOString(),
         sourceHostname: input.sourceResolution?.hostname ?? null,
@@ -256,29 +226,27 @@ async function handleClaimedJob({ job, claim, signal, reportProgress }: JobConte
       return { terminalError: message };
     }
 
-    // Queued work runs with the rights its creator has now: a disabled
-    // account, a revoked grant, or a server disabled or moved to another
-    // customer stops it before the platform's credentials are used.
-    let targetRelativePath: string | null;
-    try {
-      targetRelativePath = getDownloadTargetRelativePath(task.server.storageNode.basePath, task.targetPath);
-    } catch {
-      // The node's root moved since the task was queued.
-      targetRelativePath = null;
+    const targetRelativePath = taskTargetRelativePath(task);
+    const tokenBound = payload.apiTokenId !== undefined;
+    const creator = task.createdBy ?? payload.userId;
+    const actor = tokenBound && (!task.createdBy || task.createdBy !== payload.userId || task.createdBy !== job.createdBy)
+      ? null
+      : await loadDownloadActor(creator, task.teamId, payload);
+    let refusal: string | null;
+    if (tokenBound && !actor) refusal = encodeStructuredMessage({ code: "api.auth.invalidToken" });
+    else if (targetRelativePath === null) refusal = encodeStructuredMessage({ code: "backend.execution.storageRevoked" });
+    else {
+      const writesTo = { storageNodeId: task.server.storageNode.id, relativePath: targetRelativePath };
+      refusal = await executionRefusal({
+        actor, createdBy: creator, teamId: task.teamId, permission: "storage:write", serverIds: [task.serverId], writesTo,
+      }, assertStorageAccess);
+      if (!refusal && actor && payload.retryTaskId) {
+        const read = await assertStorageAccess({ session: actor, ...writesTo, operation: "read" });
+        if (!read.allowed) refusal = encodeStructuredMessage({ code: "backend.execution.storageRevoked" });
+      }
     }
-    const actor = await loadExecutionActor(task.createdBy ?? payload.userId, task.teamId);
-    const refusal = targetRelativePath === null
-      ? encodeStructuredMessage({ code: "backend.execution.storageRevoked" })
-      : await executionRefusal({
-          actor,
-          createdBy: task.createdBy ?? payload.userId,
-          teamId: task.teamId,
-          permission: "storage:write",
-          serverIds: [task.serverId],
-          writesTo: { storageNodeId: task.server.storageNode.id, relativePath: targetRelativePath },
-        }, assertStorageAccess);
     if (refusal) {
-      await prisma.downloadTask.updateMany({
+      await updateClaimedDownload(claim, signal, {
         where: { id: task.id, jobId: job.id, status: { in: ["PENDING", "RUNNING"] } },
         data: { status: "FAILED", errorMessage: limitStoredMessage(refusal) },
       });
@@ -325,7 +293,8 @@ async function handleClaimedJob({ job, claim, signal, reportProgress }: JobConte
     if (payload.mode === "aria2_relay" || stagedHttp) {
       await executeAria2RelayDownload({
         taskId: payload.taskId, server: serverForExec, urls: [task.url], targetPath: task.targetPath, fileName: task.fileName,
-        maxSpeedKb: task.maxSpeedKb, userId: payload.userId ?? task.createdBy ?? undefined, signal, limits, stagedHttp, claim,
+        maxSpeedKb: task.maxSpeedKb, userId: payload.userId ?? task.createdBy ?? undefined, signal, limits, stagedHttp,
+        claim: { ...claim, ...downloadAuthority(payload) },
       });
     } else {
       await executeDirectDownload({
