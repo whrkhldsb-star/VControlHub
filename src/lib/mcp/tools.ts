@@ -11,6 +11,8 @@ import { zodIssueDetails } from "@/lib/http/parse-search-params";
 import { requestParseParams } from "@/lib/http/zod-locale";
 import { t } from "@/lib/i18n/service-translations";
 import { createLogger } from "@/lib/logging";
+import { groupTools, resolveToolCall } from "@/lib/operations/tool-groups";
+import { apiTools, visibleOperations } from "./api-tools";
 import { commandTools } from "./command-tools";
 import { JSON_RPC_ERROR, type JsonRpcFailure } from "./protocol";
 import { serverTools } from "./server-tools";
@@ -20,7 +22,7 @@ import type { McpCallContext, McpTool } from "./tool-types";
 
 const logger = createLogger("mcp");
 
-const MCP_TOOLS: readonly McpTool[] = [...serverTools, ...serviceTools, ...commandTools, ...taskTools];
+const MCP_TOOLS: readonly McpTool[] = [...serverTools, ...serviceTools, ...commandTools, ...taskTools, ...apiTools];
 
 /** Every permission a tool may use: what a token is authenticated for before a call narrows it to one tool. */
 export const MCP_PERMISSIONS: Permission[] = [
@@ -35,15 +37,29 @@ const INPUT_SCHEMAS = new Map(MCP_TOOLS.map((tool) => {
 
 /** What `tools/list` shows this token: only the tools it may call. */
 export function listTools(session: SessionPayload) {
-  return MCP_TOOLS.flatMap((tool) => {
+  const operations = visibleOperations(session);
+  const available = MCP_TOOLS.flatMap((tool) => {
     const granted = bearerSessionForOperation(session, tool.access);
+    if (apiTools.includes(tool) && !operations.length) return [];
+    if (tool.name === "read_service_log" && !granted?.permissions?.includes("command:read")) return [];
     return granted ? [{
       name: tool.name,
-      title: tool.annotations.title,
       description: tool.grantNote ? `${tool.description} ${tool.grantNote(granted)}` : tool.description,
-      inputSchema: INPUT_SCHEMAS.get(tool.name)!,
-      annotations: tool.annotations,
+      parameters: INPUT_SCHEMAS.get(tool.name)!,
+      annotations: tool.name === "call_api_operation" && operations.every(op => op.method === "GET")
+        ? { ...tool.annotations, readOnlyHint: true, destructiveHint: false } : tool.annotations,
     }] : [];
+  });
+  return groupTools(available).map(({ name, members, description, parameters }) => {
+    const tools = available.filter(tool => members.includes(tool.name));
+    const title = name[0]!.toUpperCase() + name.slice(1);
+    return {
+      name, title, description, inputSchema: parameters,
+      annotations: {
+        title, readOnlyHint: tools.every(tool => tool.annotations.readOnlyHint),
+        destructiveHint: tools.some(tool => tool.annotations.destructiveHint), openWorldHint: false,
+      },
+    };
   });
 }
 
@@ -67,13 +83,16 @@ export type ToolCallAnswer = { result: Record<string, unknown> } | { error: Json
 export async function callTool(params: unknown, context: McpCallContext): Promise<ToolCallAnswer> {
   const call = callParams.safeParse(params, requestParseParams());
   if (!call.success) return { error: invalidParams(call.error) };
-  const tool = MCP_TOOLS.find((candidate) => candidate.name === call.data.name);
+  const resolved = resolveToolCall(call.data.name, call.data.arguments ?? {});
+  if (!resolved) return { error: { code: JSON_RPC_ERROR.invalidParams, message: t("backend.mcp.invalidParams", { issues: "action, input" }) } };
+  const name = call.data.name === "commands" && resolved.name === "execute_command" ? "run_command" : resolved.name;
+  const tool = MCP_TOOLS.find((candidate) => candidate.name === name);
   if (!tool) return { error: { code: JSON_RPC_ERROR.invalidParams, message: t("backend.mcp.unknownTool", { name: call.data.name }) } };
   const session = bearerSessionForOperation(context.tokenSession, tool.access);
   if (!session) {
     return { result: toolFailure(t("backend.mcp.toolNotAllowed", { tool: tool.name, scopes: tool.access.required.join(", ") })) };
   }
-  const input = tool.input.safeParse(call.data.arguments ?? {}, requestParseParams());
+  const input = tool.input.safeParse(resolved.args, requestParseParams());
   if (!input.success) return { error: invalidParams(input.error) };
   try {
     const value = await tool.run(input.data, session, context);

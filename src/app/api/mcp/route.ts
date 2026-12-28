@@ -11,6 +11,7 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 import { handleMcpPost, mcpMethodNotAllowed } from "@/lib/mcp/endpoint";
 import { commandRequestHref } from "@/lib/ui/deep-links";
 import { resolveWebDavPublicOrigin } from "@/lib/webdav/public-origin";
+import { localApiCaller } from "./call-api";
 
 export const dynamic = "force-dynamic";
 
@@ -24,6 +25,7 @@ export async function POST(request: Request) {
       return handleMcpPost(request, {
         requestId,
         publicOrigin: origin,
+        callApi: localApiCaller(request),
         links: {
           commandRequest: (id) => `${origin}${commandRequestHref(id)}`,
           page: (path) => `${origin}${path.startsWith("/") ? path : `/${path}`}`,

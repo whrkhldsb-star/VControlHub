@@ -17,6 +17,9 @@ import { withApiCopyLocale } from "@/lib/i18n/api-copy";
 import { t } from "@/lib/i18n/service-translations";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 import { handleMcpPost } from "../endpoint";
+import { POST as preview } from "@/app/api/commands/preview/route";
+import { POST as submit } from "@/app/api/commands/route";
+import { localApiCaller } from "@/app/api/mcp/call-api";
 
 const HUB = "https://hub.test";
 
@@ -28,11 +31,11 @@ describe.runIf(runIntegration)("MCP command tools against PostgreSQL", () => {
   const serverB = { id: `${prefix}-sb`, name: `${prefix}-other` };
   const tokens: Record<"execute" | "create" | "bare", { plaintext: string; id: string }> = {} as never;
 
-  async function issueToken(scopes: string[]) {
+  async function issueToken(scopes: string[], approvalMode?: "always" | "high_risk" | "never", createdBy = owner) {
     const plaintext = `whr_${randomUUID().replaceAll("-", "")}`;
     const row = await prisma.apiToken.create({ data: {
       name: `${prefix}-token`, tokenHash: hashApiToken(plaintext), tokenPrefix: plaintext.slice(0, 8), tokenSuffix: plaintext.slice(-6),
-      scopes, createdBy: owner, teamId: teamA,
+      scopes, createdBy, teamId: teamA, approvalMode,
     } });
     return { plaintext, id: row.id };
   }
@@ -45,6 +48,7 @@ describe.runIf(runIntegration)("MCP command tools against PostgreSQL", () => {
     });
     const response = await withApiCopyLocale("en", () => handleMcpPost(request, {
       requestId: "req-int", publicOrigin: HUB,
+      callApi: localApiCaller(request),
       links: { commandRequest: (id) => `${HUB}/requests?requestId=${id}`, page: (path) => `${HUB}${path}` },
       spendCommandBudget: async () => ({ allowed: true, retryAfterMs: 0 }),
     }));
@@ -55,6 +59,61 @@ describe.runIf(runIntegration)("MCP command tools against PostgreSQL", () => {
   }
 
   const ownerSession = async () => (await loadApiTokenOwnerSession(owner, teamA))!;
+
+  it("submits a reviewed schedule through the REST directory and will not change an unattended schedule", async () => {
+    const path = "/api/scheduled-tasks";
+    const input = { name: "Report uptime", command: "uptime", serverIds: [serverA.id], cronExpression: "0 2 * * *" };
+    const send = (method: string, body: Record<string, unknown>) =>
+      call(tokens.execute.plaintext, "api", { action: "call", input: { method, path, body } });
+    expect((await send("POST", { ...input, approvalRequired: false })).failure).toBeTruthy();
+    const created = await send("POST", input);
+    expect(created.value?.data.task, created.failure).toMatchObject({ name: input.name, approvalRequired: true });
+    const id = created.value.data.task.id;
+    const changed = await send("PATCH", { id, name: "Current uptime" });
+    expect(changed.value?.data.task, changed.failure).toMatchObject({ id, name: "Current uptime" });
+    const audit = await prisma.auditLog.findFirstOrThrow({ where: { action: "scheduled_task.create", detail: { path: ["taskId"], equals: id } } });
+    expect(audit.detail).toMatchObject({ tokenId: tokens.execute.id });
+    await prisma.scheduledTask.update({ where: { id }, data: { approvalRequired: false } });
+    expect((await send("PATCH", { retryId: id })).failure).toBeTruthy();
+    expect((await send("PATCH", { id, name: "Change" })).failure).toBeTruthy();
+    expect(await prisma.scheduledTask.findUnique({ where: { id } })).toMatchObject({ name: "Current uptime" });
+  });
+
+  it("previews and files the same policy via REST and grouped MCP, regardless of client approval fields", async () => {
+    const admin = prefix + "-admin";
+    const role = await prisma.role.upsert({ where: { key: "admin" }, create: { key: "admin", name: "admin" }, update: {} });
+    await prisma.user.create({ data: {
+      id: admin, username: admin, passwordHash: "fixture", status: "ACTIVE", mustChangePassword: false, currentTeamId: teamA,
+      roles: { create: { roleId: role.id } },
+    } });
+    const grants = ["command:create", "command:execute", "command:read"];
+    for (const [approvalMode, command, waits] of [
+      ["always", "uptime", true], ["high_risk", "systemctl stop sshd", true], ["never", "systemctl stop sshd", false],
+    ] as const) {
+      const token = await issueToken(grants, approvalMode, admin);
+      const request = (suffix: string) => new Request(HUB + "/api/commands" + suffix, {
+        method: "POST", headers: { authorization: "Bearer " + token.plaintext, "content-type": "application/json" },
+        body: JSON.stringify({
+          title: "Policy test", command, serverIds: [serverA.id], submissionMode: "assistant",
+          approvalMode: waits ? "never" : "always", approvalRequired: false,
+        }),
+      });
+      const checked = await (await preview(request("/preview"))).json();
+      expect(checked.preview).toMatchObject({ origin: "API", effectivePolicy: approvalMode, requiresApproval: waits, canBypassApproval: !waits });
+      const filed = await (await submit(request(""))).json();
+      expect(filed.command).toMatchObject({ origin: "API", initiatedByType: "USER", requiresApproval: waits });
+      const grouped = await call(token.plaintext, "commands", { action: "run", input: { servers: [serverA.id], command, waitSeconds: 0 } });
+      expect(grouped.value).toMatchObject({ waitingForApproval: waits });
+      const directory = await call(token.plaintext, "api", {
+        action: "call", input: { method: "POST", path: "/api/commands", body: { title: "Directory", command, serverIds: [serverA.id] } },
+      });
+      expect(directory.value?.data.command, directory.failure).toMatchObject({ origin: "API", requiresApproval: waits });
+      for (const id of [filed.command.id, grouped.value.id, directory.value.data.command.id]) {
+        const row = await prisma.commandRequest.findUniqueOrThrow({ where: { id } });
+        expect(row.policyEvidence).toMatchObject({ effectivePolicy: approvalMode, apiToken: { id: token.id, approvalMode } });
+      }
+    }
+  });
 
   beforeAll(async () => {
     assertDisposableTestDatabase();

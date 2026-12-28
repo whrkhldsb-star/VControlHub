@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   getCommandRequestDetailForViewer: vi.fn(),
   auditUserAction: vi.fn(),
   spendCommandBudget: vi.fn(),
+  callApi: vi.fn(),
   checkRateLimitAsync: vi.fn(),
 }));
 
@@ -68,6 +69,7 @@ async function call(name: string, args: Record<string, unknown>) {
     requestId: "req-1", publicOrigin: HUB,
     links: { commandRequest: (id) => `${HUB}/requests?requestId=${id}`, page: (path) => `${HUB}${path}` },
     spendCommandBudget: mocks.spendCommandBudget,
+    callApi: mocks.callApi,
   }));
   const body = await response.json();
   if (body.error) return { error: body.error as { code: number; message: string } };
@@ -178,6 +180,11 @@ describe("list_services", () => {
     mocks.checkRateLimitAsync.mockResolvedValue({ allowed: false, retryAfterMs: 12_000, remaining: 0 });
     expect((await call("list_services", { server: "web-1" })).failure).toBe("Too many reads of services. Try again in 12 s.");
     expect((await call("read_service_log", { server: "web-1", service: "nginx.service" })).failure).toBe("Too many reads of services. Try again in 12 s.");
+    for (const path of ["/api/servers/[id]/services", "/api/servers/[id]/services/log"]) {
+      const input = { method: "GET", path, params: { id: "srv-1" } };
+      expect((await call("api", { action: "call", input })).failure).toBe("Too many reads of services. Try again in 12 s.");
+    }
+    expect(mocks.callApi).not.toHaveBeenCalled();
     expect(mocks.runDirectServerCommand).not.toHaveBeenCalled();
   });
 });

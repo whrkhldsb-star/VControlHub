@@ -24,20 +24,10 @@ const serverReference = z.string().trim().min(1).max(200);
 const runCommand = defineTool({
   name: "run_command",
   description: [
-    "Run a shell command on one or more servers through VControlHub, under its owner's change control. The command is",
-    "filed as a command request exactly as the website files one: the owner's approval policy, risk classification,",
-    "protected paths and customer scope apply. It runs at once only when this token holds the command:execute scope and",
-    "both token and target policies allow it. Otherwise it waits for a person. Linux servers use the login shell (bash where",
-    "present), as an SSH session would. Windows servers run it through the VControlHub Agent: as one line of cmd.exe, or",
-    "as a PowerShell script when the command's first line is #!powershell. Write the script below that line as you would",
-    "in a .ps1 file, on as many lines as it takes and with no quoting for cmd.exe; it ends with exit code 1 when its last",
-    "statement failed, or with the code of exit. For a server's services use services (list), services (log) and",
-    "services (change) instead: no command to write. Returns the request id, status, waitingForApproval,",
-    "riskLevel and the request's URL in the website (send the owner there to approve it). With waitSeconds (0-60,",
-    "default 30) it waits for the command to finish and includes per target the status, exit code and the newest",
-    "16 KiB of stdout and 8 KiB of stderr (stdoutTruncated/stderrTruncated say when the start was cut). A request that",
-    "waits for approval returns at once. Later, read it with commands (result); stop it with commands (cancel). At most",
-    "20 commands per minute; pass the same idempotencyKey when retrying a call so the command is never filed twice.",
+    "Submit a shell command to one or more servers. Linux uses its login shell. Windows accepts one cmd.exe line",
+    "or a script beginning with #!powershell on a separate line. Prefer services for service changes.",
+    "If waitingForApproval is true, give the owner the URL. Otherwise check status and use result with the request id.",
+    "Re-use idempotencyKey on retry. Limit 20 submissions per minute.",
   ].join(" "),
   input: z.object({
     servers: z.array(serverReference).min(1).max(MAX_TARGETS).describe("Target servers: ids or exact names from servers (list)."),
@@ -69,12 +59,8 @@ const runCommand = defineTool({
 const getCommandResult = defineTool({
   name: "get_command_result",
   description: [
-    "Read one command request by id (as commands (run) or servers (status) returned it): its status, whether it waits",
-    "for approval, its risk level and the URL of the request in the website, and per target the server, status, exit",
-    "code, start and finish time and the newest 16 KiB of stdout and 8 KiB of stderr as stored (masked when the owner",
-    "masks output; stdoutTruncated/stderrTruncated say when the start was cut). Only requests of this token's customer,",
-    "and the text and output only of commands its owner submitted or may approve. With waitSeconds (0-60, default 0)",
-    "it waits until the request settles (completed, failed, cancelled or rejected), also while it waits for approval.",
+    "Check status, approval, URL, target exit codes and visible output by request id. Output keeps the latest",
+    "16,384 stdout and 8,192 stderr characters per target. Truncation flags indicate omitted text.",
   ].join(" "),
   input: z.object({
     id: z.string().trim().min(1).max(64).describe("The command request id."),
@@ -92,10 +78,8 @@ const getCommandResult = defineTool({
 const cancelCommand = defineTool({
   name: "cancel_command",
   description: [
-    "Cancel a command request by id, with the website's rules: a request waiting for approval or queued is cancelled,",
-    "a running one is asked to stop (status CANCELLING until its servers answer). Its submitter may withdraw a request",
-    "that waits for approval; stopping one that runs takes the command:execute scope; someone else's request takes an",
-    "approver. A finished request cannot be cancelled. Returns the request's new status.",
+    "Withdraw your pending request by id. Stopping queued or running work requires command:execute.",
+    "CANCELLING means a stop was requested and is awaiting the servers.",
   ].join(" "),
   input: z.object({
     id: z.string().trim().min(1).max(64).describe("The command request id."),

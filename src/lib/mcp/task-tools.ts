@@ -12,7 +12,7 @@ const listRecentTasks = defineTool({
     "backup jobs, downloads, syncs and deployments, each with its kind, status (pending, running, completed, failed,",
     "rejected, cancelled, paused; rawStatus is finer, e.g. PENDING_APPROVAL), title, the servers it ran on, its times",
     "and a link into the website, plus counts of running, failed and approval-waiting tasks. A task with a",
-    "commandRequestId is a command request: read its output with get_command_result.",
+    "commandRequestId is a command request: read its output with commands (result).",
   ].join(" "),
   input: z.object({
     limit: z.number().int().min(1).max(50).optional().describe("How many tasks to return (1-50, default 20)."),

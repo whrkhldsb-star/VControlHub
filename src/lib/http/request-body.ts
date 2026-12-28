@@ -10,7 +10,7 @@ export class RequestBodyTooLargeError extends Error {
 
 export const MAX_NON_FILE_FORM_BYTES = 1 * 1024 * 1024;
 
-function declaredContentLength(request: Request): number | null {
+function declaredContentLength(request: Pick<Request, "headers">): number | null {
   const raw = request.headers.get("content-length");
   if (!raw || !/^\d+$/.test(raw)) return null;
   const value = Number(raw);
@@ -19,7 +19,7 @@ function declaredContentLength(request: Request): number | null {
 
 /** Check a declared body length before parsers such as request.formData() buffer it. */
 export function requestContentLengthExceeds(
-  request: Request,
+  request: Pick<Request, "headers">,
   maxBytes: number,
 ): boolean {
   const declared = declaredContentLength(request);
@@ -40,7 +40,7 @@ export function requestContentLengthMissing(request: Request): boolean {
 
 /** Read a raw request body while enforcing a hard in-memory byte limit. */
 export async function readRequestBodyBuffer(
-  request: Request,
+  request: Pick<Request, "headers" | "body">,
   maxBytes: number,
 ): Promise<Buffer> {
   if (requestContentLengthExceeds(request, maxBytes)) {

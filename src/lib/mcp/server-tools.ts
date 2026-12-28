@@ -36,13 +36,8 @@ const listServersInput = z.object({
 const listServers = defineTool({
   name: "list_servers",
   description: [
-    "List the servers this token may see in VControlHub, newest first: id, name, host, operating system, how the hub",
-    "reaches it (`ssh`, or `agent` for the VControlHub Agent installed on the host, with whether the Agent is online and",
-    "when it was last seen), whether it is enabled, its tags, and the newest stored metrics (CPU, memory and disk usage in",
-    "percent, 1-minute load) with the time they were sampled. Metrics are what the hub last recorded, not a live probe;",
-    "`metrics` is null for a server never sampled. Use a server's `id` or exact `name` with get_server_status for details",
-    "and with run_command to run a command on it. A name is what the owner calls the server and may differ from its host",
-    "name: to find the machine you run on, compare `host` with its address or run `hostname` on the likely one.",
+    "Find servers by name, host, tag or OS. Returns id, name, host, management channel, Agent connectivity",
+    "and latest stored CPU, memory, disk and load samples. Missing metrics means no sample yet. Use id or exact name for status.",
   ].join(" "),
   input: listServersInput,
   access: { required: ["server:read"], readOnly: true },
@@ -82,15 +77,11 @@ export async function findServer(session: TeamSession, reference: string) {
 const getServerStatus = defineTool({
   name: "get_server_status",
   description: [
-    "Show one server by id or exact name: everything list_servers returns, plus the full newest stored sample (memory",
-    "and disk used/total, load 1/5/15, uptime, and why the hub last found it offline), whether run_command can reach it",
-    "now (and if not, why), its three most recent commands with their status and a link to each request in the",
-    "website, and `watchedServices`: the services its owner marked to be told about when they stop, each with the state",
-    "the newest check saw and since when it is down. Use get_command_result with a command's id to read its output, and",
-    "list_services for all of the server's services.",
+    "Read a server's last stored sample, timestamps, uptime, connectivity, watched services and up to three visible recent commands.",
+    "Use services for live service state and commands with action result for command output.",
   ].join(" "),
   input: z.object({
-    server: z.string().trim().min(1).max(200).describe("The server's id, or its exact name as list_servers shows it."),
+    server: z.string().trim().min(1).max(200).describe("The server's id, or its exact name as servers (list) shows it."),
   }).strict(),
   access: { required: ["server:read"], optional: ["command:read"], readOnly: true },
   annotations: { title: "Get server status", readOnlyHint: true, openWorldHint: false },

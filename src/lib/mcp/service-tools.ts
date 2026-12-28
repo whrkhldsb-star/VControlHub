@@ -8,7 +8,6 @@
  * audit entry and answer, with the token's policy and the platform's mandatory confirmations.
  */
 import { z } from "zod";
-import { sessionHasPermission } from "@/lib/auth/authorization";
 import { COMMAND_REASON_MAX_LENGTH } from "@/lib/command/schema";
 import { RateLimitError } from "@/lib/errors";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
@@ -31,32 +30,22 @@ const MAX_LOG_LINES = 200;
  * The services page reads at most 30 times a minute per address (GENERAL_WRITE_LIMIT), each read a program on the
  * server; a token has that budget of its own, for the list and the log together.
  */
-async function spendServiceReadBudget(context: McpCallContext): Promise<void> {
+export async function spendServiceReadBudget(context: McpCallContext): Promise<void> {
   const { maxRequests, windowMs } = GENERAL_WRITE_LIMIT;
   const budget = await checkRateLimitAsync(`mcp-service-read:${maxRequests}/${windowMs}:token:${context.tokenId}`, { maxRequests, windowMs });
   if (!budget.allowed) throw new RateLimitError(t("backend.mcp.serviceReadRateLimited", { seconds: Math.max(1, Math.ceil(budget.retryAfterMs / 1_000)) }));
 }
 
-const serverInput = z.string().trim().min(1).max(200).describe("The server's id, or its exact name as list_servers shows it.");
+const serverInput = z.string().trim().min(1).max(200).describe("The server's id, or its exact name as servers (list) shows it.");
 const serviceInput = z.string().trim().min(1).max(256)
-  .describe("The service's exact name as list_services shows it: a systemd unit (nginx.service) or a Windows service name (MSSQL$SQLEXPRESS), not its description.");
+  .describe("The service's exact name as services (list) shows it: a systemd unit (nginx.service) or a Windows service name (MSSQL$SQLEXPRESS), not its description.");
 
 const listServices = defineTool({
   name: "list_services",
   description: [
-    "List one server's services as its services page in the website shows them, read from the server now (no command",
-    "request, nothing waits for approval): systemd units on Linux, the Service Control Manager's services on Windows.",
-    "Without `show` it returns what needs attention (failed, restarting over and over, or an automatic Windows service",
-    "that ended with an error code) and the services the owner marked to be told about when they stop; `show` picks",
-    "attention, running, watched or all instead, and `query` finds those whose name or description contains the text,",
-    "among all of them unless `show` says otherwise.",
-    "Each service has its name (what read_service_log and change_service take), description, state, how it starts",
-    "(startup, delayed), since when it runs, why it needs attention with its exitCode or result, `watched` (down, resting)",
-    "when it is marked, the `actions` change_service may take on it, platformOwn when VControlHub itself runs on it",
-    "(never changed here) and platformNeeds when the hub stands on it (stopping it waits for a person). The answer has",
-    "the service manager, the counts of all four lists, when it was read and `matching`; it returns at most `limit`",
-    "services (default 50, at most 300) and says `truncated` when it cut the list. Use this instead of run_command with",
-    "systemctl or Get-Service. With read_service_log, 30 reads a minute per token.",
+    "Read current systemd or Windows services, states, startup modes, allowed actions and watch status.",
+    "Defaults to watched services and those needing attention. Filter by show or query. Use exact names for log and change.",
+    "List and log share 30 reads per minute per token.",
   ].join(" "),
   input: z.object({
     server: serverInput,
@@ -92,12 +81,8 @@ const listServices = defineTool({
 const readServiceLog = defineTool({
   name: "read_service_log",
   description: [
-    "Read the newest lines of one service's log as the services page shows it, read from the server now (no command",
-    "request): on Linux `journalctl -u` (order newest_last); on Windows the Service Control Manager's events about the",
-    "service and the Application events it wrote, program crashes included (each part newest_first). Masked like every",
-    "command output. `lines` (1-200, default 100) bounds each part; `truncated` says lines were left out. Takes the",
-    "command:read scope as well, since a log says what commands print. Use this instead of run_command with journalctl or",
-    "Get-WinEvent. With list_services, 30 reads a minute per token.",
+    "Read masked logs for a service. Linux returns journal entries newest last. Windows returns system and",
+    "application events newest first. Check truncated for missing lines.",
   ].join(" "),
   input: z.object({
     server: serverInput,
@@ -106,9 +91,6 @@ const readServiceLog = defineTool({
   }).strict(),
   // GET /api/servers/[id]/services/log: the log itself takes command:read as well (readServiceLog).
   access: { required: ["server:read"], optional: ["command:read"], readOnly: true },
-  grantNote: (session) => sessionHasPermission(session, "command:read")
-    ? "This token holds command:read."
-    : "This token does not hold command:read: it cannot read a service's log.",
   annotations: { title: "Read a service's log", readOnlyHint: true, openWorldHint: false },
   async run(input, session, context) {
     await spendServiceReadBudget(context);
@@ -129,16 +111,9 @@ const readServiceLog = defineTool({
 const changeService = defineTool({
   name: "change_service",
   description: [
-    "Restart, start, stop, enable (start with the system) or disable one service of a server, as its services page",
-    "does: the hub builds the command itself (systemctl on Linux, with sudo unless the login is root; PowerShell on",
-    "Windows, where a restart starts the services that depend on it and ran again), so there is nothing to write or",
-    "quote. It is filed as a command request exactly as run_command files one and answers the same way: it runs at once",
-    "only when this token holds command:execute and the owner's approval policy lets it; otherwise it waits for a person,",
-    "with the request's URL to send the owner to. Stopping or disabling what the hub itself stands on (platformNeeds in",
-    "list_services), always waits for a person. The hub's own services (platformOwn) are refused, and so is stopping or",
-    "disabling a name list_services does not show (an alias is listed under the service it means). With waitSeconds",
-    "(0-60, default 30) it waits for the result. A stop rests the service's watch once it is approved: no alert until it",
-    "runs again. It counts against run_command's 20 commands a minute; pass the same idempotencyKey when retrying a call.",
+    "Pass server, service and action inside input, e.g. {server:'web-1',service:'nginx.service',action:'restart'}.",
+    "Uses command approval and submission limits. Re-use idempotencyKey on retry. platformOwn services are protected.",
+    "Stopping or disabling platformNeeds services requires human approval. A stop pauses alerts until the service runs again.",
   ].join(" "),
   input: z.object({
     server: serverInput,

@@ -5,6 +5,8 @@
  */
 
 export const zh: Record<string, string> = {
+  "backend.mcp.operationUnavailable": "此令牌无法通过 MCP 调用该操作。请用 api 的 list 操作查看可用接口。",
+  "backend.mcp.responseLimit": "操作已返回 HTTP {status}，结果超出 MCP 的 JSON 范围。请通过 REST 获取结果。",
   "backend.mcp.tokenRequired": "此接口只接受个人 API 令牌（Authorization: Bearer whr_…），不接受登录会话。",
   "backend.mcp.noToolScope": "此令牌没有 MCP 接口可用的任何权限范围。请在“个人 API Token”页面用“AI 运维（MCP）”选项创建令牌。",
   "backend.mcp.foreignOrigin": "拒绝来自其他网站的请求。",
@@ -34,6 +36,8 @@ export const zh: Record<string, string> = {
 };
 
 export const en: Record<string, string> = {
+  "backend.mcp.operationUnavailable": "This operation is unavailable to this token through MCP. Use the list action of api to find available operations.",
+  "backend.mcp.responseLimit": "The operation returned HTTP {status}. Get the result through REST because it exceeds MCP's JSON response limits.",
   "backend.mcp.tokenRequired": "This endpoint takes only a personal API token (Authorization: Bearer whr_…), never a signed-in session.",
   "backend.mcp.noToolScope": "This token has none of the scopes the MCP endpoint uses. Create a token with the “AI operations (MCP)” choice on the Personal API token page.",
   "backend.mcp.foreignOrigin": "Requests from another website are refused.",

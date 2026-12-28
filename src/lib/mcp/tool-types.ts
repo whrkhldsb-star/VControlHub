@@ -1,6 +1,7 @@
 import type { z } from "zod";
 import type { BearerOperation } from "@/lib/auth/bearer-token";
 import type { SessionPayload } from "@/lib/auth/session";
+import type { ApiCall } from "./api-tools";
 
 /** What a tool call may use besides the session narrowed to its own operation. */
 export type McpCallContext = {
@@ -13,6 +14,7 @@ export type McpCallContext = {
   spendCommandBudget: () => Promise<{ allowed: boolean; retryAfterMs: number }>;
   requestId: string;
   signal: AbortSignal;
+  callApi?: (input: ApiCall) => Promise<unknown>;
 };
 
 /** MCP tool annotations: hints a client may show or act on, never a security boundary. */

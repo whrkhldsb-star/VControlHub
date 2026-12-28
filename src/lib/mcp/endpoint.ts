@@ -19,23 +19,22 @@ import {
 import type { McpCallContext } from "./tool-types";
 import { callTool, listTools, MCP_PERMISSIONS } from "./tools";
 
-/** A run_command call is at most about 10 KB of command and labels; nothing an agent sends needs more. */
+/** Bound the whole JSON-RPC envelope including any nested REST request. */
 const MAX_BODY_BYTES = 256 * 1024;
 
 /** The endpoint's own revision, not the hub's release: it changes when the tools do. */
-const SERVER_INFO = { name: "vcontrolhub", title: "VControlHub", version: "1.0.0" };
+const SERVER_INFO = { name: "vcontrolhub", title: "VControlHub", version: "2.0.0" };
 
 const INSTRUCTIONS = [
-  "VControlHub manages its owner's Linux and Windows servers. Start with list_servers, then get_server_status for one",
-  "server. Commands go through the owner's change control: run_command runs a command at once only when this token may",
-  "execute commands and the owner's approval policy allows it; otherwise, and always for high-risk and critical-risk",
-  "commands, it returns a request that waits for a person, with the URL to send the owner to. Read output with",
-  "get_command_result and recent activity with list_recent_tasks. A server's services have their own tools, with no",
-  "command to write: list_services, read_service_log and change_service.",
+  'Call a tool with {"action":"…","input":{…}}. Use only actions listed for this token.',
+  'For example, servers with {"action":"list"}, then {"action":"status","input":{"server":"id"}}.',
+  "Use services for service lists, logs and changes, commands for execution, output and cancellation, tasks for recent activity.",
+  "The token and target policies both apply. When waitingForApproval is true, send the owner the returned URL.",
+  "Use api with action list to discover other authorized site operations, then action call for a JSON request.",
 ].join(" ");
 
 /** What the route supplies: its request id, the hub's public origin, the command budget and the website links. */
-export type McpEndpoint = Pick<McpCallContext, "requestId" | "links" | "spendCommandBudget"> & { publicOrigin: string };
+export type McpEndpoint = Pick<McpCallContext, "requestId" | "links" | "spendCommandBudget" | "callApi"> & { publicOrigin: string };
 
 function json(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
@@ -118,7 +117,7 @@ export async function handleMcpPost(request: Request, endpoint: McpEndpoint): Pr
   if (message.kind !== "request") return new Response(null, { status: 202 });
   const context: McpCallContext = {
     requestId: endpoint.requestId, links: endpoint.links, spendCommandBudget: endpoint.spendCommandBudget,
-    tokenSession: auth.session, tokenId: auth.tokenId, signal: request.signal,
+    tokenSession: auth.session, tokenId: auth.tokenId, signal: request.signal, callApi: endpoint.callApi,
   };
   return json(await answer(message, context));
 }

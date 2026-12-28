@@ -136,32 +136,28 @@ describe("POST /api/mcp", () => {
       expect(result.protocolVersion).toBe(expected);
       expect(result.capabilities).toEqual({ tools: { listChanged: false } });
       expect(result.serverInfo.name).toBe("vcontrolhub");
-      expect(result.instructions).toContain("list_servers");
-      expect(result.instructions).toContain("list_services, read_service_log and change_service");
+      expect(result.instructions).toContain('servers with {"action":"list"}');
+      expect(result.instructions).toContain("services for service lists");
     }
     const missing = await route.POST(post(rpc("initialize", {})));
     expect((await missing.json()).error.code).toBe(-32602);
   });
 
-  it("says with run_command whether this token runs commands itself or files them for a person", async () => {
-    const described = async (scopes: string[]) => {
+  it("explains the verified token's approval mode and excludes actions requiring missing grants", async () => {
+    const tools = async (scopes: string[]) => {
       presentToken(scopes);
       const { result } = await (await route.POST(post(rpc("tools/list")))).json();
-      return (result.tools as Array<{ name: string; description: string }>).find((tool) => tool.name === "run_command")!.description;
+      return Object.fromEntries(result.tools.map((tool: { name: string }) => [tool.name, tool]));
     };
-    expect(await described(MCP_SCOPES)).toMatch(/This token does not hold command:execute: every command it files waits for a person\.$/);
-    expect(await described([...MCP_SCOPES, "command:execute"])).toMatch(/This token holds command:execute\.$/);
-  });
-
-  it("says with change_service and read_service_log what this token may do with them", async () => {
-    const described = async (scopes: string[], name: string) => {
-      presentToken(scopes);
-      const { result } = await (await route.POST(post(rpc("tools/list")))).json();
-      return (result.tools as Array<{ name: string; description: string }>).find((tool) => tool.name === name)!.description;
-    };
-    expect(await described(MCP_SCOPES, "change_service")).toMatch(/every command it files waits for a person\.$/);
-    expect(await described(["server:read"], "read_service_log")).toMatch(/This token does not hold command:read: it cannot read a service's log\.$/);
-    expect(await described(MCP_SCOPES, "read_service_log")).toMatch(/This token holds command:read\.$/);
+    const readOnly = await tools(["server:read"]);
+    expect(readOnly.services.inputSchema.properties.action.enum).toEqual(["list"]);
+    expect(readOnly.api.annotations.readOnlyHint).toBe(true);
+    const create = await tools(MCP_SCOPES);
+    expect(create.commands.description).toContain("every command it files waits for a person");
+    expect(create.services.description).toContain("every command it files waits for a person");
+    const execute = await tools([...MCP_SCOPES, "command:execute"]);
+    expect(execute.commands.description).toContain("High and critical risk commands wait for approval");
+    expect(execute.services.inputSchema.properties.action.enum).toEqual(["list", "log", "change"]);
   });
 
   it("answers an unknown method with method-not-found under the request's id", async () => {
@@ -171,26 +167,65 @@ describe("POST /api/mcp", () => {
   });
 
   it("lists only the tools the token may call, as its scopes and its owner's current permissions both allow", async () => {
-    expect(await toolNames(["server:read"])).toEqual(["list_servers", "get_server_status", "list_services", "read_service_log"]);
-    // The broad read scope opens every reading tool and none that writes.
-    expect(await toolNames(["read"])).toEqual(["list_servers", "get_server_status", "list_services", "read_service_log", "get_command_result", "list_recent_tasks"]);
-    expect(await toolNames(MCP_SCOPES)).toEqual([
-      "list_servers", "get_server_status", "list_services", "read_service_log", "change_service", "run_command", "get_command_result", "cancel_command", "list_recent_tasks",
-    ]);
-    // Filing commands without seeing servers: a change, never a read of the list or a log.
-    expect(await toolNames(["command:create"])).toEqual(["change_service", "run_command", "cancel_command"]);
-    // A scope the owner no longer holds grants nothing.
-    expect(await toolNames(MCP_SCOPES, ["server:read", "command:read", "task:read"])).toEqual(["list_servers", "get_server_status", "list_services", "read_service_log", "get_command_result", "list_recent_tasks"]);
+    expect(await toolNames(["server:read"])).toEqual(["servers", "services", "api"]);
+    expect(await toolNames(["read"])).toEqual(["servers", "services", "commands", "tasks", "api"]);
+    expect(await toolNames(MCP_SCOPES)).toEqual(["servers", "services", "commands", "tasks", "api"]);
+    expect(await toolNames(["command:create"])).toEqual(["services", "commands", "api"]);
+    expect(await toolNames(MCP_SCOPES, ["server:read"])).toEqual(["servers", "services", "api"]);
+    expect(await toolNames(["ticket:read"], ["ticket:read"])).toEqual(["api"]);
   });
 
   it("publishes each tool's argument schema as a strict JSON Schema object", async () => {
     const response = await route.POST(post(rpc("tools/list")));
     const tools = (await response.json()).result.tools as Array<{ name: string; inputSchema: Record<string, unknown>; annotations: Record<string, unknown> }>;
-    const run = tools.find((tool) => tool.name === "run_command")!;
-    expect(run.inputSchema).toMatchObject({ type: "object", required: ["servers", "command"], additionalProperties: false });
+    const run = tools.find((tool) => tool.name === "commands")!;
+    expect(run.inputSchema).toMatchObject({ type: "object", required: ["action", "input"], additionalProperties: false,
+      properties: { action: { enum: ["run", "result", "cancel"] }, input: { anyOf: expect.arrayContaining([expect.objectContaining({ title: "run", required: ["servers", "command"] })]) } } });
     expect(run.inputSchema).not.toHaveProperty("$schema");
     expect(run.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true });
-    expect(tools.find((tool) => tool.name === "list_servers")!.annotations).toMatchObject({ readOnlyHint: true });
+    expect(tools.find((tool) => tool.name === "servers")!.annotations).toMatchObject({ readOnlyHint: true });
+  });
+
+  it("rejects invalid envelopes and ungranted actions before running a tool", async () => {
+    presentToken(["server:read"]);
+    for (const args of [{ action: "unknown" }, { action: "list", input: null }, { action: "list", page: 2 }, { action: "status" }]) {
+      const response = await route.POST(post(rpc("tools/call", { name: "servers", arguments: args })));
+      expect(await response.json()).toMatchObject({ error: { code: -32602 } });
+    }
+    const denied = await route.POST(post(rpc("tools/call", { name: "commands", arguments: { action: "run", input: { servers: ["s1"], command: "uptime" } } })));
+    expect(await denied.json()).toMatchObject({ result: { isError: true } });
+    expect(mocks.getServerInventory).not.toHaveBeenCalled();
+  });
+
+  it("lists only entitled operations and calls the selected local route with its own permission check", async () => {
+    presentToken(["server:read"]);
+    const api = async (action: string, input: unknown) => {
+      const response = await route.POST(post(rpc("tools/call", { name: "api", arguments: { action, input } })));
+      return (await response.json()).result;
+    };
+    const list = await api("list", { search: "/servers" });
+    const { operations } = JSON.parse(list.content[0].text);
+    expect(operations).toContainEqual(expect.objectContaining({ path: "/api/servers", method: "GET", callable: true }));
+    expect(operations).not.toContainEqual(expect.objectContaining({ method: "POST" }));
+    expect(operations).not.toContainEqual(expect.objectContaining({ path: "/api/servers/[id]/services/log" }));
+    for (const input of [
+      { method: "POST", path: "/api/mcp" }, { method: "POST", path: "/api/commands" },
+      { method: "GET", path: "/api/servers/[id]" }, { method: "GET", path: "https://other.test/api/servers" },
+    ]) {
+      expect(await api("call", input)).toMatchObject({ isError: true });
+    }
+    mocks.getServerInventory.mockResolvedValue({ servers: [], stats: { matching: 0 }, query: { page: 1 }, pageSize: 12 });
+    const invalid = await api("call", { method: "GET", path: "/api/servers", query: { page: 0 } });
+    expect(invalid.isError).toBe(true);
+    expect(JSON.parse(invalid.content[0].text)).toMatchObject({ status: 400 });
+    expect(mocks.getServerInventory).not.toHaveBeenCalled();
+    const result = await api("call", { method: "GET", path: "/api/servers", query: { query: "west" } });
+    expect(JSON.parse(result.content[0].text)).toEqual({ status: 200, data: { servers: [], total: 0, page: 1, pageSize: 12 } });
+    expect(mocks.getServerInventory).toHaveBeenCalledWith(expect.objectContaining({ permissions: ["server:read"] }), expect.objectContaining({ query: "west" }));
+    const missing = await api("call", { method: "GET", path: "/api/servers/[id]", params: { id: "missing" } });
+    expect(missing).toMatchObject({ isError: true });
+    expect(JSON.parse(missing.content[0].text)).toMatchObject({ status: 404, data: { code: "NOT_FOUND" } });
+    expect(mocks.getServerInventory).toHaveBeenLastCalledWith(expect.anything(), { serverId: "missing" });
   });
 
   it("lists servers from the inventory with their newest stored metrics", async () => {
