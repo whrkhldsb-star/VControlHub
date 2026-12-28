@@ -13,7 +13,7 @@ export default async function Page() {
   const locale = await getServerLocale();
   const session = await requirePagePermission("api-token:manage", { redirectTo: "/api-tokens" });
   const pageSize = 25;
-  const { page, allowedScopes, currentCustomerName } = await getApiTokenManager(session, pageSize);
+  const { page, allowedScopes, canSkipApproval, currentCustomerName } = await getApiTokenManager(session, pageSize);
   // Where an agent reaches the MCP endpoint: the configured public URL, else what this request says about itself.
   const { origin, source } = resolveWebDavPublicOrigin({ baseUrl: config.app.baseUrl, headers: await headers() });
   return (
@@ -22,6 +22,7 @@ export default async function Page() {
         key={session.userId}
         header={{ eyebrow: t("apiTokensPage.eyebrow", locale), title: t("apiTokensPage.title", locale), description: t("apiTokensPage.desc", locale) }}
         initialPage={page} pageSize={pageSize} allowedScopes={allowedScopes} currentCustomerName={currentCustomerName}
+        canSkipApproval={canSkipApproval}
         publicOrigin={{ origin, source }} />
     </PageShell>
   );

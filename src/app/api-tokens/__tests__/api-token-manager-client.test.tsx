@@ -20,6 +20,7 @@ const token = {
   tokenPrefix: "whr_1234",
   tokenSuffix: "abcdef",
   scopes: ["read", "health:read"],
+  approvalMode: "high_risk" as const,
   expiresAt: null,
   lastUsedAt: null,
   revokedAt: null,

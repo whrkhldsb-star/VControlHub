@@ -71,10 +71,20 @@ const subscribeToNothing = () => () => undefined;
  * configured with JSON. Like the request example, they carry a placeholder where the token goes, so copying one never
  * puts the secret anywhere it was not meant to go.
  */
-export function McpSetup({ origin, originSource }: { origin: string; originSource: "configured" | "request" }) {
+export function McpSetup({ origin, originSource, initiallyOpen }: {
+  origin: string;
+  originSource: "configured" | "request";
+  initiallyOpen: boolean;
+}) {
   const { t } = useI18n();
+  const [open, setOpen] = useState(initiallyOpen);
   // Without a configured public URL, the address this page was opened at is the one known to work.
   const browserOrigin = useSyncExternalStore(subscribeToNothing, () => window.location.origin, () => origin);
+  if (!open) {
+    return <ActionButton className="mt-3" size="sm" variant="secondary" onClick={() => setOpen(true)}>
+      {t("apiTokensPage.mcp.setupTitle")}
+    </ActionButton>;
+  }
   const endpoint = `${originSource === "configured" ? origin : browserOrigin || origin}/api/mcp`;
   const claude = `claude mcp add --transport http vcontrolhub ${endpoint} --header "Authorization: Bearer <TOKEN>"`;
   const json = JSON.stringify({ mcpServers: { vcontrolhub: { type: "http", url: endpoint, headers: { Authorization: "Bearer <TOKEN>" } } } }, null, 2);
@@ -88,6 +98,12 @@ export function McpSetup({ origin, originSource }: { origin: string; originSourc
       <CopyBlock label={t("apiTokensPage.mcp.endpoint")} copyLabel={t("apiTokensPage.mcp.copyEndpoint")} text={endpoint} />
       <CopyBlock label={t("apiTokensPage.mcp.claude", { client: "Claude Code" })} copyLabel={t("apiTokensPage.mcp.copyClaude")} text={claude} />
       <CopyBlock label={t("apiTokensPage.mcp.json")} copyLabel={t("apiTokensPage.mcp.copyJson")} text={json} />
+      <div className="space-y-2">
+        <p className="text-sm text-[var(--text-secondary)]">{t("apiTokensPage.mcp.tools")}</p>
+        <pre data-inset="" className="overflow-x-auto p-3 text-xs text-[var(--text-primary)]"><code>
+          {JSON.stringify({ action: "list", input: { search: "servers" } }, null, 2)}
+        </code></pre>
+      </div>
       <p className="text-xs text-[var(--text-muted)]">{t("apiTokensPage.mcp.revokeHint")}</p>
     </section>
   );

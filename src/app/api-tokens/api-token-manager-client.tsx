@@ -4,6 +4,8 @@ import { EmptyState, ListPanel, ListRow, PageHeader, StatCard, StatGrid, Surface
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import type { TokenStatus } from "@/lib/api-token/service";
+import { effectiveTokenApprovalMode } from "@/lib/auth/api-token-scopes";
+import type { ApprovalPolicyMode } from "@/lib/settings/command-policy";
 import { replaceBrowserUrl } from "@/lib/browser-history";
 import { api } from "@/lib/http/api-client";
 import { useApiResource } from "@/lib/hooks/use-api-resource";
@@ -28,6 +30,7 @@ export type SafeApiToken = {
   tokenPrefix: string;
   tokenSuffix: string;
   scopes: string[];
+  approvalMode: ApprovalPolicyMode;
   expiresAt: Date | string | null;
   lastUsedAt: Date | string | null;
   revokedAt: Date | string | null;
@@ -45,6 +48,7 @@ type Props = {
   initialPage: TokenPage;
   pageSize: number;
   allowedScopes: readonly string[];
+  canSkipApproval?: boolean;
   currentCustomerName: string | null;
   /** The hub's public origin, for the MCP endpoint an agent connects to (see WebDavSetupPanel). */
   publicOrigin?: { origin: string; source: "configured" | "request" };
@@ -148,8 +152,9 @@ function useTokenCreation(refresh: () => void) {
   };
 }
 
-export function ApiTokenManagerClient({ header, initialPage, pageSize, allowedScopes, currentCustomerName, publicOrigin }: Props) {
+export function ApiTokenManagerClient({ header, initialPage, pageSize, allowedScopes, canSkipApproval = false, currentCustomerName, publicOrigin }: Props) {
   const { t, locale } = useI18n();
+  const approvalGrants = { canExecute: allowedScopes.includes("command:execute"), canSkipApproval };
   const canReadTasks = useSessionGate().permissions.includes("task:read");
   const [query, setQuery] = useState<TokenQuery>({ status: "all", cursors: [] });
   const { status, cursors } = query;
@@ -172,7 +177,7 @@ export function ApiTokenManagerClient({ header, initialPage, pageSize, allowedSc
   const refresh = useCallback(() => {
     if (cursors.length) setQuery({ status, cursors: [] });
     else void reload();
-  }, [cursors.length, status, reload]);
+  }, [cursors.length, status, reload, setQuery]);
 
   const { creating, panelRef, createdPlaintext, dismissToken, createdScopes,
     copyToken, copyOutcome, closeForm, openForm, handleCreated,
@@ -259,7 +264,8 @@ export function ApiTokenManagerClient({ header, initialPage, pageSize, allowedSc
             </p>
           ) : null}
           <TokenUsageExample scopes={createdScopes} allowed={allowedScopes} />
-          {isAgentToken(createdScopes) ? <McpSetup origin={publicOrigin?.origin ?? ""} originSource={publicOrigin?.source ?? "request"} /> : null}
+          <McpSetup key={createdScopes.join()} initiallyOpen={isAgentToken(createdScopes)}
+            origin={publicOrigin?.origin ?? ""} originSource={publicOrigin?.source ?? "request"} />
         </section>
       )}
 
@@ -268,6 +274,7 @@ export function ApiTokenManagerClient({ header, initialPage, pageSize, allowedSc
           <SurfacePanel title={t("apiTokensPage.create.heading")} description={t("apiTokensPage.create.note")}>
             <ApiTokenCreateForm
               allowedScopes={allowedScopes}
+              canSkipApproval={canSkipApproval}
               currentCustomerName={currentCustomerName}
               onCreated={handleCreated}
               onClose={closeForm}
@@ -296,12 +303,16 @@ export function ApiTokenManagerClient({ header, initialPage, pageSize, allowedSc
       >
         {listReady && page.tokens.map((token) => {
           const status = tokenStatus(t, token);
+          const mode = effectiveTokenApprovalMode(token, approvalGrants);
           return (
             <ListRow key={token.id} className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <h3 className="ui-title-group">{token.name}</h3>
                   <StatusBadge tone={status.tone}>{status.label}</StatusBadge>
+                  {token.scopes.includes("command:create") || token.scopes.includes("command:execute") ? (
+                    <Badge>{t("apiTokensPage.approval.current", { mode: t(`apiTokensPage.approval.${mode}`) })}</Badge>
+                  ) : null}
                   <span className="text-xs text-[var(--text-muted)]">{t("apiTokensPage.customer.bound", { name: token.team?.name ?? "—" })}</span>
                 </div>
                 <p className="mt-2 font-mono text-xs text-[var(--text-secondary)]">{token.tokenPrefix}…{token.tokenSuffix}</p>
