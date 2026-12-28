@@ -78,10 +78,11 @@ describe("api token service", () => {
     const { data, select } = tx.apiToken.create.mock.calls[0]![0];
     expect(data).toMatchObject({
       tokenHash: hashApiToken(result.token), tokenPrefix: result.token.slice(0, 8), tokenSuffix: result.token.slice(-6),
-      scopes: ["health:read"], teamId: "team_1", createdBy: "u1",
+      scopes: ["health:read"], approvalMode: "high_risk", teamId: "team_1", createdBy: "u1",
     });
     expect(JSON.stringify(data)).not.toContain(result.token);
     expect(select).not.toHaveProperty("tokenHash");
+    expect(select.approvalMode).toBe(true);
     expect(result.apiToken).not.toHaveProperty("tokenHash");
     const sql = tx.$queryRaw.mock.calls.map(([statement]) => statement.join("?").replace(/\s+/g, " ").trim());
     expect(sql[0]).toMatch(/FROM teams WHERE id = \? AND "deletedAt" IS NULL FOR SHARE/);
@@ -91,6 +92,25 @@ describe("api token service", () => {
     expect(sql[2]).toContain(`WHERE ur."userId" = ? AND r.key = 'admin' FOR SHARE OF ur, r`);
     expect(sql[3]).toMatch(/member\."userId" = \? AND member\."teamId" = \? FOR SHARE OF member, template/);
     expect(tx.$queryRaw.mock.invocationCallOrder[3]).toBeLessThan(tx.apiToken.create.mock.invocationCallOrder[0]!);
+  });
+
+  it("rechecks full automation under the issuance locks, even if execution remains granted", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({ ...ownerAtAuthentication, roles: [{ role: { key: "admin" } }] });
+    const session = await authenticate();
+    const scopes = ["command:create", "command:execute"];
+    adminGrant = true;
+    tx.apiToken.create.mockImplementation(({ data }) => ({ approvalMode: data.approvalMode }));
+    await expect(createApiToken({ session, name: "ops", scopes, approvalMode: "never" }))
+      .resolves.toMatchObject({ apiToken: { approvalMode: "never" } });
+    await expect(createApiToken({ session, name: "ops", scopes: ["command:create"], approvalMode: "never" }))
+      .rejects.toBeInstanceOf(ForbiddenError);
+    adminGrant = false;
+    templatePermissions = ["api-token:manage", ...scopes, "ai:action:full-auto"];
+    await expect(createApiToken({ session, name: "ops", scopes, approvalMode: "never" }))
+      .rejects.toBeInstanceOf(ForbiddenError);
+    await expect(createApiToken({ session, name: "ops", scopes, approvalMode: "always" }))
+      .resolves.toMatchObject({ apiToken: { approvalMode: "always" } });
+    expect(tx.apiToken.create).toHaveBeenCalledTimes(2);
   });
 
   it("rejects an unknown scope inside the transaction", async () => {
@@ -190,7 +210,7 @@ describe("api token service", () => {
   it("grants only scopes this build still issues, whatever the stored row says", async () => {
     mockPrisma.apiToken.findUnique.mockResolvedValueOnce({
       id: "t-legacy", createdBy: "u1", teamId: "team_1",
-      scopes: ["read", "server:write", "command:approve", "image:write", "*"],
+      scopes: ["read", "user:manage", "command:approve", "image:write", "*"],
       revokedAt: null, expiresAt: null, lastUsedAt: new Date(), creator: { id: "u1", status: "ACTIVE" },
     });
     await expect(verifyApiToken("whr_legacy")).resolves.toMatchObject({ scopes: ["read", "image:write"] });
@@ -211,6 +231,7 @@ describe("api token service", () => {
     await expect(verifyApiToken("whr_recent")).resolves.toEqual({
       userId: "u1",
       scopes: ["read"],
+      approvalMode: "high_risk",
       tokenId: "t-recent",
       teamId: "team_1",
     });

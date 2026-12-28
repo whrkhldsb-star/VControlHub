@@ -25,6 +25,8 @@ describe("API token authorization", () => {
   it("intersects wildcard read scopes with read permissions only", () => {
     expect(tokenAllowsPermission(["read"], "server:read")).toBe(true);
     expect(tokenAllowsPermission(["read"], "server:write")).toBe(false);
+    expect(tokenAllowsPermission(["read"], "backup:read")).toBe(false);
+    expect(tokenAllowsPermission(["team:manage"], "team:manage")).toBe(false);
     expect(tokenAllowsPermission(["storage:write"], "storage:write")).toBe(true);
   });
 
@@ -32,6 +34,7 @@ describe("API token authorization", () => {
     expect(apiTokenScopeAllowedForSession("server:read", viewerSession)).toBe(true);
     expect(apiTokenScopeAllowedForSession("storage:write", viewerSession)).toBe(false);
     expect(apiTokenScopeAllowedForSession("unknown:scope", viewerSession)).toBe(false);
+    expect(apiTokenScopeAllowedForSession("team:manage", { ...viewerSession, roles: ["admin"] })).toBe(false);
   });
 
   const customerOwner = (teamMembership: unknown) => ({

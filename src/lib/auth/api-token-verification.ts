@@ -1,41 +1,21 @@
 import { createHash } from "node:crypto";
-import type { Permission } from "./rbac";
 import { prisma } from "@/lib/db";
+import { isAllowedApiTokenScope } from "./api-token-scopes";
+import { sessionHasPermission } from "./authorization";
+import type { SessionPayload } from "./session";
 
-// The command and task scopes serve the MCP endpoint for outside AI agents (src/lib/mcp): the bearer route policy
-// opens no other state-changing route to a token, so a command scope cannot submit or cancel anything elsewhere.
-export const ALLOWED_API_TOKEN_SCOPES = [
-  "read",
-  "server:read",
-  "command:read",
-  "command:create",
-  "command:execute",
-  "task:read",
-  "storage:read",
-  "storage:write",
-  "storage:delete",
-  "health:read",
-  "image:read",
-  "image:write",
-] as const;
-const ALLOWED_API_TOKEN_SCOPE_SET = new Set<string>(ALLOWED_API_TOKEN_SCOPES);
+export { ALLOWED_API_TOKEN_SCOPES, isAllowedApiTokenScope, tokenAllowsPermission } from "./api-token-scopes";
 
-export function isAllowedApiTokenScope(scope: string) {
-  return ALLOWED_API_TOKEN_SCOPE_SET.has(scope);
+/** Check the live owner before stripping roles from the token session. Full automation itself is never a scope. */
+export function tokenApprovalGrants(owner: SessionPayload) {
+  return {
+    canExecute: sessionHasPermission(owner, "command:execute"),
+    canSkipApproval: sessionHasPermission(owner, "ai:action:full-auto"),
+  };
 }
 
 export function hashApiToken(token: string) {
   return createHash("sha256").update(token, "utf8").digest("hex");
-}
-
-export function tokenAllowsPermission(
-  scopes: string[],
-  permission: Permission,
-): boolean {
-  return (
-    scopes.includes(permission) ||
-    (permission.endsWith(":read") && scopes.includes("read"))
-  );
 }
 
 /** Skip lastUsedAt writes when the token was already marked used within this window. */
@@ -82,5 +62,6 @@ export async function verifyApiToken(token: string, onRefused?: (refused: Refuse
   return {
     userId: record.createdBy, teamId: record.teamId, scopes, tokenId: record.id,
     name: record.name, tokenPrefix: record.tokenPrefix, tokenSuffix: record.tokenSuffix,
+    approvalMode: record.approvalMode ?? "high_risk",
   };
 }

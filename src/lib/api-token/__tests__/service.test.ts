@@ -42,7 +42,7 @@ describe("api-token service", () => {
     it("[D5] keeps every supported scope of a long request once and refuses the whole list for one it does not know", () => {
       // The allow-list is what bounds a token: the longest valid selection is every scope `read` does not cover.
       const supported = ALLOWED_API_TOKEN_SCOPES.filter((scope) => scope !== "read");
-      const many = Array.from({ length: 25 }, (_, i) => ` ${supported[i % supported.length]} `);
+      const many = [...supported, ...supported].map(scope => ` ${scope} `);
       expect(normalizeScopes(many)).toEqual(supported);
       expect(() => normalizeScopes([...many, "admin:everything"])).toThrow(/admin:everything/);
       expect(() => normalizeScopes([...many, "read"])).toThrow(ValidationError);
@@ -51,12 +51,12 @@ describe("api-token service", () => {
 
   describe("revokeApiToken", () => {
     const safeSelect = {
-      id: true, name: true, tokenPrefix: true, tokenSuffix: true, scopes: true, expiresAt: true,
+      id: true, name: true, tokenPrefix: true, tokenSuffix: true, scopes: true, approvalMode: true, expiresAt: true,
       lastUsedAt: true, revokedAt: true, createdAt: true, teamId: true,
     };
 
     it("audits only the first conditional update, under the token's customer", async () => {
-      const token = { id: "tok1", tokenPrefix: "prefix", tokenSuffix: "suffix", teamId: "owner-team", revokedAt: new Date() };
+      const token = { id: "tok1", tokenPrefix: "prefix", tokenSuffix: "suffix", approvalMode: "always", teamId: "owner-team", revokedAt: new Date() };
       tx.apiToken.updateMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValue({ count: 0 });
       tx.apiToken.findUnique.mockResolvedValue(token);
       for (let i = 0; i < 2; i++) {
@@ -67,7 +67,9 @@ describe("api-token service", () => {
       });
       expect(tx.apiToken.findUnique).toHaveBeenCalledWith({ where: { id: "tok1", createdBy: "u1" }, select: safeSelect });
       expect(tx.auditLog.create).toHaveBeenCalledOnce();
-      expect(tx.auditLog.create).toHaveBeenCalledWith({ data: expect.objectContaining({ action: "api_token.revoke", teamId: "owner-team" }) });
+      expect(tx.auditLog.create).toHaveBeenCalledWith({ data: expect.objectContaining({
+        action: "api_token.revoke", teamId: "owner-team", detail: expect.objectContaining({ approvalMode: "always" }),
+      }) });
     });
 
     it("returns not found for a missing or foreign owner and preserves database errors", async () => {

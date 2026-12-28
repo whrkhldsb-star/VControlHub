@@ -26,6 +26,7 @@ const createTokenSchema = z.object({
     .min(1, "Token name is required")
     .max(80, "Token name is too long"),
   scopes: z.array(z.string().trim().min(1)).default(["read"]),
+  approvalMode: z.enum(["always", "high_risk", "never"]).default("high_risk"),
   expiresAt: z.string().trim().optional().nullable(),
 });
 
@@ -94,6 +95,7 @@ export async function POST(request: Request) {
         session,
         name: body.name,
         scopes,
+        approvalMode: body.approvalMode,
         expiresAt,
       });
 
@@ -103,6 +105,7 @@ export async function POST(request: Request) {
         tokenPrefix: result.apiToken.tokenPrefix,
         tokenSuffix: result.apiToken.tokenSuffix,
         scopes: result.apiToken.scopes,
+        approvalMode: result.apiToken.approvalMode,
         expiresAt: result.apiToken.expiresAt
           ? result.apiToken.expiresAt.toISOString()
           : null,

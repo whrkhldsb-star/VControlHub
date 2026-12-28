@@ -10,7 +10,9 @@ import { AuthError, ForbiddenError, NotFoundError, ValidationError } from "@/lib
 import { t } from "@/lib/i18n/service-translations";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { lockUserRow } from "@/lib/auth/user-lock";
-import { ALLOWED_API_TOKEN_SCOPES, hashApiToken, isAllowedApiTokenScope } from "@/lib/auth/api-token-verification";
+import { hashApiToken, tokenApprovalGrants } from "@/lib/auth/api-token-verification";
+import { ALLOWED_API_TOKEN_SCOPES, effectiveTokenApprovalMode, isAllowedApiTokenScope } from "@/lib/auth/api-token-scopes";
+import type { ApprovalPolicyMode } from "@/lib/settings/command-policy";
 import { apiTokenScopeAllowedForSession } from "./authorization";
 
 const TOKEN_BYTES=32;
@@ -38,6 +40,7 @@ const API_TOKEN_SAFE_SELECT = {
   tokenPrefix: true,
   tokenSuffix: true,
   scopes: true,
+  approvalMode: true,
   expiresAt: true,
   lastUsedAt: true,
   revokedAt: true,
@@ -49,6 +52,7 @@ export async function createApiToken(input: {
   session: SessionPayload;
   name: string;
   scopes?: string[];
+  approvalMode?: ApprovalPolicyMode;
   expiresAt?: Date | null;
 }) {
   const name = input.name.trim();
@@ -106,7 +110,10 @@ export async function createApiToken(input: {
     }
     const scopes = normalizeScopes(input.scopes);
     const liveSession = { ...session, roles, permissions };
-    if (scopes.some((scope) => !apiTokenScopeAllowedForSession(scope, liveSession))) {
+    const approvalMode = input.approvalMode ?? "high_risk";
+    const effectiveMode = effectiveTokenApprovalMode({ scopes, approvalMode }, tokenApprovalGrants(liveSession));
+    if ((approvalMode === "never" && effectiveMode !== "never") ||
+        scopes.some((scope) => !apiTokenScopeAllowedForSession(scope, liveSession))) {
       throw new ForbiddenError(t("api.auth.scopeEscalation"));
     }
 
@@ -118,6 +125,7 @@ export async function createApiToken(input: {
         tokenPrefix: token.slice(0, 8),
         tokenSuffix: token.slice(-6),
         scopes,
+        approvalMode,
         expiresAt: input.expiresAt ?? null,
         createdBy: userId,
         teamId,
@@ -191,7 +199,7 @@ export async function revokeApiToken(input: { userId: string; id: string; auditT
       await writeAuditLog({
         actorType: "USER", actorId: input.userId, action: "api_token.revoke",
         teamId: input.auditTeamId !== undefined ? input.auditTeamId : token.teamId,
-        detail: { tokenId: token.id, tokenPrefix: token.tokenPrefix, tokenSuffix: token.tokenSuffix },
+        detail: { tokenId: token.id, tokenPrefix: token.tokenPrefix, tokenSuffix: token.tokenSuffix, approvalMode: token.approvalMode },
       }, tx);
     }
     const [visible] = await withVisibleTeams(tx, input.userId, [token]);
@@ -207,5 +215,5 @@ export async function getApiTokenManager(session: SessionPayload, pageSize: numb
   const allowedScopes = ALLOWED_API_TOKEN_SCOPES.filter((scope) =>
     apiTokenScopeAllowedForSession(scope, session),
   );
-  return { page, allowedScopes, currentCustomerName: customer?.name ?? null };
+  return { page, allowedScopes, canSkipApproval: tokenApprovalGrants(session).canSkipApproval, currentCustomerName: customer?.name ?? null };
 }

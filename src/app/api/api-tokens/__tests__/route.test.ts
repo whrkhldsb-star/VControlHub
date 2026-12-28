@@ -54,6 +54,7 @@ describe("/api/api-tokens", () => {
         tokenPrefix: "whr_1234",
         tokenSuffix: "abcdef",
         scopes: ["read"],
+        approvalMode: "high_risk",
         expiresAt: null,
         lastUsedAt: null,
         revokedAt: null,
@@ -68,6 +69,7 @@ describe("/api/api-tokens", () => {
         tokenPrefix: "whr_plai",
         tokenSuffix: "n_once",
         scopes: input.scopes,
+        approvalMode: input.approvalMode,
         expiresAt: input.expiresAt ?? null,
         lastUsedAt: null,
         revokedAt: null,
@@ -89,6 +91,7 @@ describe("/api/api-tokens", () => {
     expect(mocks.listApiTokenPage).toHaveBeenCalledWith("u1", { pageSize: 200, status: "all" });
     const body = await res.json();
     expect(body.tokens).toHaveLength(1);
+    expect(body.tokens[0].approvalMode).toBe("high_risk");
     expect(JSON.stringify(body)).not.toContain("tokenHash");
     expect(JSON.stringify(body)).not.toContain("whr_plain_once");
   });
@@ -156,6 +159,7 @@ describe("/api/api-tokens", () => {
       session,
       name: "cli",
       scopes: ["server:read", "health:read"],
+      approvalMode: "high_risk",
       expiresAt: new Date(expiresAt),
     });
     expect(mocks.auditUserAction).toHaveBeenCalledWith(
@@ -164,11 +168,32 @@ describe("/api/api-tokens", () => {
       expect.objectContaining({
         tokenId: "tok1",
         scopes: ["server:read", "health:read"],
+        approvalMode: "high_risk",
       }),
     undefined, null);
     expect(JSON.stringify(mocks.auditUserAction.mock.calls)).not.toContain(
       "whr_plain_once",
     );
+  });
+
+  it.each(["always", "high_risk", "never"])("returns and audits the issued %s policy", async approvalMode => {
+    const res = await route.POST(new Request("http://local/api/api-tokens", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "agent", scopes: ["command:create", "command:execute"], approvalMode }),
+    }));
+    expect(res.status).toBe(201);
+    expect((await res.json()).apiToken.approvalMode).toBe(approvalMode);
+    expect(mocks.auditUserAction).toHaveBeenCalledWith("u1", "api_token.create", expect.objectContaining({ approvalMode }), undefined, null);
+  });
+
+  it("rejects unknown approval modes without issuing a token", async () => {
+    const res = await route.POST(new Request("http://local/api/api-tokens", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "agent", approvalMode: "sometimes" }),
+    }));
+    expect(res.status).toBe(400);
+    expect(mocks.createApiToken).not.toHaveBeenCalled();
+    expect(mocks.auditUserAction).not.toHaveBeenCalled();
   });
 
   it.each([["2031-02-30T00:00:00Z", 400], ["2031-02-29T00:00:00+0800", 400], ["2032-02-29T00:00:00+08:00", 201]])(

@@ -1817,22 +1817,29 @@ model Snippet {
   @@map("snippets")
 }
 
+enum ApiTokenApprovalMode {
+  always
+  high_risk
+  never
+}
+
 model ApiToken {
-  id          String    @id @default(cuid())
-  name        String
-  tokenHash   String    @unique
-  tokenPrefix String
-  tokenSuffix String
-  scopes      String[]
-  expiresAt   DateTime?
-  lastUsedAt  DateTime?
-  revokedAt   DateTime?
-  createdBy   String
-  teamId      String? // DB CHECK api_tokens_active_team_check: teamId IS NOT NULL OR revokedAt IS NOT NULL.
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
-  creator     User      @relation(fields: [createdBy], references: [id], onDelete: Cascade)
-  team        Team?     @relation("TeamApiTokens", fields: [teamId], references: [id], onDelete: Restrict)
+  id           String               @id @default(cuid())
+  name         String
+  tokenHash    String               @unique
+  tokenPrefix  String
+  tokenSuffix  String
+  scopes       String[]
+  approvalMode ApiTokenApprovalMode @default(high_risk)
+  expiresAt    DateTime?
+  lastUsedAt   DateTime?
+  revokedAt    DateTime?
+  createdBy    String
+  teamId       String? // DB CHECK api_tokens_active_team_check: teamId IS NOT NULL OR revokedAt IS NOT NULL.
+  createdAt    DateTime             @default(now())
+  updatedAt    DateTime             @updatedAt
+  creator      User                 @relation(fields: [createdBy], references: [id], onDelete: Cascade)
+  team         Team?                @relation("TeamApiTokens", fields: [teamId], references: [id], onDelete: Restrict)
 
   @@index([createdBy, revokedAt])
   @@index([teamId, revokedAt])

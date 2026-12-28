@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createSessionToken, verifySessionToken } from "@/lib/auth/session";
+import { verifyApiToken } from "@/lib/auth/api-token-verification";
 import { prisma } from "@/lib/db";
 import { AuthError, ForbiddenError } from "@/lib/errors";
 import { createApiToken, listApiTokenPage, revokeApiToken } from "../service";
@@ -136,6 +137,20 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("API token i
     }
   });
 
+  it("round trips the issued approval mode through PostgreSQL, token verification and the inventory", async () => {
+    const session = await verifySessionToken(await createSessionToken({
+      userId: roleKeyAdmin, username: roleKeyAdmin, currentTeamId: id, mustChangePassword: false, roles: ["admin"],
+    }));
+    const scopes = ["command:create", "command:execute"];
+    for (const approvalMode of ["always", "high_risk", "never"] as const) {
+      const { token, apiToken } = await createApiToken({ session, name: approvalMode, scopes, approvalMode });
+      expect(apiToken.approvalMode).toBe(approvalMode);
+      await expect(verifyApiToken(token)).resolves.toMatchObject({ tokenId: apiToken.id, approvalMode });
+      const page = await listApiTokenPage(roleKeyAdmin, { pageSize: 10 });
+      expect(page.tokens).toContainEqual(expect.objectContaining({ id: apiToken.id, approvalMode }));
+    }
+  });
+
   it("returns safe metadata with the first revocation timestamp when two revocations overlap", async () => {
     const session = await verifySessionToken(await createSessionToken({
       userId: id, username: id, currentTeamId: id, mustChangePassword: false, roles: [],
@@ -188,7 +203,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("API token i
     expect(first).toMatchObject({ total: 201, totalTokens: 201, activeTokens: 1 });
     expect(first.tokens).toHaveLength(200);
     const last = await listApiTokenPage(owner, { pageSize: 200, cursor: first.nextCursor! });
-    expect(last).toMatchObject({ total: 201, nextCursor: null, tokens: [{ id: active.id }] });
+    expect(last).toMatchObject({ total: 201, nextCursor: null, tokens: [{ id: active.id, approvalMode: "high_risk" }] });
     expect(await listApiTokenPage(owner, { pageSize: 1, status: "active" }))
       .toMatchObject({ total: 1, totalTokens: 201, activeTokens: 1, nextCursor: null, tokens: [{ id: active.id }] });
     for (const status of ["expired", "revoked"] as const) {

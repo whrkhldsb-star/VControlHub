@@ -7,7 +7,8 @@
  *   const tokenAuth = await verifyBearerToken(request, "image:read");
  *   if (tokenAuth) { /* use tokenAuth.userId, tokenAuth.scopes *\/ }
  */
-import { tokenAllowsPermission, verifyApiToken } from "./api-token-verification";
+import { tokenApprovalGrants, verifyApiToken } from "./api-token-verification";
+import { effectiveTokenApprovalMode, tokenAllowsPermission } from "./api-token-scopes";
 import { loadApiTokenOwnerSession } from "./owner-session";
 import { sessionHasPermission } from "./authorization";
 import { canRouteValidateBearerToken } from "./bearer-route-policy";
@@ -15,6 +16,7 @@ import { noteRefusedApiToken } from "./bearer-token-refusals";
 import { PLATFORM_ONLY_PERMISSIONS } from "./identity-templates";
 import type { Permission } from "./rbac";
 import type { SessionPayload } from "./session";
+import type { ApprovalPolicyMode } from "@/lib/settings/command-policy";
 import { t } from "@/lib/i18n/service-translations";
 import { rateLimitResponse } from "@/lib/http/rate-limit-presets";
 import {
@@ -33,8 +35,14 @@ export type BearerTokenResult = {
   session: SessionPayload;
 };
 
-/** The token a session was made from: its id, and what the token page shows of it (its name, prefix and suffix). */
-export type BearerTokenIdentity = { id: string; name: string; tokenPrefix: string; tokenSuffix: string };
+/** Public token identifiers and the command policy allowed by the owner's live grants. */
+export type BearerTokenIdentity = {
+  id: string;
+  name: string;
+  tokenPrefix: string;
+  tokenSuffix: string;
+  approvalMode: ApprovalPolicyMode;
+};
 
 // A queued operation may need to revalidate the exact credential after the
 // request ends. Keep its database id out of serialized session objects.
@@ -192,7 +200,10 @@ async function verifyBearerOwner(request: Request): Promise<VerifiedBearer | Res
       { status: 401 },
     );
   }
-  const identity = { id: verified.tokenId, name: verified.name, tokenPrefix: verified.tokenPrefix, tokenSuffix: verified.tokenSuffix };
+  const identity = {
+    id: verified.tokenId, name: verified.name, tokenPrefix: verified.tokenPrefix, tokenSuffix: verified.tokenSuffix,
+    approvalMode: effectiveTokenApprovalMode(verified, tokenApprovalGrants(owner)),
+  };
   return { token: identity, scopes: verified.scopes, owner };
 }
 
