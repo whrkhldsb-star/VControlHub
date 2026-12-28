@@ -46,3 +46,5 @@ const moduleFile = (domain: string, name: string) => `src/lib/${domain}/${name}.
 export const DOMAIN_PUBLIC_ENTRIES: ReadonlyMap<string, readonly string[]> = new Map(
   Object.entries(SURFACES).map(([domain, names]) => [domain, names.map((name) => moduleFile(domain, name))]),
 );
+
+export const PUBLIC_ENTRY_PATHS: ReadonlySet<string> = new Set([...DOMAIN_PUBLIC_ENTRIES.values()].flat());

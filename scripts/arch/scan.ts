@@ -7,7 +7,7 @@
  * stable counts, not type information.
  */
 import ts from "typescript";
-import { DOMAIN_PUBLIC_ENTRIES } from "./entries";
+import { PUBLIC_ENTRY_PATHS } from "./entries";
 
 const MODEL_NAMES = "astra|fable|opus|gemini|sonnet|haiku|gpt|codex|claude|xhigh|glm|qwen|kimi|deepseek";
 const AUDIT_WORDS = "audit(?:ed)? (?:round|pass|fix(?:es)?|findings?)|review(?:ed)?|round|wave|shard|remediation|closeout|findings?";
@@ -193,8 +193,6 @@ export function scanToolComments(path: string, text: string): CommentFacts {
   }
   return commentFacts(comments);
 }
-
-const PUBLIC_ENTRY_PATHS = new Set([...DOMAIN_PUBLIC_ENTRIES.values()].flat());
 
 function undatedReexportShim(path: string, source: ts.SourceFile): boolean {
   // Next entry modules and domain public APIs intentionally expose stable paths.

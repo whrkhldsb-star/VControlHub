@@ -1,10 +1,6 @@
 // @vitest-environment node
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { build } from "esbuild";
 import { describe, expect, it } from "vitest";
-import { DOMAIN_PUBLIC_ENTRIES } from "../arch/entries";
-import { libDomainOf, resolveImport } from "../arch/graph";
 import { measure, scanFiles } from "../arch/measure";
 import { compareToBaseline, toBaseline } from "../arch/ratchet";
 
@@ -82,17 +78,29 @@ describe("domain public entries", () => {
     });
   });
 
-  it("names only modules that exist and that another domain, a component or a page imports", () => {
-    const paths = readdirSync("src", { recursive: true, encoding: "utf8" }).map((name) => join("src", name).replaceAll("\\", "/"))
-      .filter((path) => /\.tsx?$/.test(path) && !/\.d\.ts$/.test(path));
-    const { files, allPaths } = scanFiles(paths, (path) => readFileSync(path, "utf8"));
-    const known = new Set(allPaths), used = new Set<string>();
-    for (const file of files) for (const specifier of file.imports) {
-      const target = resolveImport(file.path, specifier, (path) => known.has(path));
-      if (target && libDomainOf(target) !== libDomainOf(file.path)) used.add(target);
-    }
-    expect([...DOMAIN_PUBLIC_ENTRIES.values()].flat().filter((entry) => !used.has(entry))).toEqual([]);
-  }, 60_000);
+  it("requires an existing entry and a production caller outside its domain", () => {
+    const { metrics } = toBaseline(metricsFor({
+      "src/lib/files/list.ts": 'void import("../storage/index.js");',
+      "src/components/form.tsx": 'import type { Driver } from "@/lib/storage/client";',
+      "src/lib/storage/local.ts": 'import "./agent";',
+      "src/app/page.test.ts": 'import "@/lib/storage/agent";',
+      "src/app/page.tsx": 'import "@/lib/storage/staging-paths.ts";',
+    }));
+    const unused = metrics["layers.unusedDomainEntries"]!.items;
+    expect(unused["src/lib/storage/index.ts"]).toBeUndefined();
+    expect(unused["src/lib/storage/client.ts"]).toBeUndefined();
+    expect(unused["src/lib/storage/agent.ts"]).toBe(1);
+    expect(unused["src/lib/storage/staging-paths.ts"]).toBe(1);
+  });
+
+  it("flags an entry when its last external caller drops the import", () => {
+    const baseline = toBaseline(metricsFor({ "src/app/page.tsx": 'import "@/lib/storage/agent";' }));
+    const current = metricsFor({ "src/app/page.tsx": "export default function Page() {}" });
+    expect(compareToBaseline(current, baseline).regressions).toContainEqual({
+      metric: "layers.unusedDomainEntries",
+      message: "new: src/lib/storage/agent.ts",
+    });
+  });
 
   it("bundles the storage client entry for browsers without the server registry", async () => {
     const { metafile } = await build({

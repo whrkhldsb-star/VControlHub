@@ -6,7 +6,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, relative, sep } from "node:path";
-import { buildDomainGraph, fileCycles, layerBackEdges, libDomainOf, mutualPairs, privateDomainImports, resolveImport, stronglyConnectedComponents } from "./graph";
+import { buildDomainGraph, domainEntryUsage, fileCycles, layerBackEdges, libDomainOf, mutualPairs, resolveImport, stronglyConnectedComponents } from "./graph";
 import type { Metric } from "./ratchet";
 import { countLines, OVERSIZED_FUNCTION_LOC, scanSourceFile, scanToolComments, type CommentFacts, type FileFacts } from "./scan";
 
@@ -137,7 +137,7 @@ export function measure(files: readonly ScannedFile[], allPaths: readonly string
   const pairs = asSet(mutualPairs(graph));
   const backEdges = layerBackEdges(graph, foundation, []);
   const platformBackEdges = layerBackEdges(graph, PLATFORM_DOMAINS, foundation);
-  const privateImports = privateDomainImports(files, exists);
+  const { privateImports, unusedEntries } = domainEntryUsage(files, exists);
   const libReexportsPrisma = perFile(lib, (file) => Number(file.reexportsPrisma && libDomainOf(file.path) !== "db"));
   const auditTests = asSet(allPaths.filter((path) => isTestFile(path) && AUDIT_TEST_NAME.test(path)));
   const comments = [...files, ...toolComments];
@@ -193,6 +193,10 @@ export function measure(files: readonly ScannedFile[], allPaths: readonly string
     {
       id: "layers.privateDomainImports", title: "imports bypassing declared domain entry points (per caller and target)",
       gate: "capped", value: sum(privateImports), items: privateImports,
+    },
+    {
+      id: "layers.unusedDomainEntries", title: "missing domain entries or entries without an external production caller",
+      gate: "set", value: unusedEntries.size, items: asSet([...unusedEntries]),
     },
     { id: "layers.libReexportsPrisma", title: "src/lib files re-exporting prisma outside db", gate: "set", value: size(libReexportsPrisma), items: libReexportsPrisma },
     {

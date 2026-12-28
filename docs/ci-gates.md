@@ -186,6 +186,8 @@ domain listed in `DOMAIN_PUBLIC_ENTRIES` in `scripts/arch/entries.ts`. It caps
 each caller and private target pair, including relative paths, re-exports,
 dynamic imports and type references. Storage exposes `@/lib/storage` for
 server operations and `@/lib/storage/client` for browser-safe helpers and types.
+The same scan reports each declared entry that is missing or has no production
+caller outside its domain under `layers.unusedDomainEntries`.
 
 `compat(remove by YYYY-MM-DD)` remains valid through the named day in UTC.
 The expiry check includes deployment scripts and Go agent comments. Both size

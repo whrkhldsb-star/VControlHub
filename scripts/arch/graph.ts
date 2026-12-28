@@ -6,7 +6,7 @@
  * All imports couple domains. File cycles distinguish runtime and type dependencies.
  */
 import { posix } from "node:path";
-import { DOMAIN_PUBLIC_ENTRIES } from "./entries";
+import { DOMAIN_PUBLIC_ENTRIES, PUBLIC_ENTRY_PATHS } from "./entries";
 import type { FileFacts, ImportKind } from "./scan";
 
 export type DomainGraph = Map<string, Map<string, Set<string>>>;
@@ -40,26 +40,30 @@ export function libDomainOf(path: string): string | null {
   return match[1]!.replace(/\.(?:[cm]?[jt]sx?)$/, "");
 }
 
-/** Cap each caller/target pair so removing one bypass cannot pay for a different one. */
-export function privateDomainImports(
+/** Check both sides of the public API in one pass over production imports. */
+export function domainEntryUsage(
   files: ReadonlyArray<{ path: string; imports: readonly string[] }>,
   exists: (path: string) => boolean,
-): Record<string, number> {
-  const violations: Record<string, number> = {};
+) {
+  const privateImports: Record<string, number> = {};
+  const unusedEntries = new Set(PUBLIC_ENTRY_PATHS);
   for (const file of files) {
     const from = libDomainOf(file.path);
     for (const specifier of file.imports) {
       const target = resolveImport(file.path, specifier, exists);
       if (!target) continue;
       const domain = libDomainOf(target);
-      if (!domain || domain === from) continue;
-      const entries = DOMAIN_PUBLIC_ENTRIES.get(domain);
-      if (!entries || entries.includes(target)) continue;
+      if (!domain || domain === from || !DOMAIN_PUBLIC_ENTRIES.has(domain)) continue;
+      if (PUBLIC_ENTRY_PATHS.has(target)) {
+        // An unresolved explicit path is returned verbatim by resolveImport.
+        if (exists(target)) unusedEntries.delete(target);
+        continue;
+      }
       const edge = `${file.path} -> ${target}`;
-      violations[edge] = (violations[edge] ?? 0) + 1;
+      privateImports[edge] = (privateImports[edge] ?? 0) + 1;
     }
   }
-  return violations;
+  return { privateImports, unusedEntries };
 }
 
 export function buildDomainGraph(
