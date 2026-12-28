@@ -64,7 +64,7 @@ describe("GET /api/docs/openapi", () => {
     for (const path of ["/notifications", "/dashboard/analytics", "/servers/operation-targets", "/servers/{id}/sftp/download"]) {
       expect(paths[path].get.security, path).toEqual(both);
     }
-    for (const path of ["/backups", "/admin/workers", "/system-health", "/monitoring/stats", "/ai/ops/summary"]) {
+    for (const path of ["/backups", "/admin/workers", "/system-health", "/monitoring/stats", "/ai/ops/summary", "/traffic/summary"]) {
       expect(paths[path].get.security, path).toEqual([{ cookieAuth: [] }]);
     }
     expect(paths["/tickets/{id}"].post.security).toEqual(both);
@@ -81,6 +81,7 @@ describe("GET /api/docs/openapi", () => {
     expect(paths["/images/publish-from-storage"].post[scopes]).toEqual([["image:write"], ["read", "storage:read"]]);
     expect(paths["/files/operations"].post[scopes]).toEqual([["storage:write", "storage:delete"], ["read", "storage:read", "storage:delete"]]);
     expect(paths["/media"].get[scopes]).toEqual([["read", "storage:read", "media:manage"]]);
+    expect(paths["/share-links"].get[scopes]).toEqual([["read", "share:read", "share:manage"]]);
     expect(paths["/media"].post[scopes]).toEqual([["media:manage"], ["read", "storage:read"]]);
     expect(paths["/media/{id}"].patch[scopes]).toEqual([["media:manage"], ["read", "storage:read"]]);
     for (const method of ["post", "patch", "delete"]) {

@@ -1,7 +1,9 @@
+import { z } from "zod";
 import { auditUserAction } from "@/lib/auth/audit-log";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { serverSummaries } from "@/lib/operations/server-inventory";
+import { FLEET_STATES } from "@/lib/server/fleet-state-types";
 import { getServerInventory } from "@/lib/server/inventory";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { serverT } from "@/lib/i18n/server-locale";
@@ -10,10 +12,19 @@ import { profileFailure, refreshProfiles } from "./mutation";
 import { createTarget, newProfile, profileSchema } from "./profile-input";
 import { jsonResponse } from "@/lib/http/json-response";
 
+const inventoryQuery = z.object({
+  query: z.string().trim().max(200).optional(),
+  status: z.enum(["all", "enabled", "disabled", ...FLEET_STATES]).optional(),
+  operatingSystem: z.enum(["all", "LINUX", "WINDOWS"]).optional(),
+  mode: z.enum(["all", "AGENT", "DIRECT"]).optional(),
+  page: z.coerce.number().int().positive().optional(),
+});
+
 export async function GET(request: Request) {
-  return withApiRoute(request, { permission: "server:read", rateLimit: GENERAL_READ_LIMIT }, async ({ session }) => {
-    const { query, status, operatingSystem, mode, page } = Object.fromEntries(new URL(request.url).searchParams);
-    const inventory = await getServerInventory(session, { query, status, operatingSystem, mode, page });
+  return withApiRoute(request, {
+    permission: "server:read", rateLimit: GENERAL_READ_LIMIT, querySchema: inventoryQuery,
+  }, async ({ session, query }) => {
+    const inventory = await getServerInventory(session, query);
     return jsonResponse({
       servers: await serverSummaries(session, inventory.servers),
       total: inventory.stats.matching, page: inventory.query.page, pageSize: inventory.pageSize,

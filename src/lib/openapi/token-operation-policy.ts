@@ -46,10 +46,12 @@ function scopeGroupsFor(route: CatalogRoute, method: string): string[][] {
   if (!canRouteValidateBearerToken(path, method)) return [];
   // These readers additionally require a platform role. Token sessions carry customer permissions only.
   if (path.startsWith("/api/admin/") || path.startsWith("/api/ai/ops/") || path.startsWith("/api/monitoring/")
-    || path === "/api/system-health" || path === "/api/alert-rules/channels") return [];
+    || path === "/api/system-health" || path === "/api/alert-rules/channels" || path === "/api/traffic/summary") return [];
   const groups = [...(route.methodPermissionGroups[method] ?? [])];
   // ?job=1 reads a scan's status under media:manage. Other queries list files under storage:read.
   if (path === "/api/media" && method === "GET") groups[0] = ["storage:read", "media:manage"];
+  // A purge preview uses share:manage while listing links uses share:read.
+  if (path === "/api/share-links" && method === "GET") groups[0] = ["share:read", "share:manage"];
   if (path === "/api/images/[id]/file") groups.push(["image:read"]);
   if (Object.hasOwn(tokenRoutePermissions, path)) groups.push(tokenRoutePermissions[path as keyof typeof tokenRoutePermissions]);
   if (!groups.length) return [];

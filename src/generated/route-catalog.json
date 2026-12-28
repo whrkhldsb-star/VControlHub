@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-27T03:46:00.413Z",
+  "generatedAt": "2026-12-28T03:38:54.579Z",
   "summary": {
     "sidebarMain": 28,
     "sidebarSystem": 11,
@@ -231,8 +231,7 @@
         "ai:action:full-auto",
         "ai:chat",
         "ai:manage",
-        "server:read",
-        "server:ssh"
+        "server:read"
       ],
       "navigationPermissions": [
         "ai:chat"
@@ -3110,6 +3109,7 @@
           "deploy:read"
         ],
         "POST": [
+          "command:read",
           "deploy:run"
         ]
       },
@@ -3339,6 +3339,7 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "storage:delete",
+        "storage:read",
         "storage:write"
       ],
       "methodPermissions": {
@@ -3416,6 +3417,7 @@
       ],
       "guardMode": "withApiRoute",
       "declaredPermissions": [
+        "storage:read",
         "storage:write"
       ],
       "methodPermissions": {
@@ -4519,11 +4521,13 @@
       ],
       "guardMode": "withApiRoute",
       "declaredPermissions": [
-        "media:manage"
+        "media:manage",
+        "storage:read"
       ],
       "methodPermissions": {
         "PATCH": [
-          "media:manage"
+          "media:manage",
+          "storage:read"
         ]
       },
       "methodPermissionGroups": {
@@ -4598,7 +4602,8 @@
           "storage:read"
         ],
         "POST": [
-          "media:manage"
+          "media:manage",
+          "storage:read"
         ]
       },
       "methodPermissionGroups": {
@@ -5026,14 +5031,17 @@
         "POST": [
           "command:approve",
           "command:create",
-          "command:execute"
+          "command:execute",
+          "command:read"
         ],
         "PATCH": [
           "command:approve",
-          "command:create"
+          "command:create",
+          "command:read"
         ],
         "DELETE": [
-          "command:create"
+          "command:create",
+          "command:read"
         ]
       },
       "methodPermissionGroups": {
@@ -5312,13 +5320,19 @@
       "file": "src/app/api/servers/[id]/route.ts",
       "methods": [
         "DELETE",
+        "GET",
         "PATCH"
       ],
       "guardMode": "withApiRoute",
       "declaredPermissions": [
+        "command:read",
+        "server:read",
         "server:write"
       ],
       "methodPermissions": {
+        "GET": [
+          "server:read"
+        ],
         "PATCH": [
           "server:write"
         ],
@@ -5327,6 +5341,11 @@
         ]
       },
       "methodPermissionGroups": {
+        "GET": [
+          [
+            "server:read"
+          ]
+        ],
         "PATCH": [
           [
             "server:write"
@@ -5373,6 +5392,7 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "command:create",
+        "command:execute",
         "server:read"
       ],
       "methodPermissions": {
@@ -5840,6 +5860,7 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "command:create",
+        "command:execute",
         "server:ssh"
       ],
       "methodPermissions": {
@@ -5938,18 +5959,28 @@
       "path": "/api/servers",
       "file": "src/app/api/servers/route.ts",
       "methods": [
+        "GET",
         "POST"
       ],
       "guardMode": "withApiRoute",
       "declaredPermissions": [
+        "server:read",
         "server:write"
       ],
       "methodPermissions": {
+        "GET": [
+          "server:read"
+        ],
         "POST": [
           "server:write"
         ]
       },
       "methodPermissionGroups": {
+        "GET": [
+          [
+            "server:read"
+          ]
+        ],
         "POST": [
           [
             "server:write"
