@@ -18,8 +18,8 @@ VControlHub 使用 Next.js、React、TypeScript、PostgreSQL 和 Prisma，生产
 | 应用管理 | Quick Services 应用模板、Docker 与 Compose 项目管理 |
 | 监控 | 资源与流量采样、历史趋势、公开状态页、告警规则；通知可发到邮件、Telegram、微信、QQ 和 Webhook |
 | 运维 | 定时任务、Playbook、备份、部署记录、工单与审计 |
-| AI 助手 | 模型配置、知识库检索和受权限控制的运维工具；外部 AI 代理（如 Claude Code、Codex）可经 MCP 接口按同样的审批规则操作服务器：执行命令，查看、重启服务并读取日志 |
-| 访问控制 | 平台管理员与客户账号、身份模板、逐服务器／目录收窄、API Token、可选 TOTP 双因子认证、已登录设备列表 |
+| AI 助手 | 日常问答、知识库检索和手动／自动／全自动运维。外部 AI 代理可经 MCP 查询服务器与任务、管理服务、执行命令及调用获授权的 JSON 接口 |
+| 访问控制 | 平台管理员与客户账号、身份模板、逐服务器／目录授权、可选 TOTP 双因子认证、已登录设备列表。[个人 API Token](docs/project-overview-and-user-guide.zh-CN.md#settings-api) 支持按用途选择权限和全部审批／仅高风险审批／免审批三档命令策略 |
 | 界面 | 中文与英文、深色与浅色主题、响应式布局 |
 
 旧工作区模型已改为“客户＋身份模板”；升级前应阅读 [客户与账号边界及迁移说明](docs/multi-tenant.md)。平台健康与 Hub 主机监控仅供平台管理员使用，公告阅读对所有登录账号开放。近期变化见 [完整指南](docs/project-overview-and-user-guide.zh-CN.md#recent-changes)。
