@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { withApiRoute } from "@/lib/auth/api-guard";
+import { tokenRoutePermissions } from "@/lib/auth/token-route-permissions";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
 import { searchGlobal, type SearchHit } from "@/lib/search/service";
@@ -28,7 +29,7 @@ function searchResult(hit: SearchHit) {
 }
 
 export async function GET(request: Request) {
-  return withApiRoute(request, { requireAuth: true, rateLimit: GENERAL_READ_LIMIT, querySchema: searchQuerySchema }, async ({ session, query }) => {
+  return withApiRoute(request, { requireAuth: true, tokenPermissions: tokenRoutePermissions["/api/search"], rateLimit: GENERAL_READ_LIMIT, querySchema: searchQuerySchema }, async ({ session, query }) => {
     const hits = await searchGlobal(session, query, {
       servers: sessionHasPermission(session, "server:read"),
       playbooks: sessionHasPermission(session, "playbook:read"),

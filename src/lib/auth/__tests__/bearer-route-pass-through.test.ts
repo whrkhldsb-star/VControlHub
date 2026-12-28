@@ -15,18 +15,33 @@ describe("bearer route pass through", () => {
     expect(canRouteValidateBearerToken("/api/system/export", "POST")).toBe(false);
   });
 
-  it("takes a token on a POST to the MCP endpoint and still refuses it on every other command write", () => {
+  it("takes tokens for submitting, previewing and cancelling commands while reserving review for people", () => {
     expect(canRouteValidateBearerToken("/api/mcp", "POST")).toBe(true);
 
-    // The command routes the endpoint reuses stay closed to tokens for writing: only the MCP tools may submit.
-    expect(canRouteValidateBearerToken("/api/commands", "POST")).toBe(false);
-    expect(canRouteValidateBearerToken("/api/commands", "PATCH")).toBe(false);
-    expect(canRouteValidateBearerToken("/api/commands/preview", "POST")).toBe(false);
+    expect(canRouteValidateBearerToken("/api/commands", "POST")).toBe(true);
+    expect(canRouteValidateBearerToken("/api/commands", "PATCH")).toBe(true);
+    expect(canRouteValidateBearerToken("/api/commands/preview", "POST")).toBe(true);
+    expect(canRouteValidateBearerToken("/api/servers/srv_1/services", "POST")).toBe(true);
     expect(canRouteValidateBearerToken("/api/commands/review", "POST")).toBe(false);
+    expect(canRouteValidateBearerToken("/api/alert-rules", "PATCH")).toBe(true);
+    expect(canRouteValidateBearerToken("/api/alert-rules", "PUT")).toBe(false);
     // Neither a look-alike path nor another method of the endpoint itself.
     expect(canRouteValidateBearerToken("/api/mcp/tools", "POST")).toBe(false);
     expect(canRouteValidateBearerToken("/api/mcpx", "POST")).toBe(false);
     expect(canRouteValidateBearerToken("/api/mcp", "DELETE")).toBe(false);
     expect(canRouteValidateBearerToken("/api/mcp", "PUT")).toBe(false);
+  });
+
+  it("matches one resource per parameter and gives literal routes precedence over resource IDs", () => {
+    expect(canRouteValidateBearerToken("/api/files/file-1/versions/v1/restore", "post")).toBe(true);
+    expect(canRouteValidateBearerToken("/api/files/file-1", "PATCH")).toBe(true);
+    expect(canRouteValidateBearerToken("/api/files/operations", "POST")).toBe(true);
+    expect(canRouteValidateBearerToken("/api/files/operations", "PATCH")).toBe(false);
+    expect(canRouteValidateBearerToken("/api/files/preferences", "PATCH")).toBe(false);
+    expect(canRouteValidateBearerToken("/api/images/upload", "DELETE")).toBe(false);
+    expect(canRouteValidateBearerToken("/api/images/upload/init", "DELETE")).toBe(false);
+    for (const id of ["", "abc/def", "abc%2Fdef", "..", "%2e%2e", "a\\b"]) {
+      expect(canRouteValidateBearerToken("/api/servers/" + id + "/services", "POST")).toBe(false);
+    }
   });
 });

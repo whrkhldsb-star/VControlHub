@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { withApiRoute } from "@/lib/auth/api-guard";
+import { tokenRoutePermissions } from "@/lib/auth/token-route-permissions";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { ForbiddenError } from "@/lib/errors";
 import { GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
@@ -15,8 +16,9 @@ const targetsQuery = z.object({
 
 export async function GET(request: Request) {
   return withApiRoute(request, {
-    // The picker requires a browser session. A declarative permission would also admit API tokens.
     requireAuth: true,
+    tokenPermissions: tokenRoutePermissions["/api/servers/operation-targets"],
+    optionalTokenPermissions: ["deploy:run", "command:create", "server:write"],
     rateLimit: GENERAL_READ_LIMIT,
     querySchema: targetsQuery,
     errorMessage: apiCopy("apiCopy.operation.failed.4e1af7c7"),

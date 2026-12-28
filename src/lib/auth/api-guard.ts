@@ -56,6 +56,8 @@ export type ApiGuardOptions = {
  * non-object roots (e.g. arrays) — anything zod can parse.
  */
 export type ApiRouteOptions<TBody = unknown, TQuery = unknown> = {
+  /** Explicit bearer alternative on a requireAuth route that applies its own per-action checks. */
+  tokenPermissions?: Permission[];
   /** Extra scopes a token may use inside a handler after its required permission passes. */
   optionalTokenPermissions?: Permission[];
   /** Single required permission (declarative). */
@@ -191,7 +193,9 @@ async function runApiRoute<TBody = unknown, TQuery = unknown>(
   const method = request.method;
   const path = (() => { try { return new URL(request.url).pathname; } catch { return request.url; } })();
   try {
-    const guard = await enforceApiGuard({ request, permission: options.permission, permissions: options.permissions, optionalTokenPermissions: options.optionalTokenPermissions, rateLimit: options.rateLimit });
+    const tokenPermissions = options.requireAuth && options.tokenPermissions && hasBearerAuthorization(request)
+      ? options.tokenPermissions : undefined;
+    const guard = await enforceApiGuard({ request, permission: options.permission, permissions: options.permissions ?? tokenPermissions, optionalTokenPermissions: options.optionalTokenPermissions, rateLimit: options.rateLimit });
     if (guard instanceof Response) {
       const dur = performance.now() - startTime;
       apiLogger.info("request rejected", { method, path, status: guard.status, durationMs: Math.round(dur), requestId });

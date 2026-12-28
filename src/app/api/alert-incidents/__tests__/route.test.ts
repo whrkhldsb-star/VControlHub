@@ -134,9 +134,9 @@ describe("/api/alert-incidents", () => {
       };
       await route.GET(bearer("GET"));
       await route.POST(bearer("POST", { incidentId: "inc_1", openedAt }));
-      expect(mocks.guardCalls.map((o) => o.permission)).toEqual([
-        "notification:manage",
-        "notification:manage",
+      expect(mocks.guardCalls.map((o) => o.tokenPermissions)).toEqual([
+        ["notification:manage"],
+        ["notification:manage"],
       ]);
     });
 

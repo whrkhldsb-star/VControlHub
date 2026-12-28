@@ -12,7 +12,9 @@ const mocks = vi.hoisted(() => ({
   updatePlaybook: vi.fn(),
   audit: vi.fn(),
 }));
-vi.mock("@/lib/auth/api-token-verification", () => ({ verifyApiToken: mocks.verifyToken }));
+vi.mock("@/lib/auth/api-token-verification", async original => ({
+  ...await original<typeof import("@/lib/auth/api-token-verification")>(), verifyApiToken: mocks.verifyToken,
+}));
 vi.mock("@/lib/auth/owner-session", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/auth/owner-session")>(), loadApiTokenOwnerSession: mocks.loadOwner }));
 vi.mock("@/lib/auth/require-api-permission", () => ({ requireApiPermission: mocks.requirePermission }));
 vi.mock("@/lib/concurrency/advisory-lock", async (importOriginal) => ({
@@ -61,12 +63,13 @@ describe("automation write permissions through PATCH and POST", () => {
     });
   });
 
-  it("refuses Bearer tokens on state-changing alert-rule and playbook routes before token lookup", async () => {
+  it("requires the token's own write grant on alert-rule and playbook routes", async () => {
+    mocks.verifyToken.mockResolvedValue({ userId: "u1", tokenId: "t1", teamId: "team1", scopes: ["read"] });
     const ctx = { params: Promise.resolve({ id: "pb1" }) };
     expect((await createRule(request("alert-rules", { name: "CPU" }, "POST", "bearer"))).status).toBe(403);
     expect((await patchRule(request("alert-rules", { id: "rule1", threshold: 60 }, "PATCH", "bearer"))).status).toBe(403);
     expect((await patchPlaybook(request("playbooks/pb1", { id: "pb1", steps: [] }, "PATCH", "bearer"), ctx)).status).toBe(403);
-    expect(mocks.verifyToken).not.toHaveBeenCalled();
+    expect(mocks.verifyToken).toHaveBeenCalledTimes(3);
     expect(mocks.createRule).not.toHaveBeenCalled();
     expect(mocks.updateRule).not.toHaveBeenCalled();
     expect(mocks.updatePlaybook).not.toHaveBeenCalled();

@@ -22,7 +22,7 @@ import { incidentClosureCauses, incidentDataStops } from "@/lib/alert/incident-a
 import { openingsWithinDay } from "@/lib/alert/repeat-openings";
 import { auditUserAction } from "@/lib/auth/audit-log";
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import { hasBearerAuthorization } from "@/lib/auth/bearer-token";
+import { tokenRoutePermissions } from "@/lib/auth/token-route-permissions";
 import { isGlobalTeamManager } from "@/lib/auth/team-scope";
 import { ForbiddenError, ValidationError } from "@/lib/errors";
 import { withApiRoute } from "@/lib/auth/api-guard";
@@ -50,17 +50,14 @@ const ackSchema = z.object({
  * An API token needs the `notification:manage` scope, as before. A browser session is admitted signed in and
  * the handler decides: alert managers see everything in their scope, an on-call account its own rules' incidents.
  */
-function incidentGuard(request: Request) {
-  return hasBearerAuthorization(request)
-    ? { permission: "notification:manage" as const }
-    : { requireAuth: true as const };
-}
+const tokenPermissions = tokenRoutePermissions["/api/alert-incidents"];
 
 export async function GET(request: Request) {
   return withApiRoute(
     request,
     {
-      ...incidentGuard(request),
+      requireAuth: true,
+      tokenPermissions,
       rateLimit: GENERAL_READ_LIMIT,
       errorMessage: apiCopy("apiCopy.failed.to.list.alert.incidents.ec5a7436"),
     },
@@ -147,7 +144,8 @@ export async function POST(request: Request) {
   return withApiRoute(
     request,
     {
-      ...incidentGuard(request),
+      requireAuth: true,
+      tokenPermissions,
       rateLimit: GENERAL_WRITE_LIMIT,
       bodySchema: ackSchema,
       errorMessage: apiCopy("apiCopy.failed.to.acknowledge.alert.incident.fc342151"),

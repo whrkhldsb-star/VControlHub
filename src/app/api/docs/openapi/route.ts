@@ -3,9 +3,7 @@ import { jsonResponse } from "@/lib/http/json-response";
  * OpenAPI/Swagger spec generator — produces locale-aware spec.
  * GET /api/docs/openapi
  */
-import { ALLOWED_API_TOKEN_SCOPES, tokenAllowsPermission } from "@/lib/auth/api-token-verification";
-import { canRouteValidateBearerToken } from "@/lib/auth/bearer-route-policy";
-import { CUSTOMER_PERMISSIONS } from "@/lib/auth/identity-templates";
+import { listTokenOperations } from "@/lib/openapi/token-operations";
 import { getSessionCookieName } from "@/lib/auth/session";
 import { backupDownloadParameter, backupGetContent, backupPostContract, machineContracts } from "@/lib/openapi/contracts";
 
@@ -59,8 +57,8 @@ function permissionExpression(groups: string[][]) {
   return groups.map(group => group.length > 1 ? "(" + group.join(" ∨ ") + ")" : group[0]).join(" ∧ ");
 }
 
-// Describe exactly the alternatives advertised in security, including the broad read scope
-// when the required permission (for example, audit:read) has no individual token checkbox.
+const tokenOperations = new Map(listTokenOperations().map(operation => [operation.method + " " + operation.path, operation]));
+
 function operationAuth(route: CatalogRoute, method: string, path: string, groups: string[][], tr: TFunction) {
   const cookie = { cookieAuth: [] };
   const bearer = { apiTokenAuth: [] };
@@ -93,22 +91,13 @@ function operationAuth(route: CatalogRoute, method: string, path: string, groups
     return { security: [{}, cookie, bearer], label: tr("openapiSpec.generated.image") };
   }
 
-  // These readers additionally require the admin role or team:manage. Token sessions have neither.
-  const platformReader = path.startsWith("/admin/") || path.startsWith("/ai/ops/")
-    || path.startsWith("/monitoring/") || path === "/system-health";
-  const sessionOnly = { security: [cookie], label: tr("openapiSpec.generated.authenticated") };
-  if (platformReader || !canRouteValidateBearerToken(route.path, method)) return sessionOnly;
-  const safe = ["GET", "HEAD", "OPTIONS"].includes(method);
-  const scopeGroups = groups.map(group => ALLOWED_API_TOKEN_SCOPES.filter(scope =>
-    CUSTOMER_PERMISSIONS.some(permission => group.includes(permission)
-      && (safe || !permission.endsWith(":read")) && tokenAllowsPermission([scope], permission))
-  ));
-  if (!scopeGroups.length || scopeGroups.some(group => !group.length)) return sessionOnly;
+  const operation = tokenOperations.get(method + " " + route.path);
+  if (!operation) return { security: [cookie], label: tr("openapiSpec.generated.authenticated") };
   return {
     security: [cookie, bearer],
     label: path === "/storage/nodes" && method === "GET"
       ? tr("openapiSpec.generated.storageNodes")
-      : tr("openapiSpec.generated.sessionOrToken", { scopes: permissionExpression(scopeGroups) }),
+      : tr("openapiSpec.generated.sessionOrToken", { scopes: permissionExpression(operation.scopeGroups) }),
   };
 }
 
@@ -156,10 +145,13 @@ function buildCatalogPaths(
       const groups = (path.startsWith("/webdav/") ? davPermissions[method] : route.methodPermissionGroups[method]) ?? [];
       const expression = permissionExpression(groups);
       const auth = operationAuth(route, method, path, groups, tr);
+      const token = tokenOperations.get(method + " " + route.path);
       // Here the catalog's permission applies only to the list; the operation describes each branch itself.
       const permissionLabel = path === "/backups" && key === "get" ? "" : expression && tr("openapiSpec.generated.permissions", { permissions: expression });
       item[key] = {
         ...base, ...contract, security: auth.security,
+        ...(token && { "x-vcontrolhub-token-scope-groups": token.scopeGroups }),
+        ...(token?.requiresUnattended && { "x-vcontrolhub-token-approval-mode": "never" }),
         ...(path === "/servers/{id}/vps-backup/records/{recordId}/download" ? { "x-vcontrolhub-server-access": "fileRead" } : {}),
         "x-vcontrolhub-contract": contract ? "documented" : "catalog",
         "x-vcontrolhub-permissions": groups.flat(),

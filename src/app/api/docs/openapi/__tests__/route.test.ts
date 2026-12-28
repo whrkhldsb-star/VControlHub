@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import routeCatalog from "@/generated/route-catalog.json";
+import { listTokenOperations } from "@/lib/openapi/token-operations";
 
 const { requireApiSessionMock } = vi.hoisted(() => ({
   requireApiSessionMock: vi.fn(),
@@ -53,19 +54,51 @@ describe("GET /api/docs/openapi", () => {
     expect(paths["/storage/nodes"].get.description).toContain("?operation=write");
     expect(paths["/audit"].get.description).toMatch(/Bearer.*read.*audit:read/);
     expect(paths["/images/upload"].post.description).toMatch(/Bearer.*image:write/);
-    expect(paths["/storage/nodes"].post.description).not.toContain("Bearer");
+    expect(paths["/storage/nodes"].post.description).toMatch(/Bearer.*storage:manage-node/);
     expect(paths["/status"].get.description).not.toContain("需要已登录会话");
     for (const path of ["/tickets", "/commands/{id}/tickets", "/storage/nodes", "/downloads", "/servers/{id}/vps-backup/records"]) {
       expect(paths[path].get.security, path).toEqual(both);
     }
     expect(paths["/images/upload"].post.security).toEqual(both);
     expect(paths["/images/{id}/file"].get.security).toEqual([{}, ...both]);
-    for (const path of ["/notifications", "/dashboard/analytics", "/servers/operation-targets", "/backups",
-      "/admin/workers", "/system-health", "/monitoring/stats", "/ai/ops/summary", "/servers/{id}/sftp/download"]) {
+    for (const path of ["/notifications", "/dashboard/analytics", "/servers/operation-targets", "/servers/{id}/sftp/download"]) {
+      expect(paths[path].get.security, path).toEqual(both);
+    }
+    for (const path of ["/backups", "/admin/workers", "/system-health", "/monitoring/stats", "/ai/ops/summary"]) {
       expect(paths[path].get.security, path).toEqual([{ cookieAuth: [] }]);
     }
-    expect(paths["/tickets/{id}"].post.security).toEqual([{ cookieAuth: [] }]);
-    expect(paths["/files/operations"].post.security).toEqual([{ cookieAuth: [] }]);
+    expect(paths["/tickets/{id}"].post.security).toEqual(both);
+    expect(paths["/files/operations"].post.security).toEqual(both);
+    expect(paths["/files/operations"].patch.security).toEqual([{ cookieAuth: [] }]);
+    expect(paths["/commands/review"].post.security).toEqual([{ cookieAuth: [] }]);
+  });
+
+  it("publishes the same cumulative grants as the token operation list, including secondary read checks", async () => {
+    const { paths } = await (await GET(new Request("http://local/api/docs/openapi"))).json();
+    const scopes = "x-vcontrolhub-token-scope-groups";
+    expect(paths["/tickets/{id}"].post[scopes]).toEqual([["ticket:create", "ticket:manage"]]);
+    expect(paths["/images/upload/{id}/complete"].post[scopes]).toEqual([["image:write"], ["storage:write"]]);
+    expect(paths["/images/publish-from-storage"].post[scopes]).toEqual([["image:write"], ["read", "storage:read"]]);
+    expect(paths["/files/operations"].post[scopes]).toEqual([["storage:write", "storage:delete"], ["read", "storage:read", "storage:delete"]]);
+    expect(paths["/media"].get[scopes]).toEqual([["read", "storage:read", "media:manage"]]);
+    expect(paths["/media"].post[scopes]).toEqual([["media:manage"], ["read", "storage:read"]]);
+    expect(paths["/media/{id}"].patch[scopes]).toEqual([["media:manage"], ["read", "storage:read"]]);
+    for (const method of ["post", "patch", "delete"]) {
+      expect(paths["/scheduled-tasks"][method][scopes]).toEqual([["command:create"], ["read", "command:read"]]);
+    }
+    expect(paths["/alert-rules"].put[scopes]).toBeUndefined();
+    expect(paths["/servers/{id}/services/log"].get[scopes]).toEqual([["read", "server:read"], ["read", "command:read"]]);
+    expect(paths["/docker/containers"].post[scopes]).toEqual([["docker:manage"], ["command:execute"]]);
+    expect(paths["/docker/containers"].post["x-vcontrolhub-token-approval-mode"]).toBe("never");
+    expect(paths["/docker/containers"].get["x-vcontrolhub-token-approval-mode"]).toBeUndefined();
+    expect(paths["/servers/{id}/sftp/upload"].post[scopes]).toEqual([["server:ssh"]]);
+    for (const operation of listTokenOperations()) {
+      const path = operation.path.slice(4).replace(/\[(\w+)\]/g, "{$1}");
+      expect(path).not.toMatch(/^\/(mcp|webdav|admin|auth|api-tokens|account)(\/|$)/);
+      const endpoint = paths[path][operation.method.toLowerCase()];
+      expect(endpoint[scopes]).toEqual(operation.scopeGroups);
+      expect(endpoint.security).toContainEqual({ apiTokenAuth: [] });
+    }
   });
 
   it("follows configured cookie names", async () => {

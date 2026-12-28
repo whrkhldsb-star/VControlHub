@@ -70,13 +70,20 @@ describe("effective permissions for playbook definitions and runs", () => {
     mocks.jobCreate.mockResolvedValue({ id: "job" });
   });
 
-  it("refuses Bearer tokens on state-changing playbook endpoints before token lookup", async () => {
+  it("lets a scoped token save a disabled definition without running or enabling automation", async () => {
     token("playbook:manage", "playbook:run", "command:execute");
     expect((await create(request("POST", playbook, "bearer"))).status).toBe(403);
-    expect((await run(request("POST", undefined, "bearer"), ctx)).status).toBe(403);
-    expect((await dryRun(request("POST", undefined, "bearer"), ctx)).status).toBe(403);
-    expect(mocks.verifyToken).not.toHaveBeenCalled();
     expect(mocks.createPlaybook).not.toHaveBeenCalled();
+    expect((await create(request("POST", { ...playbook, enabled: false }, "bearer"))).status).toBe(200);
+    expect(mocks.createPlaybook).toHaveBeenCalledOnce();
+    mocks.verifyToken.mockClear();
+    for (const [path, handler] of [["run", run], ["dry-run", dryRun]] as const) {
+      const submit = new Request("http://local/api/playbooks/p1/" + path, {
+        method: "POST", headers: { authorization: "Bearer test-token" },
+      });
+      expect((await handler(submit, ctx)).status).toBe(403);
+    }
+    expect(mocks.verifyToken).not.toHaveBeenCalled();
     expect(mocks.jobCreate).not.toHaveBeenCalled();
   });
 

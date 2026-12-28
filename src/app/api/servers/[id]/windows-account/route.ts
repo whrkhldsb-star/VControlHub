@@ -23,7 +23,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   return withApiRoute(
     request,
     // What filing a command takes; running it without approval also takes command:execute (submitPersonCommand).
-    { permission: "command:create", rateLimit: REMOTE_ACTION_LIMIT, errorMessage: apiCopy("apiCopy.rdp.account.unlockFailed") },
+    { permission: "command:create", optionalTokenPermissions: ["command:execute"], rateLimit: REMOTE_ACTION_LIMIT, errorMessage: apiCopy("apiCopy.rdp.account.unlockFailed") },
     async ({ session }) => jsonResponse(await unlockWindowsAccount(session, (await params).id), { status: 201 }),
   );
 }

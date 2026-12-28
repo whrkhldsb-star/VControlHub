@@ -6,6 +6,7 @@ import { jsonResponse } from "@/lib/http/json-response";
 import { z } from "zod";
 
 import { withApiRoute } from "@/lib/auth/api-guard";
+import { tokenRoutePermissions } from "@/lib/auth/token-route-permissions";
 import { requestLocale } from "@/lib/settings/request-locale";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { seesAllCustomers } from "@/lib/auth/team-scope";
@@ -30,6 +31,7 @@ const DAY_MS = 24 * HOUR_MS;
 export async function GET(request: Request) {
   return withApiRoute(request, {
     requireAuth: true,
+    tokenPermissions: tokenRoutePermissions["/api/dashboard/analytics"],
     rateLimit: GENERAL_READ_LIMIT,
     // Guard's default catch path (apiCatch + logging) covers this; the
     // errorMessage keeps the route-specific fallback copy for 5xx bodies.

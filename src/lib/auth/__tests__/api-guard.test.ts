@@ -100,6 +100,19 @@ describe("api guard", () => {
     expect(handler).not.toHaveBeenCalled();
   });
 
+  it("checks an explicit token permission on a self-scoped route while admitting normal sessions", async () => {
+    const options = { requireAuth: true as const, tokenPermissions: ["notification:manage" as const] };
+    const handler = vi.fn(async () => Response.json({ ok: true }));
+    expect((await withApiRoute(request(), options, handler)).status).toBe(200);
+    expect(requireApiSessionMock).toHaveBeenCalledTimes(1);
+    hasBearerAuthorizationMock.mockReturnValue(true);
+    authenticateBearerForPermissionsMock.mockResolvedValueOnce(Response.json({}, { status: 403 }));
+    expect((await withApiRoute(request(), options, handler)).status).toBe(403);
+    expect(authenticateBearerForPermissionsMock).toHaveBeenCalledWith(expect.any(Request), ["notification:manage"]);
+    expect(requireApiSessionMock).toHaveBeenCalledTimes(1);
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
   it("applies rate limiting before auth", async () => {
     withRateLimitMock.mockResolvedValueOnce({ allowed: false, retryAfterMs: 2500, remaining: 0 });
     const handler = vi.fn(async () => Response.json({ ok: true }));

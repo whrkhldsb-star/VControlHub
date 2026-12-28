@@ -58,7 +58,7 @@ describe("authenticateBearerForPermissions", () => {
     // The proxy only checks that a session cookie looks plausible and that the CSRF pair matches; a script can
     // fake both and reach a write route with a write-scoped token, so the route must refuse it as well.
     mocks.verifyApiToken.mockResolvedValue({ userId: "u_owner", scopes: ["storage:write", "image:write"], tokenId: "tok_1", teamId: null });
-    for (const [method, path] of [["POST", "/api/servers"], ["DELETE", "/api/images/i1"], ["PATCH", "/api/images/upload"]] as const) {
+    for (const [method, path] of [["POST", "/api/api-tokens"], ["DELETE", "/api/images/list"], ["PATCH", "/api/images/upload"]] as const) {
       const result = await authenticateBearerForPermissions(request(method, path), ["storage:write", "image:write"]);
       expect(result).toBeInstanceOf(Response);
       expect((result as Response).status).toBe(403);
@@ -99,7 +99,7 @@ describe("a token on the MCP endpoint, which takes every operation as a POST", (
 
   it("refuses the multi-operation authenticator on a path the bearer policy does not open to a token's POST", async () => {
     mocks.verifyApiToken.mockResolvedValue({ userId: "u_owner", scopes: ["command:create"], tokenId: "tok_1", teamId: null });
-    const result = await authenticateBearerForOperations(mcpRequest("/api/commands"), ["command:create"]);
+    const result = await authenticateBearerForOperations(mcpRequest("/api/commands/review"), ["command:create"]);
     expect((result as Response).status).toBe(403);
     expect(mocks.verifyApiToken).not.toHaveBeenCalled();
     // The REST authenticator keeps refusing a read permission on the endpoint's POST.
