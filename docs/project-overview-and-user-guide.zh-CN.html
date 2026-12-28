@@ -2399,6 +2399,7 @@ sudo npm run admin:reset-2fa -- 账号名
 </tr>
 </tbody>
 </table></div>
+<p>远程下载通过 <code>POST /api/downloads</code> 创建，需要 <code>storage:write</code>。用 <code>retryTaskId</code> 重试已有任务还需要 <code>storage:read</code>，取消任务或删除记录需要同时具备 <code>storage:write</code> 和 <code>storage:delete</code>。平台还会核对目标服务器和目录授权。</p>
 <p>个人令牌可委托的范围由平台统一维护。系统配置、平台级账号管理、签发新令牌、审批命令和运行 Playbook 等操作需要使用相应的网页入口。WebDAV 的客户端配置见<a href="#files">文件管理</a>。<a href="../src/lib/auth/api-token-scopes.ts">令牌权限清单</a></p>
 <h4>选择命令审批方式</h4>
 <p>需要提交并直接执行命令时，同时勾选 <code>command:create</code> 和 <code>command:execute</code>。只有提交权限时，每条命令都进入审批中心。勾选“AI 运维（MCP）”会一次选中 <code>server:read</code>、<code>command:read</code>、<code>command:create</code> 和 <code>task:read</code>。再勾选“允许直接执行命令”即可选择审批方式。</p>

@@ -25,6 +25,7 @@ const additionalPermissions: Record<string, string[]> = {
   "POST /api/scheduled-tasks": ["command:read"],
   "PATCH /api/scheduled-tasks": ["command:read"],
   "DELETE /api/scheduled-tasks": ["command:read"],
+  "DELETE /api/downloads": ["storage:delete"],
   "PATCH /api/files/[id]": ["storage:read"],
   "POST /api/files/[id]/versions/[versionId]/restore": ["storage:read"],
   "POST /api/files/compress": ["storage:read"],

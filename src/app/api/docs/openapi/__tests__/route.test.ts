@@ -77,6 +77,8 @@ describe("GET /api/docs/openapi", () => {
     const { paths } = await (await GET(new Request("http://local/api/docs/openapi"))).json();
     const scopes = "x-vcontrolhub-token-scope-groups";
     expect(paths["/tickets/{id}"].post[scopes]).toEqual([["ticket:create", "ticket:manage"]]);
+    expect(paths["/downloads"].post[scopes]).toEqual([["storage:write"]]);
+    expect(paths["/downloads"].delete[scopes]).toEqual([["storage:write"], ["storage:delete"]]);
     expect(paths["/images/upload/{id}/complete"].post[scopes]).toEqual([["image:write"], ["storage:write"]]);
     expect(paths["/images/publish-from-storage"].post[scopes]).toEqual([["image:write"], ["read", "storage:read"]]);
     expect(paths["/files/operations"].post[scopes]).toEqual([["storage:write", "storage:delete"], ["read", "storage:read", "storage:delete"]]);

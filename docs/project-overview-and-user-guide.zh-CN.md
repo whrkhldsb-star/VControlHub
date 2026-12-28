@@ -1764,6 +1764,8 @@ sudo npm run admin:reset-2fa -- 账号名
 | 监控与管理 | `health:read` 查看健康监控，`audit:read` 查看审计，`cost:read`、`cost:manage` 查看或管理成本，`notification:manage` 管理通知和允许的告警操作 |
 | 客户与工单 | `team:read` 查看客户，`user:read` 查看成员和当前有效的公告，`ticket:read`、`ticket:create`、`ticket:manage` 查看、提交或处理工单。`ticket:manage` 还可查询 ITSM 事件、确认已送达或重新投递 |
 
+远程下载通过 `POST /api/downloads` 创建，需要 `storage:write`。用 `retryTaskId` 重试已有任务还需要 `storage:read`，取消任务或删除记录需要同时具备 `storage:write` 和 `storage:delete`。平台还会核对目标服务器和目录授权。
+
 个人令牌可委托的范围由平台统一维护。系统配置、平台级账号管理、签发新令牌、审批命令和运行 Playbook 等操作需要使用相应的网页入口。WebDAV 的客户端配置见[文件管理](#files)。[令牌权限清单](../src/lib/auth/api-token-scopes.ts)
 
 #### 选择命令审批方式
