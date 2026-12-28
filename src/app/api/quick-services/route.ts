@@ -17,6 +17,7 @@ const installSchema = z.object({
 import { checkPort } from "@/lib/quick-service/service";
 import { AppError, ConflictError } from "@/lib/errors";
 import { withApiRoute } from "@/lib/auth/api-guard";
+import { verifiedBearerTokenId } from "@/lib/auth/bearer-token";
 import { GENERAL_WRITE_LIMIT, GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
 import { mayUseHubHostDocker } from "@/lib/docker/hub-host-access";
 import { authorizeDockerServer } from "@/lib/docker/target";
@@ -83,7 +84,7 @@ export async function POST(request: Request) {
       }
     }
     const result = await queueQuickServiceInstall({
-      userId: session.userId, template, customPort, revision: body.revision, remote,
+      userId: session.userId, apiTokenId: verifiedBearerTokenId(session), template, customPort, revision: body.revision, remote,
     });
     return jsonResponse(result, { status: 202 });
   });

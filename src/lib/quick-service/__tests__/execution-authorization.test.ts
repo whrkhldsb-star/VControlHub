@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
-const state = vi.hoisted(() => ({ load: vi.fn(), server: vi.fn() }));
+const state = vi.hoisted(() => ({ load: vi.fn(), server: vi.fn(), token: vi.fn(), policy: vi.fn() }));
 const { jobOwner } = vi.hoisted(() => ({ jobOwner: (load: (userId: string, teamId?: string) => Promise<{ roles: string[] } | null>) =>
   async (userId: string, teamId: string | null | undefined) => {
     if (teamId) return load(userId, teamId);
@@ -7,7 +7,8 @@ const { jobOwner } = vi.hoisted(() => ({ jobOwner: (load: (userId: string, teamI
     return account && account.roles.includes("admin") ? { ...account, currentTeamId: null } : account;
   } }));
 vi.mock("@/lib/auth/owner-session", () => ({ loadApiTokenOwnerSession: state.load, loadJobOwnerSession: jobOwner(state.load) }));
-vi.mock("@/lib/db", () => ({ prisma: { server: { findFirst: state.server } } }));
+vi.mock("@/lib/db", () => ({ prisma: { server: { findFirst: state.server }, apiToken: { findFirst: state.token } } }));
+vi.mock("@/lib/command/approval-policy-settings", () => ({ getScopedApprovalPolicies: state.policy }));
 import { assertQuickServiceExecutionAuthorized } from "../execution-authorization";
 import { t } from "@/lib/i18n/service-translations";
 
@@ -20,6 +21,28 @@ it("checks live account, workspace permission and node access before execution",
   expect(state.load).toHaveBeenNthCalledWith(2, "requester", "team");
   expect(state.server).toHaveBeenCalledWith(expect.objectContaining({ where: { AND: [expect.objectContaining({ enabled: true }), expect.any(Object)] } }));
 });
+it.each(["active", "revoked", "approval", "owner", "execution", "target"])("rechecks a token, the owner's grants and live target policy (%s)", async reason => {
+  state.load.mockResolvedValue({ ...actor, roles: [reason === "owner" ? "operator" : "admin"], permissions: ["docker:manage", "command:execute"] });
+  state.token.mockResolvedValueOnce(reason === "revoked" ? null : {
+    approvalMode: reason === "approval" ? "always" : "never",
+    scopes: reason === "execution" ? ["docker:manage"] : ["docker:manage", "command:execute"],
+  });
+  state.policy.mockResolvedValue({ policies: { commandApprovalPolicy: reason === "target" ? "high_risk" : "never" }, degraded: false });
+  const result = assertQuickServiceExecutionAuthorized({ createdBy: actor.userId, teamId: "team", apiTokenId: "credential" }, {
+    action: "update", instanceKey: "node", serverId: "node", endpointFingerprint: quickServiceEndpointFingerprint(endpoint),
+  });
+  if (reason === "active") {
+    await expect(result).resolves.toMatchObject({ kind: "remote", serverId: "node" });
+    expect(state.policy).toHaveBeenCalledWith({ serverIds: ["node"], fresh: true });
+    expect(JSON.stringify(state.server.mock.calls)).toContain('"canManage":true');
+  } else {
+    await expect(result).rejects.toMatchObject({ status: 403 });
+  }
+  expect(state.token).toHaveBeenCalledWith(expect.objectContaining({
+    where: expect.objectContaining({ id: "credential", createdBy: actor.userId, teamId: "team", revokedAt: null }),
+  }));
+});
+
 it("requires a fresh submission for a remote legacy job without an endpoint", async () => {
   await expect(assertQuickServiceExecutionAuthorized({ createdBy: actor.userId, teamId: "team" }, { action: "update", instanceKey: "node", serverId: "node" })).rejects.toThrow(t("backend.command.connectionChanged"));
 });

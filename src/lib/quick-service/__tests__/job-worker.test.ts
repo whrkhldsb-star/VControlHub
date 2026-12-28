@@ -147,6 +147,20 @@ describe("QuickService lifecycle job worker observability", () => {
     mocks.failJob.mockResolvedValue({ count: 1 });
   });
 
+  it("retains the token binding through dispatch, and rejects malformed bindings", async () => {
+    const { assertQuickServiceExecutionAuthorized } = await import("../execution-authorization");
+    const payload = { action: "start", slug: "alist", instanceKey: "node", serverId: "node", apiTokenId: "token" };
+    mocks.claimNextJob.mockResolvedValueOnce({ id: "start", createdBy: "u1", payload });
+    await runQuickServiceJobWorkerOnce();
+    expect(assertQuickServiceExecutionAuthorized).toHaveBeenCalledWith(expect.objectContaining({ apiTokenId: "token" }), expect.objectContaining(payload));
+    expect(quickService.startService).toHaveBeenCalledWith("alist", "node", expect.objectContaining({ apiTokenId: "token" }));
+
+    mocks.claimNextJob.mockResolvedValueOnce({ id: "invalid", createdBy: "u1", payload: { ...payload, apiTokenId: null } });
+    await runQuickServiceJobWorkerOnce();
+    expect(quickService.startService).toHaveBeenCalledOnce();
+    expect(mocks.failJob).toHaveBeenCalled();
+  });
+
   it("installs as the user who queued the install", async () => {
     // The worker left the user out: the service was saved without a
     // creator and its "installed" notification had nobody to go to.

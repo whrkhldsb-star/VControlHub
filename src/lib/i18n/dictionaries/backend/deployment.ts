@@ -29,6 +29,7 @@ export const zh: Record<string, string> = {
   "backend.appSource.syncInProgress": "应用源正在同步中，请等待本次同步结束后再试",
 
   "backend.docker.hubHostRequiresPlatformManager": "宿主机 Docker 由平台共享，需平台管理员权限；请选择本客户的服务器",
+  "backend.docker.tokenNeedsUnattended": "直接修改 Docker 资源要求令牌和目标服务器的命令策略均允许免审批执行。",
   "backend.docker.composeNoContainers": "Compose 项目“{project}”中没有找到容器",
   "backend.docker.composeUnsupportedAction": "不支持的 Compose 操作：{action}",
   "backend.docker.composeCliMissing": "这台主机没有安装 Docker Compose（找不到 docker compose 插件，也找不到 docker-compose 命令）。启动项目、连同数据卷一起停用项目都需要它读取项目的 Compose 配置：请在该主机上安装 Docker Compose 插件（docker-compose-plugin）或 docker-compose 后重试。",
@@ -146,6 +147,7 @@ export const en: Record<string, string> = {
   "backend.appSource.syncInProgress": "An app source sync is already running; wait for it to finish",
 
   "backend.docker.hubHostRequiresPlatformManager": "The hub host's Docker is shared platform infrastructure and requires platform-manager permission; pick one of your customer's servers instead",
+  "backend.docker.tokenNeedsUnattended": "Direct Docker changes require both the token and the target server's command policy to allow execution without approval.",
   "backend.docker.composeNoContainers": "No containers were found for Compose project “{project}”",
   "backend.docker.composeUnsupportedAction":
     "Unsupported Compose action: {action}",

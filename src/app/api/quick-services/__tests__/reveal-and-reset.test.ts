@@ -6,6 +6,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   requireApiPermission: vi.fn(),
+  verifyApiToken: vi.fn(),
+  loadApiTokenOwnerSession: vi.fn(),
   readInstallReveal: vi.fn(),
   acknowledgeInstallReveal: vi.fn(),
   enqueueQuickServiceJob: vi.fn(),
@@ -13,6 +15,10 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/auth/require-api-permission", () => ({ requireApiPermission: mocks.requireApiPermission }));
+vi.mock("@/lib/auth/api-token-verification", async original => ({
+  ...await original<typeof import("@/lib/auth/api-token-verification")>(), verifyApiToken: mocks.verifyApiToken,
+}));
+vi.mock("@/lib/auth/owner-session", () => ({ loadApiTokenOwnerSession: mocks.loadApiTokenOwnerSession }));
 vi.mock("@/lib/quick-service/install-reveal", () => ({
   readInstallReveal: mocks.readInstallReveal,
   acknowledgeInstallReveal: mocks.acknowledgeInstallReveal,
@@ -39,6 +45,23 @@ beforeEach(() => {
 });
 
 describe("PATCH /api/quick-services/[slug] · reveal", () => {
+  it.each(["reveal", "reveal_ack", "reset_credentials"])("reserves %s for an interactive operator", async action => {
+    mocks.verifyApiToken.mockResolvedValueOnce({
+      userId: "u1", teamId: "team", tokenId: "token", scopes: ["docker:manage", "command:execute"], approvalMode: "never",
+    });
+    mocks.loadApiTokenOwnerSession.mockResolvedValueOnce({ userId: "u1", currentTeamId: "team", roles: ["admin"] });
+    const request = new Request("http://local/api/quick-services/minio", {
+      method: "PATCH", headers: { authorization: "Bearer whr_operator", "content-type": "application/json" },
+      body: JSON.stringify({ action, serverId: "node", ref: REF }),
+    });
+    const response = await route.PATCH(request, { params: Promise.resolve({ slug: "minio" }) });
+    expect(response.status).toBe(403);
+    expect(mocks.loadApiTokenOwnerSession).toHaveBeenCalledWith("u1", "team");
+    expect(mocks.readInstallReveal).not.toHaveBeenCalled();
+    expect(mocks.acknowledgeInstallReveal).not.toHaveBeenCalled();
+    expect(mocks.enqueueQuickServiceJob).not.toHaveBeenCalled();
+  });
+
   it("shows the details with their expiry and does not use them up", async () => {
     mocks.readInstallReveal.mockResolvedValue({ notice, expiresAt: new Date("2026-12-09T10:00:00.000Z") });
     const first = await patch("minio", { action: "reveal", ref: REF });

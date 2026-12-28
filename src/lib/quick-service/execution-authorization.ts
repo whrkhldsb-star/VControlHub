@@ -1,8 +1,10 @@
 import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { loadApiTokenOwnerSession, loadJobOwnerSession } from "@/lib/auth/owner-session";
 import { sessionHasPermission } from "@/lib/auth/authorization";
+import { jobTokenSession } from "@/lib/auth/job-token-session";
 import { isGlobalTeamManager, serverTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
+import { dockerServerAllowsUnattended } from "@/lib/docker/service";
 import { ForbiddenError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { SSH_ENDPOINT_IDENTITY_SELECT, type SshEndpointIdentity } from "@/lib/ssh/server-connection-select";
@@ -12,6 +14,7 @@ import { quickServiceCapability, quickServiceEndpointFingerprint, quickServiceRe
 
 export type QuickServiceRequester = {
   createdBy?: string | null;
+  apiTokenId?: string;
   teamId?: string | null;
   expectedEndpoint?: SshEndpointIdentity;
   /** The queued job attempt running the operation: its destructive steps and writes are fenced on this lease. */
@@ -38,12 +41,15 @@ async function assertTargetAuthorized(job: QuickServiceRequester, target: QuickS
   if (!account) throw denied("backend.quickService.requesterDisabled", job);
   const global = isGlobalTeamManager(account);
   // The job's customer, not the one an administrator has selected now.
-  const session = global || job.teamId ? await loadJobOwnerSession(job.createdBy, job.teamId) : null;
+  const owner = global || job.teamId ? await loadJobOwnerSession(job.createdBy, job.teamId) : null;
+  const session = owner && job.apiTokenId
+    ? await jobTokenSession(owner, job.apiTokenId, "docker:manage", { requireUnattended: true })
+    : owner;
   if (!session || !sessionHasPermission(session, "docker:manage")) {
     throw denied("backend.quickService.permissionRevoked", job);
   }
   if (target.kind === "local") {
-    if (!global) throw denied("backend.quickService.platformRequired", job);
+    if (!global || job.apiTokenId) throw denied("backend.quickService.platformRequired", job);
     return target;
   }
   const server = await prisma.server.findFirst({
@@ -51,6 +57,9 @@ async function assertTargetAuthorized(job: QuickServiceRequester, target: QuickS
     select: { teamId: true, ...SSH_ENDPOINT_IDENTITY_SELECT },
   });
   if (!server) throw denied("backend.quickService.targetInaccessible", job);
+  if (job.apiTokenId && (action === "reset_credentials" || !await dockerServerAllowsUnattended(target.serverId))) {
+    throw denied("backend.docker.tokenNeedsUnattended", job);
+  }
   const { teamId, ...endpoint } = server;
   return { ...target, expectedTeamId: teamId, endpoint };
 }

@@ -7,10 +7,11 @@ import { enqueueQuickServiceJob } from "@/lib/quick-service/job-worker";
 import { HUB_HOST_INSTANCE_KEY } from "@/lib/job/quick-service-target";
 import { authorizeDockerServer } from "@/lib/docker/target";
 import { withApiRoute } from "@/lib/auth/api-guard";
+import { verifiedBearerTokenId } from "@/lib/auth/bearer-token";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { acknowledgeInstallReveal, readInstallReveal } from "@/lib/quick-service/install-reveal";
 import { supportsCredentialReset } from "@/lib/quick-service/credential-reset";
-import { ValidationError } from "@/lib/errors";
+import { ForbiddenError, ValidationError } from "@/lib/errors";
 import { jsonResponse } from "@/lib/http/json-response";
 
 const serviceActionSchema = z.discriminatedUnion("action", [z.object({
@@ -33,6 +34,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ sl
   return withApiRoute(request, { permission: "docker:manage", rateLimit: GENERAL_WRITE_LIMIT, bodySchema: serviceActionSchema }, async ({ session, body }) => {
     const { slug } = await params;
     const { action } = body;
+    const apiTokenId = verifiedBearerTokenId(session);
+    if (apiTokenId && (action === "reveal" || action === "reveal_ack" || action === "reset_credentials")) {
+      throw new ForbiddenError(apiCopy("apiCopy.insufficient.permissions.37e6815b"));
+    }
     const serverId = body.serverId?.trim() || "";
     const instanceKey = serverId || HUB_HOST_INSTANCE_KEY;
     // On the hub host this acts on the platform's own containers, not a customer's.
@@ -57,7 +62,11 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ sl
       title: t("backend.quick-service.job.action", { action, slug, instance: instanceKey }),
       teamId: remote?.expectedTeamId ?? null,
       createdBy: session.userId,
-      payload: { ...(remote && { endpointFingerprint: quickServiceEndpointFingerprint(remote.endpoint) }), action, slug, instanceKey, serverId: serverId || null },
+      payload: {
+        ...(apiTokenId && { apiTokenId }),
+        ...(remote && { endpointFingerprint: quickServiceEndpointFingerprint(remote.endpoint) }),
+        action, slug, instanceKey, serverId: serverId || null,
+      },
     });
     if (action === "reset_credentials" && !reused) {
       // The current sign-in details stop working: worth a warning in the audit trail.
@@ -79,6 +88,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ s
   return withApiRoute(request, { permission: "docker:manage", rateLimit: GENERAL_WRITE_LIMIT, errorMessage: apiCopy("apiCopy.uninstall.failed.ecbcb52b"), bodySchema: uninstallSchema }, async ({ session, body }) => {
     const { slug } = await params;
     const deleteVolumes = body?.deleteVolumes === true;
+    const apiTokenId = verifiedBearerTokenId(session);
     const serverId = body?.serverId?.trim() || "";
     const instanceKey = serverId || HUB_HOST_INSTANCE_KEY;
     // On the hub host this removes a platform container, and with deleteVolumes host paths under /opt or /srv.
@@ -93,7 +103,11 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ s
       title: t("backend.quick-service.job.uninstall", { slug, instance: instanceKey }),
       teamId: remote?.expectedTeamId ?? null,
       createdBy: session.userId,
-      payload: { ...(remote && { endpointFingerprint: quickServiceEndpointFingerprint(remote.endpoint) }), action: "uninstall", slug, deleteVolumes, instanceKey, serverId: serverId || null },
+      payload: {
+        ...(apiTokenId && { apiTokenId }),
+        ...(remote && { endpointFingerprint: quickServiceEndpointFingerprint(remote.endpoint) }),
+        action: "uninstall", slug, deleteVolumes, instanceKey, serverId: serverId || null,
+      },
     });
     await auditUserAction(session.userId, "quick_service.uninstall", { slug, instanceKey, serverId: serverId || null }, undefined, remote?.expectedTeamId ?? null);
     return jsonResponse({

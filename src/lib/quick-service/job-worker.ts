@@ -80,6 +80,7 @@ export async function enqueueQuickServiceJob(input: {
   function reuse(active: NonNullable<Awaited<ReturnType<typeof findActiveQuickServiceJob>>>) {
     const { job: activeJob, operation: activePayload } = active;
     const sameOperation = (input.teamId ?? null) === (activeJob.teamId ?? null)
+      && activePayload.apiTokenId === input.payload.apiTokenId
       && activePayload.endpointFingerprint === input.payload.endpointFingerprint
       && activePayload.action === input.payload.action
       && (activePayload.action !== "uninstall"
@@ -148,7 +149,8 @@ async function executeAuthorizedQuickServiceJob({ job, claim, signal, reportProg
   // on the same service elsewhere.
   const lease: QuickServiceLease = { jobId: claim.id, workerId: claim.workerId, attempts: claim.attempts, signal };
 
-  const target = await assertQuickServiceExecutionAuthorized({ ...job, lease }, payload);
+  const actor = { ...job, lease, apiTokenId: payload.apiTokenId };
+  const target = await assertQuickServiceExecutionAuthorized(actor, payload);
   const { slug } = payload;
   await progress(encodeStructuredMessage({ code: `backend.stored.progress.qsPrepare.${payload.action}`, params: { slug } }));
 
@@ -180,7 +182,7 @@ async function executeAuthorizedQuickServiceJob({ job, claim, signal, reportProg
     };
   }
 
-  const requester = { ...job, expectedEndpoint: target.kind === "remote" ? target.endpoint : undefined, lease };
+  const requester = { ...actor, expectedEndpoint: target.kind === "remote" ? target.endpoint : undefined };
   if (payload.action === "start") {
     await progress(encodeStructuredMessage({ code: "backend.stored.progress.qsStart", params: { slug } }));
     await startService(payload.slug, payload.instanceKey ?? HUB_HOST_INSTANCE_KEY, requester);

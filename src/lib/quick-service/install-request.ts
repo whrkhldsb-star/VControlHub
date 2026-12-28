@@ -29,6 +29,7 @@ export async function resolveInstallTemplate(slug: string, reviewedRevision?: st
 
 export async function queueQuickServiceInstall(input: {
   userId: string;
+  apiTokenId?: string | null;
   template: ServiceTemplate;
   revision?: string;
   customPort?: number;
@@ -53,6 +54,7 @@ export async function queueQuickServiceInstall(input: {
     teamId,
     createdBy: userId,
     payload: {
+      ...(input.apiTokenId && { apiTokenId: input.apiTokenId }),
       ...(remote && { endpointFingerprint: quickServiceEndpointFingerprint(remote.endpoint) }),
       action: "install",
       slug: template.slug,

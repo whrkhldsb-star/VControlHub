@@ -28,7 +28,10 @@ type QuickServiceExistingJobPayload = {
   deleteVolumes?: boolean;
 };
 
-export type QuickServiceJobPayload = (QuickServiceInstallJobPayload | QuickServiceExistingJobPayload) & { endpointFingerprint?: string };
+export type QuickServiceJobPayload = (QuickServiceInstallJobPayload | QuickServiceExistingJobPayload) & {
+  apiTokenId?: string;
+  endpointFingerprint?: string;
+};
 
 export function queuedPayload(payload: QuickServiceJobPayload) {
   if (payload.action !== "install") return toJsonValue(payload);
@@ -61,7 +64,10 @@ function parseNotes(value: unknown): string[] | undefined {
 export function parseOperation(payload: Prisma.JsonObject) {
   const action = parseString(payload.action, "action");
   const slug = parseString(payload.slug, "service identifier");
-  const endpoint = payload.endpointFingerprint === undefined ? {} : { endpointFingerprint: parseString(payload.endpointFingerprint, "endpoint fingerprint") };
+  const binding = {
+    ...(payload.endpointFingerprint !== undefined && { endpointFingerprint: parseString(payload.endpointFingerprint, "endpoint fingerprint") }),
+    ...(payload.apiTokenId !== undefined && { apiTokenId: parseString(payload.apiTokenId, "API token id") }),
+  };
 
   const instanceKey = typeof payload.instanceKey === "string" && payload.instanceKey.trim()
     ? payload.instanceKey.trim()
@@ -71,7 +77,7 @@ export function parseOperation(payload: Prisma.JsonObject) {
   if (action === "install") {
     const customPort = typeof payload.customPort === "number" && Number.isInteger(payload.customPort) ? payload.customPort : undefined;
     return {
-      ...endpoint,
+      ...binding,
       action,
       slug,
       ...(typeof payload.revision === "string" && { revision: payload.revision }),
@@ -83,7 +89,7 @@ export function parseOperation(payload: Prisma.JsonObject) {
 
   if (action === "start" || action === "stop" || action === "sync" || action === "update" || action === "reset_credentials" || action === "uninstall") {
     return {
-      ...endpoint,
+      ...binding,
       action,
       slug,
       instanceKey,
