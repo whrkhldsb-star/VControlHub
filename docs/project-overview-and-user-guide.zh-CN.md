@@ -1409,7 +1409,7 @@ AI 自己执行的命令，结果就显示在对话的卡片里：停留在 AI �
 
 | 工具组 | 操作 | 网页助手能完成的事项 |
 | --- | --- | --- |
-| `servers` | `list`、`status`、`logs`、`traffic` | 查询服务器、资源状态和日志，按时段汇总出入站平均速率、样本数和最新采样 |
+| `servers` | `list`、`status`、`logs`、`traffic` | 按名称、地址或 ID 查找服务器。用 `list` 的 `includeMetrics: true` 读取最近采样，`status` 实时探测。可查询日志和分时段流量 |
 | `services` | `list`、`log`、`status`、`restart` | 查询服务状态和脱敏日志，提出重启服务。默认先列需要留意的和已关注的服务，最多 60 个 |
 | `commands` | `templates`、`run`、`result` | 查询模板、提出命令，按申请 ID 查看状态及有权读取的脱敏输出。输出可能隐藏或截断 |
 | `tasks` | `list` | 在最近 50 项可见任务中查询命令、计划执行、部署和 Hub 备份，可按状态筛选。用返回的 `commandRequestId` 查询命令结果 |
@@ -1814,14 +1814,16 @@ claude mcp add --transport http vcontrolhub https://<平台地址>/api/mcp --hea
 ```
 
 ```json
-{"name":"api","arguments":{"action":"list","input":{"search":"tickets","method":"GET"}}}
+{"name":"api","arguments":{"action":"list","input":{"search":"tickets","method":"GET","details":true}}}
 ```
 
 ```json
 {"name":"api","arguments":{"action":"call","input":{"method":"GET","path":"/api/tickets/[id]","params":{"id":"ticket_123"}}}}
 ```
 
-`api.list` 可按路径或权限名称搜索，返回 `operations`、`total` 和 `nextOffset`。继续查找时把 `nextOffset` 传给 `offset`。仅 `callable: true` 的条目支持 `api.call`。保留原路径模板，用 `params` 填写动态段，用 `query` 传查询参数，写入时可用 `body` 传 JSON 对象。文件流、二进制上传和下载等请直接使用对应 REST 接口。目标资源和请求体由具体接口再次校验。
+`api.list` 可按路径或权限名称搜索，返回 `operations`、`total` 和 `nextOffset`。继续查找时把 `nextOffset` 传给 `offset`。传入 `details: true` 可查看 `inputHint`，其中列出路径参数和能从接口定义中提取的查询、请求体字段，带 `?` 的字段可选。OpenAPI 的 `x-vcontrolhub-token-input-hint` 提供相同提示。
+
+仅 `callable: true` 的条目支持 `api.call`。保留原路径模板，用 `params` 填写动态段，用 `query` 传查询参数，写入时可用 `body` 传 JSON 对象。目标资源、字段组合和取值由具体接口再次校验。结果中的 `status` 是 HTTP 状态码，`data` 是接口返回的 JSON。请求和响应各限 256 KiB。文件流、二进制上传和下载等请直接使用对应 REST 接口。
 
 Linux 服务器用登录 shell 执行命令。Windows 服务器通过 Agent 执行一行 `cmd.exe` 命令，PowerShell 脚本以 `#!powershell` 为首行，后续脚本按原样填写。重试同一命令或服务变更时可复用 `idempotencyKey`。收到 `waitingForApproval: true` 时，打开返回的 `url` 处理审批，然后用 `commands.result` 查询结果。
 

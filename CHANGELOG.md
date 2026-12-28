@@ -4,6 +4,10 @@ All notable changes to VControlHub are documented here. Versions follow Semantic
 
 ## [Unreleased]
 
+- **Personal API tokens** have three command review modes. The new database migration sets existing tokens to high-risk review. The owner's live permissions and target policy still apply.
+- **API and MCP** share a scoped REST directory. MCP groups operations under servers, services, commands, tasks and api. Older clients can still call individual tools. The server list and status are now also available through REST.
+- **Web chat** uses the same grouped operations for server work. Manual, automatic and time-limited full automation control when changes require confirmation. Ordinary conversation can proceed without a server.
+
 ## [0.4.0] - Release candidate
 
 ### Upgrading from 0.3.0
