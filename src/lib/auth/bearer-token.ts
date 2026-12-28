@@ -57,6 +57,12 @@ export function verifiedBearerToken(session: object): BearerTokenIdentity | null
   return verifiedBearerTokens.get(session) ?? null;
 }
 
+/** Only public identifiers belong in audit records. */
+export function tokenAuditDetail(session: object): Record<string, string> {
+  const token = verifiedBearerToken(session);
+  return token ? { tokenId: token.id, tokenName: token.name, tokenPrefix: token.tokenPrefix, tokenSuffix: token.tokenSuffix } : {};
+}
+
 const SAFE_TOKEN_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 function requestPathname(request: Request): string {
@@ -86,9 +92,8 @@ function tokenGrants({ scopes, owner }: VerifiedBearer, permission: Permission):
 /**
  * The permissions one operation may use of those `grants`, or null when it grants none of the required ones.
  * A read permission never authorises a state-changing operation made with a token. Some handlers that write (a
- * ticket comment, cancelling one's own file job) accept a read permission for signed-in users, and the proxy's
- * "tokens are GET-only" rule only checks that a session cookie looks plausible, which a script can fake. Without
- * this, a leaked default read-only token could post and cancel as its owner.
+ * ticket comment, cancelling one's own file job) accept a read permission for signed-in users. The route
+ * allowlist and this check both apply before a token can write.
  */
 function operationPermissions(grants: (permission: Permission) => boolean, operation: BearerOperation): Permission[] | null {
   const required = [...new Set(operation.required)].filter(

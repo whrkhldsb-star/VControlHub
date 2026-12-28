@@ -4,7 +4,7 @@
  */
 import { z } from "zod";
 import { auditUserAction } from "@/lib/auth/audit-log";
-import { tokenAuditDetail } from "@/lib/command/person-submission";
+import { tokenAuditDetail } from "@/lib/auth/bearer-token";
 import { COMMAND_REASON_MAX_LENGTH, COMMAND_TITLE_MAX_LENGTH } from "@/lib/command/schema";
 import { cancelCommandRequest } from "@/lib/command/service";
 import { NotFoundError } from "@/lib/errors";
@@ -31,16 +31,16 @@ const runCommand = defineTool({
     "present), as an SSH session would. Windows servers run it through the VControlHub Agent: as one line of cmd.exe, or",
     "as a PowerShell script when the command's first line is #!powershell. Write the script below that line as you would",
     "in a .ps1 file, on as many lines as it takes and with no quoting for cmd.exe; it ends with exit code 1 when its last",
-    "statement failed, or with the code of exit. For a server's services use list_services, read_service_log and",
-    "change_service instead: no command to write. Returns the request id, status, waitingForApproval,",
+    "statement failed, or with the code of exit. For a server's services use services (list), services (log) and",
+    "services (change) instead: no command to write. Returns the request id, status, waitingForApproval,",
     "riskLevel and the request's URL in the website (send the owner there to approve it). With waitSeconds (0-60,",
     "default 30) it waits for the command to finish and includes per target the status, exit code and the newest",
     "16 KiB of stdout and 8 KiB of stderr (stdoutTruncated/stderrTruncated say when the start was cut). A request that",
-    "waits for approval returns at once. Later, read it with get_command_result; stop it with cancel_command. At most",
+    "waits for approval returns at once. Later, read it with commands (result); stop it with commands (cancel). At most",
     "20 commands per minute; pass the same idempotencyKey when retrying a call so the command is never filed twice.",
   ].join(" "),
   input: z.object({
-    servers: z.array(serverReference).min(1).max(MAX_TARGETS).describe("Target servers: ids or exact names from list_servers."),
+    servers: z.array(serverReference).min(1).max(MAX_TARGETS).describe("Target servers: ids or exact names from servers (list)."),
     command: z.string().max(10_000).regex(/\S/, "Command is required").describe("The command to run on every target: a command line, a shell script on Linux, or on Windows a PowerShell script below the line #!powershell."),
     title: z.string().trim().min(1).max(COMMAND_TITLE_MAX_LENGTH).optional()
       .describe("Short label for approval lists and notifications. Do not repeat the command or any secret in it."),
@@ -69,7 +69,7 @@ const runCommand = defineTool({
 const getCommandResult = defineTool({
   name: "get_command_result",
   description: [
-    "Read one command request by id (as run_command or get_server_status returned it): its status, whether it waits",
+    "Read one command request by id (as commands (run) or servers (status) returned it): its status, whether it waits",
     "for approval, its risk level and the URL of the request in the website, and per target the server, status, exit",
     "code, start and finish time and the newest 16 KiB of stdout and 8 KiB of stderr as stored (masked when the owner",
     "masks output; stdoutTruncated/stderrTruncated say when the start was cut). Only requests of this token's customer,",

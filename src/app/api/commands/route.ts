@@ -4,7 +4,8 @@ import { createCommandSchema, MAX_PUBLIC_COMMAND_TARGETS } from "@/lib/command/s
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { REMOTE_ACTION_LIMIT } from "@/lib/http/rate-limit-presets";
 import { auditUserAction } from "@/lib/auth/audit-log";
-import { submitPersonCommand, tokenAuditDetail } from "@/lib/command/person-submission";
+import { tokenAuditDetail } from "@/lib/auth/bearer-token";
+import { submitPersonCommand } from "@/lib/command/person-submission";
 import { jsonResponse } from "@/lib/http/json-response";
 
 export const dynamic = "force-dynamic";
