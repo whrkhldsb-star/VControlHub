@@ -3,7 +3,10 @@ import { z } from "zod";
 import { auditUserAction } from "@/lib/auth/audit-log";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { apiError } from "@/lib/http/api-error";
-import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
+import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
+import { serverStatusSummary } from "@/lib/operations/server-inventory";
+import { getServerInventory } from "@/lib/server/inventory";
+import { commandRequestHref } from "@/lib/ui/deep-links";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { serverT } from "@/lib/i18n/server-locale";
 import { findManagedProfile } from "@/lib/server/profile-management";
@@ -12,6 +15,18 @@ import { describeServerDeletionBlockers } from "@/lib/server/service-deletion-im
 import { profileFailure, refreshProfiles, serverIdFrom, type ServerContext } from "../mutation";
 import { profileBilling, profileChanges, profileSchema } from "../profile-input";
 import { jsonResponse } from "@/lib/http/json-response";
+
+export async function GET(request: Request, context: ServerContext) {
+  return withApiRoute(request, {
+    permission: "server:read", optionalTokenPermissions: ["command:read"], rateLimit: GENERAL_READ_LIMIT,
+  }, async ({ session }) => {
+    const serverId = await serverIdFrom(context);
+    const { servers } = await getServerInventory(session, { serverId });
+    const server = servers[0];
+    if (!server || server.id !== serverId) return apiError(404, apiCopy("apiCopy.server.not.found.d7783f94"), "NOT_FOUND");
+    return jsonResponse({ server: await serverStatusSummary(session, server, commandRequestHref) });
+  });
+}
 
 export async function PATCH(request: Request, context: ServerContext) {
   return withApiRoute(request, {

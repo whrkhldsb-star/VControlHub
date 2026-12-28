@@ -12,6 +12,7 @@ The managed `Server` and its endpoint, credentials, customer, lifecycle, Agent i
 | `service-profiles.ts`, `service-profiles-windows.ts`, `service-internals.ts` | Profile changes, endpoint validation, credential handling and preflight |
 | `profile-audit.ts` | What a profile save changed, as its audit entry records it |
 | `team-access.ts`, `service-profile-includes.ts` | Capability checks, scoped profile reads and endpoint predicates |
+| `inventory.ts`, `../operations/server-inventory.ts` | The scoped fleet query and its field-limited REST and MCP projection. Command history requires a separate read grant. |
 | `../ssh/lifecycle-lock.ts`, `transfer.ts`, `terminal-handover.ts` | Cross-process operation locks and ownership handover |
 | `host-key-reverify.ts` | Explicit SSH host-key replacement on a profile and bound storage |
 | `agent-service.ts` | Public named exports for the host Agent |
