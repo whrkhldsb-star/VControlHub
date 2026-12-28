@@ -9,8 +9,8 @@ import { NotFoundError, ValidationError } from "@/lib/errors";
  * no `teamId` — so there is no tenant filter to pin here. The two properties
  * that matter instead:
  *
- * 1. GET is only `{ requireAuth: true }`, and the *handler* decides what the
- *    caller may see: a platform administrator gets `listAnnouncements()`
+ * 1. GET accepts a session or a token with user:read. The handler decides what
+ *    the caller may see: a platform administrator gets `listAnnouncements()`
  *    (every row, including unpublished drafts and expired notices), everyone
  *    else gets `listActiveAnnouncements()` (published + inside its window).
  *    Getting that branch backwards would leak unpublished drafts to every
@@ -124,7 +124,7 @@ describe("/api/announcements routes", () => {
       await route.POST(req("POST", { title: "t", content: "c" }));
       await route.PATCH(req("PATCH", { id: "ann_1", title: "t" }));
       await route.DELETE(req("DELETE", undefined, "https://a.test/api/announcements?id=ann_1"));
-      expect(mocks.guardCalls[0]).toEqual({ requireAuth: true });
+      expect(mocks.guardCalls[0]).toEqual({ requireAuth: true, tokenPermissions: ["user:read"] });
       expect(mocks.guardCalls.slice(1).map((o) => o.permission)).toEqual([
         "announcement:manage",
         "announcement:manage",

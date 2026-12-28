@@ -106,6 +106,7 @@ const writes: Record<string, string[]> = {
   "/api/tickets/[id]": ["POST", "PATCH"],
   "/api/tickets/[id]/timeline": ["POST"],
   "/api/tickets/sla/escalate": ["POST"],
+  "/api/itsm/events": ["POST"],
 };
 
 const dynamicWrites = Object.entries(writes)

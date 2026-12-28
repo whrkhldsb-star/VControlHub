@@ -1,5 +1,6 @@
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { withApiRoute } from "@/lib/auth/api-guard";
+import { tokenRoutePermissions } from "@/lib/auth/token-route-permissions";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { z } from "zod";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
@@ -22,7 +23,10 @@ import { jsonResponse } from "@/lib/http/json-response";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
-  return withApiRoute(request, { requireAuth: true }, async ({ session }) => {
+  return withApiRoute(request, {
+    requireAuth: true,
+    tokenPermissions: tokenRoutePermissions["/api/announcements"],
+  }, async ({ session }) => {
     const view = new URL(request.url).searchParams.get("view");
     if (view === "urgent") return jsonResponse({ announcements: await listUrgentAnnouncements(), now: Date.now() });
     if (view === "health") return jsonResponse({ announcements: await listActiveAnnouncements(new Date(), ["urgent", "warning"]) });

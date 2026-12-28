@@ -9,6 +9,7 @@ import { z } from "zod";
 
 import { auditUserAction } from "@/lib/auth/audit-log";
 import { withApiRoute } from "@/lib/auth/api-guard";
+import { tokenAuditDetail } from "@/lib/auth/bearer-token";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { reconcileDelivery } from "@/lib/itsm/service-outbound";
@@ -72,6 +73,7 @@ export async function POST(request: Request) {
       eventId: result.id,
       reconciled: body.received ? "received" : "resend",
       status: result.status,
+      ...tokenAuditDetail(session),
     }, undefined, session.currentTeamId);
     return jsonResponse(result);
   });
