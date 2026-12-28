@@ -190,8 +190,8 @@ describe("1C Full auto lasts long enough and does enough to finish a job, inside
     const at = { now: new Date("2026-12-10T06:00:00Z"), timeZone: "UTC" };
     const full = buildModeSystemPrompt("FULL_AUTO", [], at);
     expect(full).toMatch(/act as an autonomous SRE/);
-    expect(full).toMatch(/call list_servers when no server is pinned or named/);
-    expect(full).toMatch(/patch_config for a targeted edit of a standard config/);
+    expect(full).toContain("call servers.list when no server is pinned or named");
+    expect(full).toContain("config.patch for a targeted edit of a standard config");
     expect(full).toMatch(/then verify it/);
     const auto = buildModeSystemPrompt("AUTO", [], at);
     for (const prompt of [full, auto]) {

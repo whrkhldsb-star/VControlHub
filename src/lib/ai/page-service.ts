@@ -2,6 +2,7 @@ import { sessionHasPermission } from "@/lib/auth/authorization";
 import { seesAllCustomers, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { withAutomationCeiling, withDisclosablePins } from "./conversation-access";
+export { canUseHostedOperations } from "./hosted-helpers";
 
 /** A deep link outside the picker still needs both read and connect access. */
 export async function listPinnableServers(session: TeamSession, requestedId: string | null) {

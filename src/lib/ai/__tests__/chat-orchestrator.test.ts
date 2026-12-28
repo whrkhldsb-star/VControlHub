@@ -189,12 +189,13 @@ describe("createAiChatResponse", () => {
         calls++;
         if (request.tools?.length && calls <= 5) {
           const mutate = kind === "intervening mutations" && (calls === 2 || calls === 3);
-          const name = mutate ? "restart_service" : "list_backups";
+          const name = mutate ? "services" : "backups";
           // Change only JSON key order for an equivalent call. Different valid filters still count as progress.
           const status = kind === "different arguments" && calls % 2 === 0 ? "PENDING" : "COMPLETED";
           const args = mutate ? { serverId: "srv", serviceName: calls === 2 ? "alpha" : "beta", reason: "Scheduled maintenance" }
             : calls % 2 ? { type: "FILES", status } : { status, type: "FILES" };
-          const toolCall = { index: 0, id: `call-${calls}`, function: { name, arguments: JSON.stringify(args) } };
+          const callArgs = { action: mutate ? "restart" : "list", input: args };
+          const toolCall = { index: 0, id: `call-${calls}`, function: { name, arguments: JSON.stringify(callArgs) } };
           return { response: new Response(`data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [toolCall] } }] })}\n\ndata: [DONE]\n\n`), providerType: "OPENAI", startTime: Date.now() };
         }
         return { response: upstreamResponse("Final inventory"), providerType: "OPENAI", startTime: Date.now() };

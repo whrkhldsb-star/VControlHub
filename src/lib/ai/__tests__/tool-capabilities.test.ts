@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Permission, RoleKey } from "@/lib/auth/rbac";
 import { DEFAULT_APPROVAL_POLICIES } from "@/lib/settings/command-policy";
+import { resolveToolCall } from "@/lib/operations/tool-groups";
 
 vi.mock("@/lib/db", () => ({ prisma: {} }));
 
@@ -42,7 +43,10 @@ function confirmation(tool: HostedTool): string {
 }
 
 const allCustomers = { userId: "admin", roles: ["admin"] as RoleKey[], currentTeamId: null };
-const offeredNames = new Set(getOpenAIToolsFormat("FULL_AUTO").map((entry) => entry.function.name));
+const offeredNames = new Set(getOpenAIToolsFormat("FULL_AUTO").flatMap(({ function: tool }) => {
+  const properties = tool.parameters.properties as { action: { enum: string[] } };
+  return properties.action.enum.map((action) => resolveToolCall(tool.name, { action })?.name);
+}));
 
 function capabilities(tool: HostedTool) {
   return {
@@ -73,6 +77,8 @@ const EXPECTED: Record<string, ReturnType<typeof capabilities>> = {
   list_services: { ...serverRead, action: "list_services", needs: ["server:read"], windows: true },
   read_service_log: { ...serverRead, action: "read_service_log", needs: ["command:read", "server:read"], windows: true },
   execute_command: { ...change, action: "execute_command", needs: ["server:ssh", "command:create"], windows: true },
+  get_command_result: { ...read, action: "get_command_result", needs: ["command:read"], on: "platform", shownWith: "connect", anyCustomer: true, windows: false },
+  list_recent_tasks: { ...read, action: "list_recent_tasks", needs: ["task:read"], on: "platform", shownWith: "read", anyCustomer: true, windows: false },
   restart_service: { ...change, action: "restart_service", needs: ["server:ssh", "command:create"], windows: true },
   modify_config: { ...change, action: "modify_config", needs: ["server:ssh", "command:create"], windows: false },
   patch_config: { ...change, action: "modify_config", needs: ["server:ssh", "command:create"], windows: false },

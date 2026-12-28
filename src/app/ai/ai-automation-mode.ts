@@ -44,7 +44,7 @@ export type AiCapabilities = AiCommandCapabilities & {
   canFullAuto: boolean;
   /** `server:read`: the pinned-server picker lists servers only with it. */
   canReadServers: boolean;
-  /** `server:ssh`: the account may use the server tools, so a new conversation starts with them on (Manual mode). */
+  /** The account has at least one operation the assistant can offer in a new conversation. */
   canUseServerTools?: boolean;
   /** The platform ceiling (`ai.maxAutomationMode`). */
   aiMaxAutomationMode: MaxAiAutomationMode;

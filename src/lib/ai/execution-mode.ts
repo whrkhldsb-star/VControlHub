@@ -17,7 +17,8 @@ import type { AiAutomationMode } from "@prisma/client";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { Permission, RoleKey } from "@/lib/auth/rbac";
 import type { ApprovalPolicySnapshot } from "@/lib/settings/command-policy";
-import { isHighOrCriticalRisk, type CommandRiskLevel } from "@/lib/command/risk-classifier";
+import { decideCommandApproval, resolveEffectivePolicyForOrigin } from "@/lib/command/approval-policy";
+import type { CommandRiskLevel } from "@/lib/command/risk-classifier";
 import { getToolByActionType, type HostedActionType } from "./hosted-tools";
 import { maxMutatingStepsForMode } from "./execution-mode-limits";
 import { ceilingModeOf, effectiveModeOf, MODE_RANK, userCeilingFrom, type ModeDowngradeReason } from "./execution-mode-rules";
@@ -211,10 +212,7 @@ export function decideAiAutoExecution(input: {
     return { autoRun: false, reason: "denylisted_command" };
   }
   // Platform AI policy `always` overrides AUTO / FULL_AUTO completely
-  const aiPolicy =
-    input.policies.aiCommandApprovalPolicy === "inherit"
-      ? input.policies.commandApprovalPolicy
-      : input.policies.aiCommandApprovalPolicy;
+  const aiPolicy = resolveEffectivePolicyForOrigin(input.policies, "AI_CHAT");
   if (aiPolicy === "always") {
     return { autoRun: false, reason: "policy_always" };
   }
@@ -242,14 +240,17 @@ export function decideAiAutoExecution(input: {
     }
   }
 
-  if (effectiveMode === "AUTO") {
-    if (isHighOrCriticalRisk(input.effectiveRisk)) {
-      return { autoRun: false, reason: "risk_requires_confirm_in_auto" };
-    }
-    return { autoRun: true, decisionSource: "AI_MODE_AUTO" };
+  // Manual paused above. The two automatic tiers share the command engine's risk decision with API tokens.
+  const decision = decideCommandApproval({
+    origin: "AI_CHAT",
+    effectivePolicy: effectiveMode === "AUTO" ? "high_risk" : "never",
+    riskLevel: input.effectiveRisk,
+    submitterMayExecute: input.submitterMayExecute,
+  });
+  if (decision.requiresApproval) {
+    return { autoRun: false, reason: "risk_requires_confirm_in_auto" };
   }
-
-  // FULL_AUTO
+  if (effectiveMode === "AUTO") return { autoRun: true, decisionSource: "AI_MODE_AUTO" };
   if (input.effectiveRisk === "critical" && !input.policies.aiFullAutoAllowCritical) {
     return { autoRun: false, reason: "critical_requires_confirm" };
   }

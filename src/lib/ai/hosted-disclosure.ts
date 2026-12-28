@@ -20,7 +20,7 @@ import { canReadTemplateBody } from "@/lib/command-template/visibility";
 import { prisma } from "@/lib/db";
 import { projectScheduledTask } from "@/lib/scheduled-task/visibility";
 import { isRecord } from "@/lib/type-guards";
-import { allowsAnyLiveTeamForAction, missingHostedPermission, type HostedActionSession } from "./hosted-helpers";
+import { activityReadScope, allowsAnyLiveTeamForAction, missingHostedPermission, type HostedActionSession } from "./hosted-helpers";
 import { collectHostedActionServerIds, visibleTrafficSummary } from "./hosted-snapshot";
 import { getToolByActionType } from "./hosted-tools";
 import {
@@ -263,6 +263,14 @@ export function cardSourceDependencies(action: DisclosableAction): DisclosureDep
 }
 
 export function cardBodyVisible(action: Pick<DisclosableAction, "actionType" | "params">, session: HostedActionSession): boolean {
+  const current = activityReadScope(action.actionType, session);
+  if (current) {
+    const receipt = parseJsonObject(action.params)?.readScope;
+    if (!isRecord(receipt)) return false;
+    return receipt.userId === current.userId && receipt.teamId === current.teamId &&
+      (receipt.admin === false || (receipt.admin === true && current.admin)) && Array.isArray(receipt.grants) &&
+      receipt.grants.every((permission) => current.grants.includes(permission));
+  }
   if (action.actionType !== "create_automation_task" && action.actionType !== "run_playbook") return true;
   const params = parseJsonObject(action.params);
   if (!params) return false;

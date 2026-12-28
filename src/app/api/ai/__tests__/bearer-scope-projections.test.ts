@@ -1,20 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionPayload } from "@/lib/auth/session";
+import { routeSession } from "@/test/route-session-mock";
 import { GET as conversationGet } from "@/app/api/ai/conversations/[id]/route";
 import { GET as pendingGet } from "@/app/api/ai/hosted-actions/route";
 import { GET as statusGet } from "@/app/api/ai/hosted-actions/[id]/route";
 
-// Keep the real route, bearer intersection, history builder and card projections. Only the data sources are replaced.
+// Keep the real route, token verification, scope intersection, history builder and card projections.
 const db = vi.hoisted(() => ({
+  apiToken: { findUnique: vi.fn() },
   aiHostedAction: { findMany: vi.fn(), findFirst: vi.fn() }, aiConversation: { findFirst: vi.fn() },
   knowledgeBase: { count: vi.fn(), findMany: vi.fn() },
   server: { findMany: vi.fn() }, trafficSnapshot: { groupBy: vi.fn(), findFirst: vi.fn() },
 }));
-const auth = vi.hoisted(() => ({ verify: vi.fn(), owner: vi.fn() }));
+const auth = vi.hoisted(() => ({ owner: vi.fn() }));
 vi.mock("@/lib/db", () => ({ prisma: db }));
-vi.mock("@/lib/auth/api-token-verification", async importOriginal => ({
-  ...await importOriginal<typeof import("@/lib/auth/api-token-verification")>(), verifyApiToken: auth.verify,
-}));
+vi.mock("@/lib/auth/api-session", async () => (await import("@/test/route-session-mock")).apiSessionModule);
 vi.mock("@/lib/auth/owner-session", async importOriginal => ({
   ...await importOriginal<typeof import("@/lib/auth/owner-session")>(), loadApiTokenOwnerSession: auth.owner,
 }));
@@ -44,23 +44,40 @@ function install(action: Card) {
 }
 beforeEach(() => {
   vi.resetAllMocks();
+  routeSession.current = session;
   db.server.findMany.mockResolvedValue([{ id: "visible", teamId: "team" }]);
 });
 
-describe("bearer GET projections", () => {
-  it.each(["conversation", "status", "pending"])("%s honors only scopes held by both token and live owner", async endpoint => {
+describe("assistant GET projections", () => {
+  it.each(["conversation", "status", "pending"])("%s keeps chat private to signed-in users and rechecks server access", async endpoint => {
     const action = card("list_servers", { serverId: "visible", serverSnapshot: { id: "visible", name: "fixture-server", host: "authorized-host" } },
       { servers: [{ id: "visible", host: "authorized-host" }] });
     action.serverId = "visible";
     install(action);
     const path = endpoint === "conversation" ? "/api/ai/conversations/c" : endpoint === "status" ? "/api/ai/hosted-actions/a" : "/api/ai/hosted-actions";
     const get = endpoint === "conversation" ? conversationGet : endpoint === "status" ? statusGet : pendingGet;
-    for (const [tokenRead, ownerRead] of [[true, true], [false, true], [true, false]]) {
-      auth.verify.mockResolvedValue({ userId: "u", teamId: "team", tokenId: "token", scopes: tokenRead ? ["ai:chat", "server:read"] : ["ai:chat"] });
-      auth.owner.mockResolvedValue({ ...session, permissions: ownerRead ? session.permissions : ["ai:chat"] });
-      const response = await get(new Request("http://test" + path, { headers: { authorization: "Bearer test-fixture" } }), { params: Promise.resolve({ id: endpoint === "conversation" ? "c" : "a" }) });
+    const read = (headers?: HeadersInit) => get(new Request("http://test" + path, { headers }), {
+      params: Promise.resolve({ id: endpoint === "conversation" ? "c" : "a" }),
+    });
+    auth.owner.mockResolvedValue(session);
+    // A signed-in browser session cannot supply a missing token grant. A stale, unissued scope cannot either.
+    for (const scopes of [["read", "server:read"], ["ai:chat", "server:read"]]) {
+      db.apiToken.findUnique.mockResolvedValue({
+        id: "token", createdBy: "u", teamId: "team", creator: { id: "u", status: "ACTIVE" },
+        lastUsedAt: new Date(), approvalMode: "high_risk", scopes,
+      });
+      const denied = await read({ authorization: "Bearer test-fixture" });
+      expect(denied.status).toBe(403);
+      expect(await denied.text()).not.toContain("authorized-host");
+    }
+    expect(db.aiConversation.findFirst).not.toHaveBeenCalled();
+    expect(db.aiHostedAction.findFirst).not.toHaveBeenCalled();
+    expect(db.aiHostedAction.findMany).not.toHaveBeenCalled();
+    for (const ownerRead of [true, false]) {
+      routeSession.current = { ...session, permissions: ownerRead ? session.permissions : ["ai:chat"] };
+      const response = await read();
       expect(response.status).toBe(200);
-      expect((await response.text()).includes("authorized-host")).toBe(Boolean(tokenRead && ownerRead));
+      expect((await response.text()).includes("authorized-host")).toBe(ownerRead);
     }
   });
 });

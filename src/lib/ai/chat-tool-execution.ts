@@ -3,6 +3,7 @@ import { t } from "@/lib/i18n/service-translations";
 import { canonicalJson } from "@/lib/playbook/execution-definition";
 import { assertToolDisclosure, currentHostedSession, HostedStreamAccessError } from "./chat-disclosure";
 import { withChatGeneration } from "./chat-generation";
+import { publicToolArguments } from "./chat-message-payload";
 import { dispatchHostedChange, type HostedToolDispatch } from "./chat-tool-approval";
 import { chatLogger, type DisclosureScope, type HostedToolInput, type ToolResult } from "./chat-turn";
 import { knowledgeBasesOfAction, type DisclosureCapability } from "./hosted-disclosure";
@@ -217,7 +218,7 @@ export async function processHostedTools(input: HostedToolInput): Promise<ToolRe
         toolCall: {
           id: toolCallId,
           name: tool.name,
-          args,
+          args: publicToolArguments(tool.name, args),
           riskLevel: params.commandRisk ?? action.effectiveRisk,
           autoApproved: tool.kind === "read",
           actionName: tool.actionName,

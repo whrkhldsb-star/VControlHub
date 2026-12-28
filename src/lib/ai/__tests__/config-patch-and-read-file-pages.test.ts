@@ -86,9 +86,10 @@ describe("S1-P1-1 a redaction placeholder is never written into a config file", 
     const tool = getToolByName("patch_config")!;
     expect(tool).toMatchObject({ actionType: "modify_config", kind: "change" });
     expect((tool.parameters.required as string[])).toEqual(["configPath", "edits", "reason"]);
-    expect(getOpenAIToolsFormat("ASSISTED").map((entry) => entry.function.name)).toContain("patch_config");
+    const config = getOpenAIToolsFormat("ASSISTED").find((entry) => entry.function.name === "config");
+    expect(config?.function.parameters).toMatchObject({ properties: { action: { enum: ["modify", "patch"] } } });
     // Plan-only still offers no direct change tool.
-    expect(getOpenAIToolsFormat("PLAN_ONLY").map((entry) => entry.function.name)).not.toContain("patch_config");
+    expect(getOpenAIToolsFormat("PLAN_ONLY").map((entry) => entry.function.name)).not.toContain("config");
   });
 
   it("validates the replacements of a patch", () => {

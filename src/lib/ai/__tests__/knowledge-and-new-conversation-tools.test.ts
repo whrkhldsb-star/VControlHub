@@ -127,8 +127,10 @@ describe("S1-P2-10 a new conversation starts with the server tools on for an acc
     return db.aiConversation.create.mock.lastCall![0].data as Row;
   };
 
-  it("turns them on in Confirm mode with server:ssh, and leaves them off without", async () => {
+  it("starts in Manual when the account has any hosted operation, including read-only access", async () => {
     expect(await create(operator)).toMatchObject({ hostingEnabled: true, automationMode: "ASSISTED" });
+    expect(await create({ ...operator, permissions: ["ai:chat", "task:read"] })).toMatchObject({ hostingEnabled: true, automationMode: "ASSISTED" });
+    expect(await create({ ...operator, permissions: ["ai:chat", "server:read"] })).toMatchObject({ hostingEnabled: true, automationMode: "ASSISTED" });
     expect(await create({ ...operator, permissions: ["ai:chat"] })).toMatchObject({ hostingEnabled: false, automationMode: "ASSISTED" });
   });
 

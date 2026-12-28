@@ -1,5 +1,5 @@
 import type { TeamSession } from "@/lib/auth/team-scope";
-import { isInterruptedMarkerMessage } from "./chat-message-payload";
+import { decodeToolCall, isInterruptedMarkerMessage } from "./chat-message-payload";
 import { disclosablePinnedServerIds, loadOwnedConversation, MESSAGE_TAKE, pinnedAutomationCeiling } from "./conversation-access";
 import { projectCardForDisclosure } from "./hosted-result-visibility";
 import {
@@ -131,7 +131,7 @@ function toolFailureOf(messages: readonly StoredMessage[], index: number): { act
     // The reason still says what went wrong; the action stays unnamed.
   }
   const call = Array.isArray(calls) ? calls.find((entry) => entry?.id === reply.toolCallId) : undefined;
-  const name = typeof call?.function?.name === "string" ? call.function.name : null;
+  const name = typeof call?.function?.name === "string" ? decodeToolCall(call)?.name ?? call.function.name : null;
   return { actionType: name ? getToolByName(name)?.actionType ?? null : null, reason };
 }
 

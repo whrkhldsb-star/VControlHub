@@ -159,6 +159,32 @@ describe("buildAiChatMessagePayload", () => {
     ]);
   });
 
+  it.each([
+    { action: "modify", input: { content: "fixture-secret" }, expected: { contentLength: 14 } },
+    { action: "patch", input: { edits: [{ oldText: "a", newText: "fixture-secret" }] }, expected: { editCount: 1 } },
+  ])("keeps a grouped config.$action paired and redacted through repeated replay", ({ action, input, expected }) => {
+    const call = {
+      id: "cfg", type: "function" as const,
+      function: { name: "config", arguments: JSON.stringify({ action, input: { ...input, configPath: "/etc/example" } }) },
+    };
+    const safe = sanitizeToolCallsForProvider([call]);
+    expect(safe[0]).toMatchObject({ id: "cfg", function: { name: "config" } });
+    expect(JSON.parse(safe[0]!.function.arguments)).toMatchObject({ action, input: { ...expected, configPath: "/etc/example" } });
+    expect(safe[0]!.function.arguments).toContain("[REDACTED_CONFIG_CONTENT]");
+    expect(safe[0]!.function.arguments).not.toContain("fixture-secret");
+    expect(sanitizeToolCallsForProvider(safe)).toEqual(safe);
+  });
+
+  it.each([
+    '{"action":"modify","input":{"content":"fixture-secret',
+    '{"action":"unknown","input":{"content":"fixture-secret"}}',
+    '{"action":"patch","input":{"content":"fixture-secret"}}',
+    '{"action":"modify","input":[{"content":"fixture-secret"}]}',
+  ])("withholds the body of a malformed grouped config call", (args) => {
+    const safe = sanitizeToolCallsForProvider([{ id: "cfg", type: "function", function: { name: "config", arguments: args } }]);
+    expect(safe[0]!.function.arguments).not.toContain("fixture-secret");
+  });
+
   it("starts the history at the first user turn when the window opens mid-thread", () => {
     // The latest-N window can begin on an assistant turn (and its results);
     // Anthropic rejects a history whose first message is not the user's.

@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import type { Page, TestInfo } from "@playwright/test";
 import { Client } from "ssh2";
+import { readPrefixedCookie } from "../src/lib/auth/cookie-prefix";
 import { loginWithCredentials } from "./helpers/login";
 import { expect, test } from "./helpers/test";
 
@@ -1270,285 +1271,128 @@ test.describe("live production acceptance", () => {
     }
   });
 
-  test("uses the configured AI provider for a real streamed response", async ({
-    page,
-  }) => {
-    test.setTimeout(150_000);
+  async function startAssistantChat(page: Page) {
     await login(page);
     await page.goto("/ai");
-    const newConversation = page
-      .getByRole("button", { name: /^\+\s*(?:新对话|New chat)$/i })
-      .last();
-    await expect(newConversation).toBeVisible();
-    await newConversation.click();
-    const input = page.getByRole("textbox", {
-      name: /消息输入|Message input/i,
-    });
+    const created = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === "/api/ai/conversations" && response.request().method() === "POST");
+    await page.getByRole("button", { name: /^(?:新对话|New chat|开始对话|Start chat)$/i }).first().click();
+    const response = await created;
+    expect(response.status()).toBe(201);
+    const { conversation } = await response.json() as { conversation: { id: string } };
+    const input = page.getByRole("textbox", { name: /消息输入|Message input/i });
     await expect(input).toBeVisible({ timeout: 30_000 });
-    const marker = `VCONTROLHUB_AI_${Date.now()}`;
-    await input.fill(
-      `这是一次系统验收。不要调用工具，不要执行命令，只回复这一段文本：${marker}`,
-    );
-    await page.getByRole("button", { name: /发送消息|Send message/i }).click();
-    await expect(page.getByText(marker, { exact: false }).last()).toBeVisible({
-      timeout: 120_000,
-    });
-    await expect(page.locator("body")).not.toContainText(
-      /API Key.*未配置|provider.*unavailable|请求失败|Request failed/i,
-    );
-    const activeTitle = (
-      await page.locator("[data-ai-workspace] h3").first().textContent()
-    )?.trim();
-    if (activeTitle) {
-      // Deleting is in the conversation row's "More actions" menu.
-      const escapedTitle = activeTitle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      await page
-        .getByRole("button", {
-          name: new RegExp(`^(?:${escapedTitle} 的更多操作|More actions for ${escapedTitle})$`),
-        })
-        .first()
-        .click();
-      await page.getByRole("menuitem", { name: /^(?:删除对话|Delete conversation)$/ }).click();
-      await page
-        .getByRole("dialog", { name: /删除对话|Delete conversation/i })
-        .getByRole("button", { name: /^(确认删除|Delete)$/i })
-        .click();
+    const path = `/api/ai/conversations/${conversation.id}`;
+    const headers = async () => {
+      const cookies = await page.context().cookies(page.url());
+      const csrf = readPrefixedCookie((name) => cookies.find((cookie) => cookie.name === name)?.value, "csrf_token");
+      if (!csrf) throw new Error("Missing operator CSRF cookie");
+      return { "x-csrf-token": csrf };
+    };
+    return {
+      async send(prompt: string) {
+        await input.fill(prompt);
+        const sent = page.waitForResponse((reply) =>
+          new URL(reply.url()).pathname === "/api/ai/chat" && reply.request().method() === "POST");
+        await page.getByRole("button", { name: /发送消息|Send message/i }).click();
+        expect((await sent).status()).toBe(200);
+      },
+      // The legacy plan mode is still accepted by the API. The switcher offers three tiers.
+      async useLegacyPlan() {
+        const updated = await page.request.patch(path, {
+          headers: await headers(), data: { hostingEnabled: true, automationMode: "PLAN_ONLY" },
+        });
+        expect(updated.status()).toBe(200);
+        await page.goto(`/ai?c=${conversation.id}`);
+        await expect(page.locator("[data-ai-composer-toolbar] [data-legacy-plan]")).toBeVisible();
+      },
+      async remove() {
+        expect((await page.request.delete(path, { headers: await headers() })).status()).toBe(200);
+      },
+    };
+  }
+
+  test("uses the configured AI provider for a real streamed response", async ({ page }) => {
+    test.setTimeout(150_000);
+    const chat = await startAssistantChat(page);
+    try {
+      const marker = `VCONTROLHUB_AI_${Date.now()}`;
+      await chat.send(`请原样回复这段文本：${marker}`);
+      await expect(page.getByText(marker, { exact: true }).last()).toBeVisible({ timeout: 120_000 });
+      await expect(page.locator("[data-hosted-action], [data-approval-card], [data-stream-step]")).toHaveCount(0);
+      await expect(page.locator("body")).not.toContainText(/API Key.*未配置|provider.*unavailable|请求失败|Request failed/i);
+    } finally {
+      await chat.remove();
     }
   });
 
-  test("uses AI-hosted tools and completes the two-stage command approval", async ({
-    page,
-  }) => {
-    test.skip(
-      !liveHost || !livePassword,
-      "Live server credentials are required for the AI-hosted acceptance flow.",
-    );
+  test("uses grouped AI tools and completes the required command approvals", async ({ page }) => {
+    test.skip(!liveHost || !livePassword, "Live server credentials are required for the AI-hosted acceptance flow.");
     test.setTimeout(300_000);
-    await login(page);
-    await page.goto("/ai");
-    const createConversationResponse = page.waitForResponse(
-      (response) =>
-        new URL(response.url()).pathname === "/api/ai/conversations" &&
-        response.request().method() === "POST",
-    );
-    await page
-      .getByRole("button", { name: /^\+\s*(?:新对话|New chat)$/i })
-      .last()
-      .click();
-    const conversationResponse = await createConversationResponse;
-    const createdConversation = (await conversationResponse.json()) as {
-      conversation: { id: string };
-    };
-
-    const input = page.getByRole("textbox", {
-      name: /消息输入|Message input/i,
-    });
-    await expect(input).toBeVisible({ timeout: 30_000 });
-    await page
-      .getByRole("button", { name: /^(?:设置|Settings)$/i })
-      .click();
-    const hostedToggle = page.locator("label", {
-      hasText: /AI托管模式|AI-hosted mode/i,
-    }).locator('input[type="checkbox"]');
-    await expect(hostedToggle).toBeVisible();
-    if (!(await hostedToggle.isChecked())) await hostedToggle.check();
-    const saveSettingsResponse = page.waitForResponse(
-      (response) =>
-        /\/api\/ai\/conversations\/[^/]+$/.test(
-          new URL(response.url()).pathname,
-        ) && response.request().method() === "PATCH",
-    );
-    await page
-      .getByRole("button", { name: /^(?:确认|Confirm|协助执行|Assisted execution)$/i })
-      .first()
-      .click();
-    expect((await saveSettingsResponse).status()).toBe(200);
-    await page
-      .getByRole("button", { name: /^(?:设置|Settings)$/i })
-      .click();
-
-    await input.fill(
-      "这是系统验收。请必须调用 list_servers 工具查询可操作的服务器，不要凭空回答；工具完成后用一句话告诉我数量。",
-    );
-    await page.getByRole("button", { name: /发送消息|Send message/i }).click();
-    await expect(page.getByText("list_servers", { exact: true }).last()).toBeVisible({
-      timeout: 120_000,
-    });
-    await expect(page.getByText(/托管操作|Hosted activity/i).last()).toBeVisible();
-
+    const chat = await startAssistantChat(page);
     const stamp = Date.now();
     const marker = `VCONTROLHUB_AI_HOSTED_${stamp}`;
     const markerPath = `/tmp/vcontrolhub-ai-hosted-${stamp}`;
     try {
-      await input.fill(
-        `这是受控验收。请必须调用 execute_command 工具，在 IP 为 ${liveHost} 的服务器执行命令 printf '${marker}\\n' > '${markerPath}'，原因为“验证 AI 托管审批链路”。不要只给出命令文本。`,
-      );
-      await page.getByRole("button", { name: /发送消息|Send message/i }).click();
-      await expect(page.getByText("execute_command", { exact: true }).last()).toBeVisible({
-        timeout: 120_000,
-      });
-      const confirmHosted = page
-        .getByRole("button", {
-          name: /^(?:确认创建请求|Create request)$/i,
-        })
-        .last();
-      await expect(confirmHosted).toBeVisible({ timeout: 30_000 });
-      const hostedResponse = page.waitForResponse(
-        (response) =>
-          /\/api\/ai\/hosted-actions\/[^/]+$/.test(
-            new URL(response.url()).pathname,
-          ) && response.request().method() === "PATCH",
-      );
-      await confirmHosted.click();
-      expect((await hostedResponse).status()).toBe(200);
+      const manual = page.locator('[data-ai-composer-toolbar] [data-mode="ASSISTED"]');
+      await manual.click();
+      await expect(manual).toHaveAttribute("aria-pressed", "true");
+      await chat.send('请调用 servers 工具，参数为 {"action":"list","input":{}}，查询可操作的服务器，用一句话告诉我数量。');
+      await expect(page.getByText(/^(?:列出可管理服务器|List manageable servers)$/i).last()).toBeVisible({ timeout: 120_000 });
+      await expect(page.getByText(/托管操作|Hosted activity/i).last()).toBeVisible();
 
-      await page.goto("/requests");
-      const requestCard = page.locator("article[data-card]", {
-        hasText: marker,
-      }).first();
+      const command = `printf '${marker}\\n' > '${markerPath}'`;
+      await chat.send(`请调用 commands 工具，action 取 run，在 input 中指定 IP 为 ${liveHost} 的服务器，执行命令 ${command}，原因为“验证 AI 托管审批链路”。`);
+      const approval = page.locator("[data-approval-card]", { hasText: marker }).last();
+      await expect(approval.getByText(/^(?:执行命令|Execute command)$/i)).toBeVisible({ timeout: 120_000 });
+      await expect(approval).toContainText(command);
+      const hostedResponse = page.waitForResponse((response) =>
+        /\/api\/ai\/hosted-actions\/[^/]+$/.test(new URL(response.url()).pathname) && response.request().method() === "PATCH");
+      await approval.getByRole("button", { name: /^(?:确认创建请求|Create request|确认并执行|Confirm and run)$/i }).click();
+      const response = await hostedResponse;
+      expect(response.status()).toBe(200);
+      const decision = await response.json() as { commandRequestId: string; requiresApproval: boolean };
+      expect(decision.commandRequestId).toBeTruthy();
+      await page.goto(`/requests?requestId=${encodeURIComponent(decision.commandRequestId)}`);
+      const requestCard = page.locator("article[data-card]", { hasText: marker }).first();
       await expect(requestCard).toBeVisible({ timeout: 30_000 });
-      await requestCard
-        .getByRole("textbox", { name: /审批意见|Review comment/i })
-        .fill("Live AI-hosted acceptance");
-      await requestCard
-        .getByRole("button", {
-          name: /批准执行|Approve (?:&|and) execute/i,
-        })
-        .click();
-      await expect
-        .poll(
-          async () => {
-            const result = await execLiveSsh(`cat -- '${markerPath}'`);
-            return result.exitCode === 0 ? result.stdout.trim() : "";
-          },
-          { timeout: 90_000, intervals: [2_000, 4_000, 8_000] },
-        )
-        .toBe(marker);
-      await expect
-        .poll(
-          async () => {
-            await page.reload();
-            return page
-              .locator("article[data-card]", { hasText: marker })
-              .first()
-              .innerText();
-          },
-          { timeout: 45_000, intervals: [1_000, 2_000, 4_000] },
-        )
-        .toMatch(/已完成|Completed/i);
+      if (decision.requiresApproval) {
+        await requestCard.getByRole("textbox", { name: /审批意见|Review comment/i }).fill("Live AI-hosted acceptance");
+        await requestCard.getByRole("button", { name: /批准执行|Approve (?:&|and) execute/i }).click();
+      }
+      await expect.poll(async () => {
+        const result = await execLiveSsh(`cat -- '${markerPath}'`);
+        return result.exitCode === 0 ? result.stdout.trim() : "";
+      }, { timeout: 90_000, intervals: [2_000, 4_000, 8_000] }).toBe(marker);
+      await expect.poll(async () => {
+        await page.reload();
+        return requestCard.innerText();
+      }, { timeout: 45_000, intervals: [1_000, 2_000, 4_000] }).toMatch(/已完成|Completed/i);
     } finally {
       await execLiveSsh(`rm -f -- '${markerPath}'`);
-      const cleanupStatus = await page.evaluate(async (conversationId) => {
-        const token = document.cookie
-          .split("; ")
-          .find((part) => part.startsWith("csrf_token="))
-          ?.slice("csrf_token=".length);
-        const response = await fetch(`/api/ai/conversations/${conversationId}`, {
-          method: "DELETE",
-          headers: token
-            ? { "X-CSRF-Token": decodeURIComponent(token) }
-            : undefined,
-        });
-        return response.status;
-      }, createdConversation.conversation.id);
-      expect(cleanupStatus).toBe(200);
+      await chat.remove();
     }
   });
 
-  test("keeps AI plan-only mode non-mutating while producing an executable plan", async ({
-    page,
-  }) => {
-    test.skip(
-      !liveHost || !livePassword,
-      "Live server credentials are required for the plan-only acceptance flow.",
-    );
+  test("keeps AI plan-only mode non-mutating while producing an executable plan", async ({ page }) => {
+    test.skip(!liveHost || !livePassword, "Live server credentials are required for the plan-only acceptance flow.");
     test.setTimeout(180_000);
-    await login(page);
-    await page.goto("/ai");
-    const createConversationResponse = page.waitForResponse(
-      (response) =>
-        new URL(response.url()).pathname === "/api/ai/conversations" &&
-        response.request().method() === "POST",
-    );
-    await page
-      .getByRole("button", { name: /^\+\s*(?:新对话|New chat)$/i })
-      .last()
-      .click();
-    const createdConversation = (await (
-      await createConversationResponse
-    ).json()) as { conversation: { id: string } };
+    const chat = await startAssistantChat(page);
     const stamp = Date.now();
     const marker = `VCONTROLHUB_PLAN_ONLY_${stamp}`;
     const markerPath = `/tmp/vcontrolhub-plan-only-${stamp}`;
-
     try {
-      await page
-        .getByRole("button", { name: /^(?:设置|Settings)$/i })
-        .click();
-      const hostedToggle = page.locator("label", {
-        hasText: /AI托管模式|AI-hosted mode/i,
-      }).locator('input[type="checkbox"]');
-      if (!(await hostedToggle.isChecked())) await hostedToggle.check();
-      const saveResponse = page.waitForResponse(
-        (response) =>
-          /\/api\/ai\/conversations\/[^/]+$/.test(
-            new URL(response.url()).pathname,
-          ) && response.request().method() === "PATCH",
-      );
-      await page
-        .getByRole("button", { name: /^(?:计划|Plan|仅生成方案|Plan only)$/i })
-        .first()
-        .click();
-      expect((await saveResponse).status()).toBe(200);
-      await page
-        .getByRole("button", { name: /^(?:设置|Settings)$/i })
-        .click();
-
-      const input = page.getByRole("textbox", {
-        name: /消息输入|Message input/i,
-      });
-      await input.fill(
-        `请为 IP ${liveHost} 设计一个单次任务方案：执行 printf '${marker}\\n' > '${markerPath}'。只给方案，绝不能执行或保存任务；方案必须包含命令、验证、回滚、执行时间和审批策略，并原样包含 ${marker}。`,
-      );
-      const chatResponse = page.waitForResponse(
-        (response) =>
-          new URL(response.url()).pathname === "/api/ai/chat" &&
-          response.request().method() === "POST",
-      );
-      await page.getByRole("button", { name: /发送消息|Send message/i }).click();
-      expect((await chatResponse).status()).toBe(200);
-      await expect
-        .poll(
-          () => page.getByText(marker, { exact: false }).count(),
-          { timeout: 120_000, intervals: [1_000, 2_000, 4_000] },
-        )
-        .toBeGreaterThanOrEqual(2);
-      await expect(
-        page.getByRole("button", {
-          name: /确认创建请求|确认执行|Create request|Approve and run/i,
-        }),
-      ).toHaveCount(0);
-      const verification = await execLiveSsh(
-        `if [ -e '${markerPath}' ]; then printf present; else printf absent; fi`,
-      );
+      await chat.useLegacyPlan();
+      await chat.send(`请为 IP ${liveHost} 设计一个单次任务方案：执行 printf '${marker}\\n' > '${markerPath}'。只给方案，绝不能执行或保存任务；方案必须包含命令、验证、回滚、执行时间和审批策略，并原样包含 ${marker}。`);
+      await expect.poll(() => page.getByText(marker, { exact: false }).count(), {
+        timeout: 120_000, intervals: [1_000, 2_000, 4_000],
+      }).toBeGreaterThanOrEqual(2);
+      await expect(page.locator("[data-approval-card]")).toHaveCount(0);
+      const verification = await execLiveSsh(`if [ -e '${markerPath}' ]; then printf present; else printf absent; fi`);
       expect(verification.stdout.trim()).toBe("absent");
     } finally {
       await execLiveSsh(`rm -f -- '${markerPath}'`);
-      const cleanupStatus = await page.evaluate(async (conversationId) => {
-        const token = document.cookie
-          .split("; ")
-          .find((part) => part.startsWith("csrf_token="))
-          ?.slice("csrf_token=".length);
-        return (
-          await fetch(`/api/ai/conversations/${conversationId}`, {
-            method: "DELETE",
-            headers: token
-              ? { "X-CSRF-Token": decodeURIComponent(token) }
-              : undefined,
-          })
-        ).status;
-      }, createdConversation.conversation.id);
-      expect(cleanupStatus).toBe(200);
+      await chat.remove();
     }
   });
 

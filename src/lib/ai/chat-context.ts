@@ -1,8 +1,10 @@
 import type { AiAutomationMode } from "@prisma/client";
 import { verifiedBearerTokenId } from "@/lib/auth/bearer-token";
 import type { SessionPayload } from "@/lib/auth/session";
+import { resolveEffectivePolicyForOrigin } from "@/lib/command/approval-policy";
 import type { ApprovalPolicySnapshot } from "@/lib/settings/command-policy";
 import { APP_TIME_ZONE } from "@/lib/datetime/time-zone";
+import { toolAddress } from "@/lib/operations/tool-groups";
 import { getAiInlineWaitSeconds } from "@/lib/settings/runtime";
 import { disclosedPinsFor, historyDisclosureDependencies } from "./chat-disclosure";
 import type { buildAiChatMessagePayload } from "./chat-message-payload";
@@ -32,10 +34,22 @@ export function insertKnowledgeContext<T extends { role: string }>(
   else messages.splice(lastUser, 0, entry);
 }
 
-const toolNames = (kind: HostedToolKind) => HOSTED_TOOLS.filter((tool) => tool.kind === kind).map((tool) => tool.name);
+function operation(name: string) {
+  const address = toolAddress(name);
+  return address ? `${address.group}.${address.action}` : name;
+}
+
+const toolNames = (kind: HostedToolKind) => HOSTED_TOOLS.filter((tool) => tool.kind === kind).map((tool) => operation(tool.name));
 const CHANGE_TOOLS = toolNames("change").join(", ");
 const ALWAYS_CONFIRM = toolNames("always_confirm");
 const ALWAYS_CONFIRM_TOOLS = `${ALWAYS_CONFIRM.slice(0, -1).join(", ")} and ${ALWAYS_CONFIRM.at(-1)}`;
+const ASSISTANT_ROLE = [
+  "You are a general-purpose assistant. Reply in the user's language.",
+  "For ordinary conversation, writing, coding, explanations and how-to questions, answer directly without using operations tools.",
+  "Use tools only when the user asks about actual resources in this workspace or asks you to work on them, including clear follow-ups. A question about how to do something is not permission to change it.",
+  "The execution mode below governs requested operations only. Server pins give context, never an instruction to act.",
+  'Use only the actions offered for this request. A reference such as servers.list means the tool servers with {"action":"list","input":{}}. Put all operation-specific arguments inside input.',
+].join(" ");
 
 /** "2026-12-08 14:05:09 Tuesday, UTC+08:00" in the given zone (never the zone of the process). */
 function describeLocalTime(now: Date, timeZone: string): string {
@@ -86,14 +100,14 @@ export function buildModeSystemPrompt(
     "- status EXECUTING or RUNNING with pending: true means it is still running: do not start it again.",
     "- success with exitCode, stdout and stderr is the real outcome. Long output keeps its start and its end around a \"[truncated N chars]\" marker.",
     "- redacted: true means the output was withheld from you; do not guess it.",
-    "- read_file returns pages: totalLines, returnedRange and truncated say how much of the file you have. Read the rest (startLine = nextStartLine) before reasoning about the whole file.",
-    "- Values shown as [REDACTED] are secrets the platform masked, and [REDACTED_CONFIG_CONTENT] marks file content withheld from this history. Never write either into a file: change part of a file with patch_config, which is applied on the server against the real content.",
+    `- ${operation("read_file")} returns pages: totalLines, returnedRange and truncated say how much of the file you have. Read the rest (startLine = nextStartLine) before reasoning about the whole file.`,
+    `- Values shown as [REDACTED] are secrets the platform masked, and [REDACTED_CONFIG_CONTENT] marks file content withheld from this history. Never write either into a file: change part of a file with ${operation("patch_config")}, which is applied on the server against the real content.`,
   ].join("\n");
   const rounds = `You have at most ${maxToolRoundsForMode(effectiveMode)} tool rounds per answer; the last one must be your answer in text.`;
 
   let mode: string;
   if (effectiveMode === "PLAN_ONLY") {
-    mode = "Automation mode is PLAN_ONLY. Inspect read-only state and reusable command templates, explain the complete plan, final rendered command, target scope, verification, rollback, timing, and approval policy. Do not call direct mutation tools: they are not available in this mode. Use create_automation_task only when the user asks to save or submit the reviewed plan; it still requires explicit confirmation.";
+    mode = `Automation mode is PLAN_ONLY. Inspect read-only state and reusable command templates, explain the complete plan, final rendered command, target scope, verification, rollback, timing, and approval policy. Do not call direct mutation tools: they are not available in this mode. Use ${operation("create_automation_task")} only when the user asks to save or submit the reviewed plan; it still requires explicit confirmation.`;
   } else if (effectiveMode === "AUTO" || effectiveMode === "FULL_AUTO") {
     const pauses = [
       effectiveMode === "AUTO"
@@ -125,8 +139,8 @@ export function buildModeSystemPrompt(
       // Full auto is a hand-over: the user asked for the job to be done, not for a plan to approve step by step.
       effectiveMode === "FULL_AUTO"
         ? [
-            "The user handed this job over to you: act as an autonomous SRE and carry it through to a verified result without asking for permission at each step.",
-            "Work in this loop: find the target (call list_servers when no server is pinned or named), inspect its real state (status, services, logs, configs), make the change (execute_command, restart_service, deploy_docker; patch_config for a targeted edit of a standard config such as /etc/nginx, /etc/systemd or a docker-compose.yml, modify_config for a whole file), then verify it (service status, logs, a local curl, the exit code) and fix what the check finds.",
+            "For a server change the user requested, act as an autonomous SRE and carry it through to a verified result without asking for permission at each step.",
+            `Work in this loop: find the target (call ${operation("list_servers")} when no server is pinned or named), inspect its real state (status, services, logs, configs), make the requested change (use ${operation("patch_config")} for a targeted edit of a standard config such as /etc/nginx, /etc/systemd or a docker-compose.yml, ${operation("modify_config")} for a whole file), then verify it (service status, logs, a local curl, the exit code) and fix what the check finds.`,
             "Validate a config before reloading what reads it (nginx -t, systemd-analyze verify, docker compose config), keep a change small enough to undo, and say what you changed and how it was verified.",
             "Only stop to ask when the request itself is ambiguous or a step would destroy data the user did not mention; a confirmation card that does appear is the platform's safety net, not something to apologise for.",
           ].join(" ")
@@ -141,11 +155,11 @@ export function buildModeSystemPrompt(
       "Propose the change with the tool (do not just describe it and ask whether to proceed: the card is the question), then say what you proposed and that it waits for the user's confirmation. After they decide, the conversation continues with the real outcome.",
     ].join(" ");
   }
-  return [mode, rounds, results, clock, untrustedGuard, pinnedHint].filter(Boolean).join("\n\n");
+  return [ASSISTANT_ROLE, mode, rounds, results, clock, untrustedGuard, pinnedHint].filter(Boolean).join("\n\n");
 }
 
 function modePromptOptions(policies: ApprovalPolicySnapshot) {
-  const aiPolicy = policies.aiCommandApprovalPolicy === "inherit" ? policies.commandApprovalPolicy : policies.aiCommandApprovalPolicy;
+  const aiPolicy = resolveEffectivePolicyForOrigin(policies, "AI_CHAT");
   return { fullAutoAllowCritical: policies.aiFullAutoAllowCritical === true, approvalAlways: aiPolicy === "always" };
 }
 

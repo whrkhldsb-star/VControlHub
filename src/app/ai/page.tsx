@@ -1,7 +1,7 @@
 import { firstSearchParams } from "@/lib/http/first-search-param";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { requirePagePermission } from "@/lib/auth/page-guard";
-import { getLinkedConversation, listPinnableServers } from "@/lib/ai/page-service";
+import { canUseHostedOperations, getLinkedConversation, listPinnableServers } from "@/lib/ai/page-service";
 import { DEFAULT_FULL_AUTO_TTL_MINUTES } from "@/lib/ai/execution-mode-limits";
 import { aiCommandCapabilities } from "@/lib/command/review-scope";
 import { getApprovalPolicySettings } from "@/lib/command/approval-policy-settings";
@@ -58,7 +58,7 @@ export default async function AiPage({
     canAuto: sessionHasPermission(session, "ai:action:auto"),
     canFullAuto: sessionHasPermission(session, "ai:action:full-auto"),
     canReadServers,
-    canUseServerTools: sessionHasPermission(session, "server:ssh"),
+    canUseServerTools: canUseHostedOperations(session),
     aiMaxAutomationMode: policies.aiMaxAutomationMode,
     fullAutoAllowCritical: policies.aiFullAutoAllowCritical,
     maxFullAutoTtlMinutes,

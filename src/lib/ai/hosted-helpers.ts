@@ -5,7 +5,7 @@ import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { KnowledgeBudget } from "./knowledge";
 import type { Permission } from "@/lib/auth/rbac";
 import type { SessionPayload } from "@/lib/auth/session";
-import { activeCustomerTeamWhere, seesAllCustomers, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere, isGlobalTeamManager, seesAllCustomers, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { BusinessError } from "@/lib/errors";
@@ -123,6 +123,26 @@ export function requiredPermissionForAction(actionType: string): Permission {
 
 export function missingHostedPermission(session: HostedActionSession, actionType: string): Permission | undefined {
   return actionPermissions(actionType).find((permission) => !sessionHasPermission(session, permission));
+}
+
+/** Inventory, task and command readers can use the same assistant without an SSH grant. */
+export function canUseHostedOperations(session: HostedActionSession) {
+  return HOSTED_TOOLS.some((tool) =>
+    tool.kind !== "page_only" && tool.actionType !== "search_knowledge" && !missingHostedPermission(session, tool.actionType));
+}
+
+/** A listing may include other team members' tasks or output visible only to an approver. */
+export function activityReadScope(actionType: string, viewer: HostedActionSession) {
+  let grants: Permission[];
+  if (actionType === "list_recent_tasks") grants = ["team:manage", "command:read", "deploy:read", "backup:read"];
+  else if (actionType === "get_command_result") grants = ["command:approve"];
+  else return undefined;
+  return {
+    userId: viewer.userId,
+    teamId: viewer.currentTeamId ?? null,
+    admin: isGlobalTeamManager(viewer),
+    grants: grants.filter((permission) => sessionHasPermission(viewer, permission)),
+  };
 }
 
 /**

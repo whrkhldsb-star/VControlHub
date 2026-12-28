@@ -114,14 +114,16 @@ describe("/ai page", () => {
     });
   });
 
-  it("turns the server tools on for a new conversation only for an account that may connect to servers", async () => {
+  it("enables the tools a new conversation can use even when the account can only read inventory or tasks", async () => {
     mocks.listChatProviders.mockResolvedValue([]);
     const serverTools = async (permissions: string[]) => {
       mocks.requirePagePermission.mockResolvedValueOnce({ userId: "u1", roles: [], permissions });
       return (await AiPage({ searchParams: Promise.resolve({}) })).props.capabilities.canUseServerTools;
     };
     expect(await serverTools(["ai:chat", "server:read", "server:ssh"])).toBe(true);
-    expect(await serverTools(["ai:chat", "server:read"])).toBe(false);
+    expect(await serverTools(["ai:chat", "server:read"])).toBe(true);
+    expect(await serverTools(["ai:chat", "task:read"])).toBe(true);
+    expect(await serverTools(["ai:chat"])).toBe(false);
   });
 
   it("refreshes the Full auto choices and bounds the default when the platform changes its ceiling", async () => {

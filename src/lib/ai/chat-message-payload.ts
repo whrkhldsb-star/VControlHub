@@ -1,6 +1,8 @@
 import type { getConversationById } from "./service";
 import type { ChatAttachments } from "./schema";
 import { t, type Locale } from "@/lib/i18n/service-translations";
+import { resolveToolCall, toolAddress } from "@/lib/operations/tool-groups";
+import { isRecord } from "@/lib/type-guards";
 
 export type HistoryMessage = {
   role: "user" | "assistant" | "system" | "tool";
@@ -80,33 +82,47 @@ export function isChatImageUrl(url: unknown): url is string {
   try { return /^https?:$/.test(new URL(url).protocol); } catch { return false; }
 }
 
-/**
- * Redact proposed `modify_config` file bodies (and `patch_config` replacements) from assistant tool calls before
- * persisting into `ai_messages` or replaying to an AI provider. The real
- * executable body stays exclusively on `AiHostedAction.params`.
- */
+/** Both a grouped call and an older, single-purpose call resolve to one hosted action. */
+export function decodeToolCall(call: AiToolCall) {
+  try {
+    const args: unknown = JSON.parse(call.function.arguments);
+    return isRecord(args) ? resolveToolCall(call.function.name, args) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Config bodies belong on the review card alone. Retain only display fields, even on a malformed proposal. */
+export function publicToolArguments(name: string, args: Record<string, unknown>): Record<string, unknown> {
+  if (name !== "modify_config" && name !== "patch_config") return args;
+  const marker = "[REDACTED_CONFIG_CONTENT]";
+  const fields = Object.fromEntries(["serverId", "serverQuery", "configPath", "reason"]
+    .filter((key) => typeof args[key] === "string").map((key) => [key, args[key]]));
+  if (name === "patch_config") {
+    const editCount = Array.isArray(args.edits) ? args.edits.length : typeof args.editCount === "number" ? args.editCount : undefined;
+    return { ...fields, edits: marker, editCount };
+  }
+  const contentLength = typeof args.content === "string" && args.content !== marker
+    ? args.content.length
+    : typeof args.contentLength === "number" ? args.contentLength : undefined;
+  return { ...fields, content: marker, contentLength, ...(args.allowTruncation === true && { allowTruncation: true }) };
+}
+
+/** Keep the provider's original function name and call id so tool results still pair on replay. */
 export function sanitizeToolCallsForProvider(calls: readonly AiToolCall[]): AiToolCall[] {
   return calls.map((call) => {
-    const patch = call.function?.name === "patch_config";
-    if (call.function?.name !== "modify_config" && !patch) {
-      return call;
-    }
-    // A truncated JSON argument can still contain most of the proposed file.
-    // Never keep raw arguments just because the provider produced an invalid call.
-    const marker = "[REDACTED_CONFIG_CONTENT]";
-    let sanitized: Record<string, unknown> = patch ? { edits: marker } : { content: marker };
-    try {
-      const parsed: unknown = JSON.parse(call.function.arguments);
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-        const record = parsed as Record<string, unknown>;
-        // A patch's replacements are withheld like a whole content: the new text can be a secret the user gave.
-        sanitized = patch
-          ? { ...record, edits: marker, editCount: Array.isArray(record.edits) ? record.edits.length : undefined }
-          : { ...record, content: marker, contentLength: typeof record.content === "string" ? record.content.length : undefined };
-      }
-    } catch {
-      // Keep the redacted placeholder and tool-call id for history pairing.
-    }
+    const name = call.function?.name;
+    const grouped = name === toolAddress("modify_config")?.group;
+    if (name !== "modify_config" && name !== "patch_config" && !grouped) return call;
+    const operation = decodeToolCall(call);
+    // Truncated JSON or an unknown action can still contain most of a proposed file.
+    const operationName = operation?.name ?? name;
+    const input = publicToolArguments(operationName, operation?.args ?? {});
+    const sanitized = grouped
+      ? operationName === "modify_config" || operationName === "patch_config"
+        ? { action: toolAddress(operationName)?.action, input }
+        : { redacted: true }
+      : input;
     return { ...call, function: { ...call.function, arguments: JSON.stringify(sanitized) } };
   });
 }

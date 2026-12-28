@@ -5,7 +5,46 @@
 import { APP_TIME_ZONE } from "@/lib/datetime/time-zone";
 import type { HostedTool } from "./hosted-tools";
 
+export const RECENT_TASK_STATUSES = ["pending", "running", "completed", "failed", "rejected", "cancelled", "paused"] as const;
+
 export const PLATFORM_RECORD_TOOLS: HostedTool[] = [
+  {
+    name: "list_recent_tasks",
+    description: "Find recent command, scheduled run, deployment and Hub backup activity among the latest 50 visible tasks. The commandRequestId identifies a command whose current result you can request.",
+    parameters: {
+      type: "object",
+      properties: {
+        status: { type: "string", enum: RECENT_TASK_STATUSES },
+        limit: { type: "integer", minimum: 1, maximum: 50, description: "Number of tasks to return, default 20" },
+      },
+      additionalProperties: false,
+    },
+    riskLevel: "low",
+    kind: "read",
+    actionType: "list_recent_tasks",
+    permissions: ["task:read"],
+    target: "platform",
+    anyCustomer: true,
+    discloses: "read",
+    actionName: "List recent tasks",
+  },
+  {
+    name: "get_command_result",
+    description: "Get the current state and masked output of a command request by id. Check waitingForApproval and status before deciding whether further work is needed. Output may be hidden or truncated.",
+    parameters: {
+      type: "object",
+      properties: { id: { type: "string", description: "Command request id" } },
+      required: ["id"],
+      additionalProperties: false,
+    },
+    riskLevel: "low",
+    kind: "read",
+    actionType: "get_command_result",
+    permissions: ["command:read"],
+    target: "platform",
+    anyCustomer: true,
+    actionName: "Read command result",
+  },
   {
     name: "list_backups",
     description: "List backup records in the system, including the type, status, and creation time of database backups, file backups, and full backups.",
@@ -125,7 +164,7 @@ export const PLATFORM_RECORD_TOOLS: HostedTool[] = [
         executionMode: { type: "string", enum: ["now", "once", "daily"], description: "Run immediately, once at runAt, or every day at dailyTime" },
         targetScope: { type: "string", enum: ["all", "selected"], description: "All enabled visible servers or selected server IDs" },
         serverIds: { type: "array", items: { type: "string" }, description: "Required when targetScope is selected" },
-        templateId: { type: "string", description: "Preferred command template ID from list_command_templates" },
+        templateId: { type: "string", description: "Preferred command template ID from the command template list" },
         templateName: { type: "string", description: "Template name lookup fallback" },
         variables: { type: "object", additionalProperties: { type: "string" }, description: "Values for template {{variables}}" },
         command: { type: "string", description: "Explicit command only when no suitable template exists" },

@@ -38,7 +38,9 @@ describe("a tool call that failed before it had a card", () => {
       row("m-user", "user", { content: "check the server" }),
       row("m-a1", "assistant", { toolCalls: call("call-1", "execute_command") }),
       reply("m-t1", "call-1", { error: "未指定服务器", nonDisclosing: true }),
-      row("m-a2", "assistant", { toolCalls: call("call-2", "get_server_status") }),
+      row("m-a2", "assistant", { toolCalls: JSON.stringify([
+        { id: "call-2", type: "function", function: { name: "servers", arguments: '{"action":"status","input":{"serverQuery":"nowhere"}}' } },
+      ]) }),
       reply("m-t2", "call-2", { error: "未指定服务器", nonDisclosing: true }),
       row("m-a3", "assistant", { content: "The server could not be found." }),
     ]);

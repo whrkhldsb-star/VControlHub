@@ -115,12 +115,12 @@ describe("the assistant's service reads", () => {
   });
 
   it("[AI-SVC] offers both reads auto-approved, each to whom the services page shows it", async () => {
-    const offered = (actor: HostedActionSession) => offeredTools("ASSISTED", actor).map((tool) => tool.function.name);
-    expect(offered(session)).toEqual(expect.arrayContaining(["list_services", "read_service_log"]));
+    const offered = (actor: HostedActionSession) => offeredTools("ASSISTED", actor).find((tool) => tool.function.name === "services")?.function;
+    expect(offered(session)?.parameters).toMatchObject({ properties: { action: { enum: ["list", "log"] } } });
     const reader: HostedActionSession = { ...session, permissions: ["server:read"] };
-    expect(offered(reader)).toContain("list_services");
-    expect(offered(reader)).not.toContain("read_service_log");
+    expect(offered(reader)?.parameters).toMatchObject({ properties: { action: { enum: ["list"] } } });
+    expect(offered(reader)?.description).not.toContain("log:");
     for (const name of ["list_services", "read_service_log"]) expect(getToolByName(name)).toMatchObject({ kind: "read", riskLevel: "low" });
-    expect(getOpenAIToolsFormat("PLAN_ONLY").map((tool) => tool.function.name)).toContain("list_services");
+    expect(getOpenAIToolsFormat("PLAN_ONLY").map((tool) => tool.function.name)).toContain("services");
   });
 });

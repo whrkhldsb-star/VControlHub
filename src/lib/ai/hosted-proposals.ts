@@ -18,6 +18,7 @@ import { scheduledTaskRevisionSha256 } from "./hosted-cron";
 import { TARGET_ENDPOINTS_PARAM } from "./hosted-endpoint";
 import { HOSTED_ENDPOINT_SELECT, hostedEndpointFingerprint, refusalOnServers, type HostedEndpointRow } from "@/lib/command";
 import {
+  activityReadScope,
   buildAssistantCommandRequestPayload,
   HostedNonDisclosingError,
   HostedServerDisclosureError,
@@ -157,6 +158,8 @@ async function prepareHostedProposal(input: HostedActionInput) {
         ? resolvedServer.teamId
         : session.currentTeamId ?? null;
   let params: Record<string, unknown> = { ...args, ...(serverId ? { serverId, serverSnapshot: snapshot } : {}) };
+  const readScope = activityReadScope(tool.actionType, session);
+  if (readScope) params.readScope = readScope;
   if (multiTargets) {
     const ids = multiTargets.map((target) => target.id);
     params = {

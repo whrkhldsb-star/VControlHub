@@ -11,7 +11,7 @@ import { prisma } from "@/lib/db";
 import { BusinessError, NotFoundError } from "@/lib/errors";
 import { createdBeforeCursor } from "@/lib/http/page-cursor";
 import { t } from "@/lib/i18n/service-translations";
-import type { AiToolCall } from "./chat-message-payload";
+import { decodeToolCall, type AiToolCall } from "./chat-message-payload";
 import { withHostedToolWrite } from "./hosted-artifacts";
 import { persistHostedToolOutcome } from "./hosted-command-outcome";
 import {
@@ -50,18 +50,10 @@ interface ParsedToolCall {
 // ── 解析 tool_call ────────────────────────────────────────
 
 export function parseToolCall(tc: AiToolCall): ParsedToolCall | null {
-  const tool = getToolByName(tc.function.name);
-  if (!tool) return null;
-
-  let args: Record<string, unknown>;
-  try {
-    args = JSON.parse(tc.function.arguments);
-  } catch {
-    return null;
-  }
-
-  if (!args || typeof args !== "object" || Array.isArray(args)) return null;
-  return { toolCallId: tc.id, tool, args };
+  const operation = decodeToolCall(tc);
+  if (!operation) return null;
+  const tool = getToolByName(operation.name);
+  return tool ? { toolCallId: tc.id, tool, args: operation.args } : null;
 }
 
 export async function rejectHostedAction(actionId: string, actor: HostedActionSession, reason?: string) {

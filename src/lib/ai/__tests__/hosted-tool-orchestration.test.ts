@@ -47,12 +47,12 @@ describe("AI hosted file and Docker tools", () => {
   });
 
   it("removes direct mutation tools in plan-only mode", () => {
-    const names = getOpenAIToolsFormat("PLAN_ONLY").map((tool) => tool.function.name);
-    expect(names).toContain("list_command_templates");
-    expect(names).toContain("create_automation_task");
-    expect(names).not.toContain("execute_command");
-    expect(names).not.toContain("restart_service");
-    expect(names).not.toContain("manage_cron");
+    const tools = getOpenAIToolsFormat("PLAN_ONLY");
+    const actions = (name: string) => tools.find((tool) => tool.function.name === name)?.function.parameters;
+    expect(actions("commands")).toMatchObject({ properties: { action: { enum: ["result", "templates"] } } });
+    expect(actions("services")).toMatchObject({ properties: { action: { enum: ["status", "list", "log"] } } });
+    expect(actions("automation")).toMatchObject({ properties: { action: { enum: ["schedules", "create"] } } });
+    expect(actions("config")).toBeUndefined();
   });
 
   it("builds safe file listing and search commands", () => {

@@ -14,6 +14,7 @@ import { prisma } from "@/lib/db";
 import { t, type Locale } from "@/lib/i18n/service-translations";
 import { localizeStoredText } from "@/lib/i18n/stored-sentences";
 import { projectScheduledTask } from "@/lib/scheduled-task/visibility";
+import { readCommandResult, readRecentTasks } from "./hosted-activity";
 
 export type SafeActionResult = { success: boolean; data: unknown; error?: string };
 
@@ -87,6 +88,12 @@ export async function executeServerlessQuery(
   locale: Locale = "zh",
   budget?: KnowledgeBudget,
 ): Promise<SafeActionResult | null> {
+  if (action.actionType === "list_recent_tasks") {
+    return scope ? readRecentTasks(action.params, scope) : scopeRequired(locale);
+  }
+  if (action.actionType === "get_command_result") {
+    return scope ? readCommandResult(action.params, scope, locale) : scopeRequired(locale);
+  }
   if (action.actionType === "search_knowledge") {
     if (!scope) return scopeRequired(locale);
     return searchHostedKnowledge(action.params, scope, budget);

@@ -1,6 +1,5 @@
 /** Provider and conversation CRUD for the AI service. */
 import type { AiAutomationMode, AiConversation } from "@prisma/client";
-import { sessionHasPermission } from "@/lib/auth/authorization";
 import { verifiedBearerTokenId } from "@/lib/auth/bearer-token";
 import { seesAllCustomers, type TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
@@ -17,6 +16,7 @@ import {
   withDisclosablePins,
 } from "./conversation-access";
 import { widensAutomationScope } from "./execution-mode";
+import { canUseHostedOperations } from "./hosted-helpers";
 import { UNTITLED_CONVERSATION_TITLES } from "./conversation-title";
 
 export {
@@ -77,7 +77,7 @@ export async function createConversation(input: CreateConversationInput, session
   if (!provider) throw new NotFoundError(t("backend.ai.aiProviderNotFound"));
 
   // A token client opts in to tools explicitly. A disabled conversation cannot hold a dormant grant.
-  const hostingEnabled = input.hostingEnabled ?? (!verifiedBearerTokenId(session) && sessionHasPermission(session, "server:ssh"));
+  const hostingEnabled = input.hostingEnabled ?? (!verifiedBearerTokenId(session) && canUseHostedOperations(session));
   const modeResolution = await assertRequestedAutomationModeAllowed(
     !hostingEnabled && input.automationMode !== "PLAN_ONLY" ? "ASSISTED" : input.automationMode ?? "ASSISTED",
     session,

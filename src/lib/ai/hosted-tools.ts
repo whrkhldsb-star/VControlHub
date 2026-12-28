@@ -8,6 +8,7 @@
 
 import type { AiAutomationMode } from "@prisma/client";
 import type { Permission } from "@/lib/auth/rbac";
+import { groupTools } from "@/lib/operations/tool-groups";
 import { PLATFORM_RECORD_TOOLS } from "./hosted-platform-tools";
 
 // ── 工具类型定义 ──────────────────────────────────────────────
@@ -30,6 +31,8 @@ export type HostedActionType =
   | "list_docker_containers"
   | "check_service_status"
   | "execute_command"
+  | "get_command_result"
+  | "list_recent_tasks"
   | "restart_service"
   | "modify_config"
   | "deploy_docker"
@@ -177,7 +180,7 @@ export const HOSTED_TOOLS: HostedTool[] = [
   },
   {
     name: "check_service_status",
-    description: "Check the running status of a service on the server: a systemd (or the server's init system) service on Linux, a Windows service (by its service name, e.g. W3SVC, wuauserv) on Agent-managed Windows servers. list_services finds the exact name. You may pass serverId; if the user only provided a server name/IP/keyword, pass serverQuery to let the backend resolve and bind.",
+    description: "Check the running status of a service on the server: a systemd (or the server's init system) service on Linux, a Windows service (by its service name, e.g. W3SVC, wuauserv) on Agent-managed Windows servers. The service list gives the exact name. You may pass serverId; if the user only provided a server name/IP/keyword, pass serverQuery to let the backend resolve and bind.",
     parameters: {
       type: "object",
       properties: {
@@ -197,7 +200,7 @@ export const HOSTED_TOOLS: HostedTool[] = [
   },
   {
     name: "list_services",
-    description: "List the services of a Linux (systemd) or Agent-managed Windows server as its services page shows them, read from the server now: without show, what needs attention (failed, restarting over and over, an automatic Windows service that ended with an error) and the services the user marked to be told about when they stop. Each has its exact name (what check_service_status, read_service_log and restart_service take), description, state, how it starts, since when it runs, why it needs attention with its exit code, whether it is watched (down, resting), the actions the services page offers, and platformOwn / platformNeeds when the platform itself runs on it or stands on it. The answer counts all four lists (attention, running, watched, all) and says truncated when it cut the list: narrow it with query or show. You may pass serverId; if the user only provided a server name/IP/keyword, pass serverQuery to let the backend resolve and bind.",
+    description: "List the services of a Linux (systemd) or Agent-managed Windows server as its services page shows them, read from the server now: without show, what needs attention (failed, restarting over and over, an automatic Windows service that ended with an error) and the services the user marked to be told about when they stop. Each has its exact name (used for status, logs and restarts), description, state, how it starts, since when it runs, why it needs attention with its exit code, whether it is watched (down, resting), the actions the services page offers, and platformOwn / platformNeeds when the platform itself runs on it or stands on it. The answer counts all four lists (attention, running, watched, all) and says truncated when it cut the list: narrow it with query or show. You may pass serverId; if the user only provided a server name/IP/keyword, pass serverQuery to let the backend resolve and bind.",
     parameters: {
       type: "object",
       properties: {
@@ -220,7 +223,7 @@ export const HOSTED_TOOLS: HostedTool[] = [
   },
   {
     name: "read_service_log",
-    description: "Read the newest lines of one service's log as the services page shows it, masked: on Linux journalctl -u (newest last), on Windows the Service Control Manager's events about it and the Application events it wrote, program crashes included (each part newest first). Pass the exact name list_services shows. You may pass serverId; if the user only provided a server name/IP/keyword, pass serverQuery to let the backend resolve and bind.",
+    description: "Read the newest lines of one service's log as the services page shows it, masked: on Linux journalctl -u (newest last), on Windows the Service Control Manager's events about it and the Application events it wrote, program crashes included (each part newest first). Pass the exact name from the service list. You may pass serverId; if the user only provided a server name/IP/keyword, pass serverQuery to let the backend resolve and bind.",
     parameters: {
       type: "object",
       properties: {
@@ -268,7 +271,7 @@ export const HOSTED_TOOLS: HostedTool[] = [
   },
   {
     name: "restart_service",
-    description: `Restart a service on the server: a systemd unit on Linux, a Windows service by its service name (not the display name, e.g. MSSQL$SQLEXPRESS) on Windows, where the services that depend on it and were running are started again. list_services finds the exact name. ${MODE_NOTE} You may pass serverId; if the user only provided a server name/IP/keyword, pass serverQuery to let the backend resolve and bind.`,
+    description: `Restart a service on the server: a systemd unit on Linux, a Windows service by its service name (not the display name, e.g. MSSQL$SQLEXPRESS) on Windows, where the services that depend on it and were running are started again. The service list gives the exact name. ${MODE_NOTE} You may pass serverId; if the user only provided a server name/IP/keyword, pass serverQuery to let the backend resolve and bind.`,
     parameters: {
       type: "object",
       properties: {
@@ -289,7 +292,7 @@ export const HOSTED_TOOLS: HostedTool[] = [
   },
   {
     name: "modify_config",
-    description: `Replace the WHOLE content of a configuration file on a Linux server (or create a new file). Prefer patch_config for a change to part of an existing file. ${MODE_NOTE} The backend shows the person a diff against the current file (never to you), writes the file atomically and keeps a verified backup that can be rolled back in one click. Never copy a redaction placeholder ([REDACTED], [REDACTED_TOKEN], ...) from something you read into content: file reads mask secrets, and writing the placeholder back would overwrite the real secret; such content is refused. Content with far fewer lines than the existing file is refused unless allowTruncation is true (read_file returns files in pages: make sure you have read all of it). Credential stores, system password/sudo files, pseudo-filesystems and the platform's backup directory are refused; credential-shaped files (.env, *.pem, *.key, ...) always need the person's explicit critical acknowledgement and are written with mode 0600. Not available on Windows servers. You may pass serverId; if the user only provided a server name/IP/keyword, pass serverQuery to let the backend resolve and bind.`,
+    description: `Replace the WHOLE content of a configuration file on a Linux server (or create a new file). Prefer a targeted patch for a change to part of an existing file. ${MODE_NOTE} The backend shows the person a diff against the current file (never to you), writes the file atomically and keeps a verified backup that can be rolled back in one click. Never copy a redaction placeholder ([REDACTED], [REDACTED_TOKEN], ...) from something you read into content: file reads mask secrets, and writing the placeholder back would overwrite the real secret; such content is refused. Content with far fewer lines than the existing file is refused unless allowTruncation is true (file reads return pages: make sure you have read all of it). Credential stores, system password/sudo files, pseudo-filesystems and the platform's backup directory are refused; credential-shaped files (.env, *.pem, *.key, ...) always need the person's explicit critical acknowledgement and are written with mode 0600. Not available on Windows servers. You may pass serverId; if the user only provided a server name/IP/keyword, pass serverQuery to let the backend resolve and bind.`,
     parameters: {
       type: "object",
       properties: {
@@ -308,7 +311,7 @@ export const HOSTED_TOOLS: HostedTool[] = [
   },
   {
     name: "patch_config",
-    description: `Change part of an existing configuration file on a Linux server with targeted replacements, applied on the server against the real file: you never have to reproduce the rest of the file or any secret in it. ${MODE_NOTE} Each edit replaces oldText, which must occur EXACTLY ONCE in the file (include enough surrounding text to be unique, copied exactly including whitespace), with newText; edits apply in order, all or none. oldText and newText must not contain a redaction placeholder ([REDACTED], ...): anchor on text that is not a masked secret; to set a new secret value, anchor on the key and the text around the masked value's line that you can see. The person reviews the replacements as a diff, the file is written atomically and a verified backup is kept for one-click rollback. The same path rules as modify_config apply. Not available on Windows servers.`,
+    description: `Change part of an existing configuration file on a Linux server with targeted replacements, applied on the server against the real file: you never have to reproduce the rest of the file or any secret in it. ${MODE_NOTE} Each edit replaces oldText, which must occur EXACTLY ONCE in the file (include enough surrounding text to be unique, copied exactly including whitespace), with newText; edits apply in order, all or none. oldText and newText must not contain a redaction placeholder ([REDACTED], ...): anchor on text that is not a masked secret; to set a new secret value, anchor on the key and the text around the masked value's line that you can see. The person reviews the replacements as a diff, the file is written atomically and a verified backup is kept for one-click rollback. The path rules for a whole-file change apply. Not available on Windows servers.`,
     parameters: {
       type: "object",
       properties: {
@@ -475,10 +478,7 @@ export function toolAvailableInMode(tool: HostedTool, mode: AiAutomationMode = "
   return mode !== "PLAN_ONLY" || tool.kind === "read" || tool.actionType === "create_automation_task";
 }
 
-function toolsForMode(mode: AiAutomationMode = "ASSISTED") {
-  return HOSTED_TOOLS.filter((tool) => tool.kind !== "page_only" && toolAvailableInMode(tool, mode));
-}
-
+/** Filter individual actions before grouping so a readable group never advertises a forbidden change. */
 export function getOpenAIToolsFormat(
   mode: AiAutomationMode = "ASSISTED",
   allow?: (tool: HostedTool) => boolean,
@@ -486,12 +486,10 @@ export function getOpenAIToolsFormat(
   type: "function";
   function: { name: string; description: string; parameters: Record<string, unknown> };
 }> {
-  return toolsForMode(mode).filter((tool) => !allow || allow(tool)).map((tool) => ({
-    type: "function" as const,
-    function: {
-      name: tool.name,
-      description: tool.description,
-      parameters: tool.parameters,
-    },
+  const allowed = HOSTED_TOOLS.filter((tool) =>
+    tool.kind !== "page_only" && toolAvailableInMode(tool, mode) && (!allow || allow(tool)));
+  return groupTools(allowed).map(({ name, description, parameters }) => ({
+    type: "function",
+    function: { name, description, parameters },
   }));
 }
