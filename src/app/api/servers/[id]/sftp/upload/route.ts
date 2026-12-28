@@ -12,6 +12,7 @@ import { apiCopy, withApiCopyLocale } from "@/lib/i18n/api-copy";
 
 import { Readable } from "node:stream";
 import { enforceApiGuard } from "@/lib/auth/api-guard";
+import { verifiedBearerTokenId } from "@/lib/auth/bearer-token";
 import { requestLocale } from "@/lib/settings/request-locale";
 import { CSRF_FAILURE_MESSAGE, requestPassesCsrfCheck } from "@/lib/auth/csrf-request";
 import type { SessionPayload } from "@/lib/auth/session";
@@ -69,7 +70,7 @@ async function handleUpload(
   // would buffer the upload and pass on only its first megabytes, which failed
   // every file over 10 MB), so the CSRF check the proxy makes for every other
   // state-changing request is made here.
-  if (!requestPassesCsrfCheck(request)) {
+  if (!verifiedBearerTokenId(session) && !requestPassesCsrfCheck(request)) {
     return apiError({ code: "FORBIDDEN", message: CSRF_FAILURE_MESSAGE, status: 403 });
   }
 

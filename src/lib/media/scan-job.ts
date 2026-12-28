@@ -5,6 +5,8 @@ import { Prisma, type Job } from "@prisma/client";
 import { z } from "zod";
 import { loadJobOwnerSession } from "@/lib/auth/owner-session";
 import { sessionHasPermission } from "@/lib/auth/authorization";
+import { verifiedBearerTokenId } from "@/lib/auth/bearer-token";
+import { jobTokenSession } from "@/lib/auth/job-token-session";
 import { activeCustomerTeamWhere, seesAllCustomers, type TeamSession } from "@/lib/auth/team-scope";
 import { writeAuditLog } from "@/lib/auth/audit-log";
 import { lockForTransaction } from "@/lib/concurrency/advisory-lock";
@@ -36,7 +38,10 @@ const WORKER_ID = `${hostname()}:media-scan:${process.pid}`;
 const logger = createLogger("media-scan");
 const conflict = () => new ConflictError(t("backend.media.scanInProgress"));
 const denied = () => new ForbiddenError(t("backend.execution.permissionRevoked"));
-const scopeSchema = z.object({ userId: z.string(), teamId: z.string().nullable(), nodeId: z.string().nullable(), nodeTeamId: z.string().nullable() });
+const scopeSchema = z.object({
+  userId: z.string(), teamId: z.string().nullable(), nodeId: z.string().nullable(), nodeTeamId: z.string().nullable(),
+  apiTokenId: z.string().min(1).optional(),
+});
 
 type Checkpoint = {
   stage: "indexing" | "scanning"; afterNode?: string; indexMs: number; cursor: MediaScanCursor;
@@ -68,8 +73,10 @@ async function targetFor(session: TeamSession, id: string, readable: Awaited<Ret
 function owned(session: TeamSession): Prisma.JobWhereInput {
   // Check the immutable binding too: deleting a customer can SET NULL the Job's FK.
   const teamId = session.currentTeamId ?? null;
-  return { ...activeCustomerTeamWhere(session), type: TYPE, createdBy: session.userId, teamId, payload: teamId === null
+  const apiTokenId = verifiedBearerTokenId(session);
+  const scope: Prisma.JobWhereInput = { ...activeCustomerTeamWhere(session), type: TYPE, createdBy: session.userId, teamId, payload: teamId === null
     ? { path: ["teamId"], equals: Prisma.JsonNull } : { path: ["teamId"], equals: teamId } };
+  return apiTokenId ? { AND: [scope, { payload: { path: ["apiTokenId"], equals: apiTokenId } }] } : scope;
 }
 
 export async function mediaScanStatus(session: TeamSession, id?: string) {
@@ -105,8 +112,9 @@ export async function enqueueMediaScan(session: TeamSession, nodeId: string | nu
         : teamId ? { OR: [fullInScope(teamId), { targetStorageNodeId: { not: null }, payload: { path: ["nodeTeamId"], equals: teamId } }] } : {};
       if (await tx.job.findFirst({ where: { ...active, ...overlap }, select: { id: true } })) throw conflict();
     }
+    const apiTokenId = verifiedBearerTokenId(session);
     const job = existing ?? await enqueueJob({ type: TYPE, title: TYPE, createdBy: session.userId, teamId, targetStorageNodeId: nodeId,
-      payload: { userId: session.userId, teamId, nodeId, nodeTeamId: target?.teamId ?? null } }, tx);
+      payload: { userId: session.userId, teamId, nodeId, nodeTeamId: target?.teamId ?? null, ...(apiTokenId && { apiTokenId }) } }, tx);
     if (requestKey) await tx.jobEvent.create({ data: { jobId: job.id, type: "media.scan.request", message: requestKey } });
     return statusOf(job);
   });
@@ -117,10 +125,12 @@ export async function enqueueMediaScan(session: TeamSession, nodeId: string | nu
 async function scan(job: Readonly<Job>, workerId: string, signal: AbortSignal) {
   const scope = scopeSchema.safeParse(job.payload);
   if (!scope.success || scope.data.teamId !== job.teamId || scope.data.userId !== job.createdBy || scope.data.nodeId !== job.targetStorageNodeId) throw denied();
-  const { userId, teamId, nodeId, nodeTeamId } = scope.data;
+  const { userId, teamId, nodeId, nodeTeamId, apiTokenId } = scope.data;
   const actorForStage = async () => {
-    const actor = await loadJobOwnerSession(userId, teamId);
+    const owner = await loadJobOwnerSession(userId, teamId);
+    const actor = owner && apiTokenId ? await jobTokenSession(owner, apiTokenId, "media:manage", { optional: ["storage:read"] }) : owner;
     if (!actor || actor.currentTeamId !== teamId || !sessionHasPermission(actor, "media:manage")) throw denied();
+    if (apiTokenId && !sessionHasPermission(actor, "storage:read")) throw denied();
     const readable = await getReadableStorageScope(actor);
     if (nodeId && (await targetFor(actor, nodeId, readable)).teamId !== nodeTeamId) throw denied();
     return { actor, readable };

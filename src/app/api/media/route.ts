@@ -3,10 +3,12 @@ import { z } from "zod";
 
 
 import { withApiRoute } from "@/lib/auth/api-guard";
+import { sessionHasPermission } from "@/lib/auth/authorization";
+import { verifiedBearerTokenId } from "@/lib/auth/bearer-token";
 import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { decodeExpectedTeam } from "@/lib/http/expected-team";
-import { ConflictError } from "@/lib/errors";
+import { ConflictError, ForbiddenError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { listMediaPage, MEDIA_MAX_PAGE_SIZE } from "@/lib/media/service";
 
@@ -56,11 +58,13 @@ export async function POST(request: Request) {
     request,
     {
       permission: "media:manage",
+      optionalTokenPermissions: ["storage:read"],
       enforceExpectedTeam: true,
       rateLimit: GENERAL_WRITE_LIMIT,
       errorMessage: apiCopy("apiCopy.operation.failed.4e1af7c7"),
     },
     async ({ session }) => {
+      if (verifiedBearerTokenId(session) && !sessionHasPermission(session, "storage:read")) throw new ForbiddenError();
       // A scan runs as a job (`?job=1`) that the page polls. The flag is required, so a page that still waits
       // for the result in this response is refused before anything starts, instead of handed a job it cannot read.
       const { nodeId, requestKey } = parseSearchParams(request, z.object({

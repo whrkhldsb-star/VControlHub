@@ -4,6 +4,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { mocks } = vi.hoisted(() => ({
   mocks: {
     requireApiPermission: vi.fn(),
+    verifyApiToken: vi.fn(),
+    loadApiTokenOwnerSession: vi.fn(),
     listDirectory: vi.fn(),
     makeDirectory: vi.fn(),
     renameEntry: vi.fn(),
@@ -23,6 +25,11 @@ const { mocks } = vi.hoisted(() => ({
 vi.mock("@/lib/auth/require-api-permission", () => ({
   requireApiPermission: mocks.requireApiPermission,
 }));
+
+vi.mock("@/lib/auth/api-token-verification", async original => ({
+  ...await original<typeof import("@/lib/auth/api-token-verification")>(), verifyApiToken: mocks.verifyApiToken,
+}));
+vi.mock("@/lib/auth/owner-session", () => ({ loadApiTokenOwnerSession: mocks.loadApiTokenOwnerSession }));
 
 vi.mock("@/lib/concurrency/advisory-lock", () => ({
   acquireAdvisoryLock: vi.fn(async () => vi.fn()),
@@ -310,6 +317,23 @@ describe("/api/servers/[id]/sftp/upload", () => {
     mocks.requireApiPermission.mockResolvedValue({ session: operator });
     mocks.serverFindUnique.mockResolvedValue({ id: "srv1", teamId: "team_1" });
     mocks.uploadFile.mockResolvedValue(7);
+  });
+
+  it("accepts a verified, scoped upload without a cookie or CSRF header and keeps the path restriction", async () => {
+    mocks.verifyApiToken.mockResolvedValueOnce({ userId: "u1", teamId: "team_1", tokenId: "token", scopes: ["server:ssh"] });
+    mocks.loadApiTokenOwnerSession.mockResolvedValueOnce({ ...operator, roles: ["admin"] });
+    const request = multipartRequest({ file: { name: "a.txt", content: "content" }, path: "/home/deploy" }, { csrf: {} });
+    request.headers.set("authorization", "Bearer whr_upload");
+
+    const response = await uploadRoute.POST(request, { params: params() });
+
+    expect(response.status).toBe(200);
+    expect(mocks.requireApiPermission).not.toHaveBeenCalled();
+    expect(mocks.assertSftpPathAccess).toHaveBeenCalledWith(expect.objectContaining({
+      session: expect.objectContaining({ roles: [], permissions: ["server:ssh"], currentTeamId: "team_1" }),
+      paths: ["/home/deploy/a.txt"], mutation: true,
+    }));
+    expect(mocks.uploadFile).toHaveBeenCalledOnce();
   });
 
   it("uploads the file and audits it under the caller's team", async () => {

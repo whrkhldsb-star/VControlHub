@@ -19,6 +19,7 @@ export async function POST(
     request,
     {
       permission: "storage:write",
+      optionalTokenPermissions: ["storage:read"],
       rateLimit: GENERAL_WRITE_LIMIT,
       errorStatus: 400,
       errorMessage: apiCopy("apiCopy.failed.to.restore.file.version.dd230a16"),

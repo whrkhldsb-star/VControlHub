@@ -22,6 +22,7 @@ const changes = z.discriminatedUnion("operation", [
 export async function PATCH(request: Request, context: EntryContext) {
   return withApiRoute(request, {
     permission: "storage:write",
+    optionalTokenPermissions: ["storage:read", "storage:delete"],
     enforceExpectedTeam: true,
     rateLimit: GENERAL_WRITE_LIMIT,
     bodySchema: changes,

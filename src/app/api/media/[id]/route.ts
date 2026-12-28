@@ -3,6 +3,9 @@ import { z } from "zod";
 
 import { auditUserAction } from "@/lib/auth/audit-log";
 import { withApiRoute } from "@/lib/auth/api-guard";
+import { sessionHasPermission } from "@/lib/auth/authorization";
+import { verifiedBearerTokenId } from "@/lib/auth/bearer-token";
+import { ForbiddenError } from "@/lib/errors";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { updateMediaTags } from "@/lib/media/service";
 import { jsonResponse } from "@/lib/http/json-response";
@@ -26,11 +29,13 @@ export async function PATCH(
     request,
     {
       permission: "media:manage",
+      optionalTokenPermissions: ["storage:read"],
       rateLimit: GENERAL_WRITE_LIMIT,
       errorMessage: apiCopy("apiCopy.operation.failed.4e1af7c7"),
       bodySchema: patchSchema,
     },
     async ({ session, body }) => {
+      if (verifiedBearerTokenId(session) && !sessionHasPermission(session, "storage:read")) throw new ForbiddenError();
       const { id } = await params;
 
       // Team scope via StorageNode.teamId — never mutate by bare media id.

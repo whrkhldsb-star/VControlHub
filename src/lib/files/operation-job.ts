@@ -7,6 +7,7 @@ import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { computeLeaseMs } from "@/lib/job/lease";
 import { defineJob } from "@/lib/job/runner";
 import { loadJobOwnerSession } from "@/lib/auth/owner-session";
+import { jobTokenSession } from "@/lib/auth/job-token-session";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { moveFileWithPolicy } from "./move-with-policy";
 import { executeDeleteFile } from "./delete-operation";
@@ -141,9 +142,13 @@ const worker = defineJob({
 
       async function requireOwner(waiting?: FileOperationResult) {
         // A null team denotes the administrator's all-customers view.
-        const session = job.createdBy ? await loadJobOwnerSession(job.createdBy, job.teamId) : null;
+        const owner = job.createdBy ? await loadJobOwnerSession(job.createdBy, job.teamId) : null;
+        const required = input.action === "delete" ? "storage:delete" : "storage:write";
+        const session = owner && Object.hasOwn(payload, "apiTokenId")
+          ? await jobTokenSession(owner, payload.apiTokenId, required, { optional: input.action === "delete" ? [] : ["storage:read", "storage:delete"] })
+          : owner;
         signal.throwIfAborted();
-        if (session && sessionHasPermission(session, input.action === "delete" ? "storage:delete" : "storage:write")) {
+        if (session && sessionHasPermission(session, required)) {
           return session;
         }
         const message = encodeStructuredMessage({ code: "apiCopy.files.op.revoked" });

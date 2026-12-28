@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   user: vi.fn(),
   permission: vi.fn(),
   membership: vi.fn(),
+  token: vi.fn(),
   latest: vi.fn(),
   checkpoint: vi.fn(),
   copy: vi.fn(),
@@ -20,6 +21,7 @@ vi.mock("@/lib/db", () => ({
   prisma: {
     job: { findUnique: mocks.latest, updateMany: mocks.checkpoint },
     teamMember: { findUnique: mocks.membership },
+    apiToken: { findFirst: mocks.token },
   },
 }));
 vi.mock("@/lib/job/service", () => ({
@@ -75,6 +77,22 @@ beforeEach(() => {
 const settledWith = (mock: ReturnType<typeof vi.fn>) => (...args: unknown[]) =>
   expect(mock.mock.calls.map((call) => call.slice(0, args.length))).toContainEqual(args);
 describe("durable file operation worker", () => {
+  it("keeps file tasks within the submitting token's grants and stops on revocation between items", async () => {
+    mocks.claim.mockResolvedValue({ id: "job", attempts: 1, createdBy: "user", teamId: "original-team", payload: { ...payload, apiTokenId: "token" } });
+    mocks.user.mockResolvedValue({ userId: "user", currentTeamId: "original-team", roles: ["admin"] });
+    mocks.token.mockResolvedValueOnce({ scopes: ["read", "storage:write"] }).mockResolvedValueOnce(null);
+
+    await runFileOperationWorkerOnce();
+
+    expect(mocks.token).toHaveBeenCalledTimes(2);
+    expect(mocks.token).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ id: "token", createdBy: "user", teamId: "original-team", revokedAt: null }),
+    }));
+    expect(mocks.copy).toHaveBeenCalledOnce();
+    expect(mocks.copy.mock.calls[0]![0].session).toMatchObject({ roles: [], permissions: ["storage:write", "storage:read"] });
+    expect(mocks.fail).toHaveBeenCalled();
+    expect(mocks.complete).not.toHaveBeenCalled();
+  });
   it("does not replay the previous folder's progress when the next item needs a heartbeat", async () => {
     vi.useFakeTimers();
     let visible: string | undefined;

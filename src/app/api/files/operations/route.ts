@@ -17,9 +17,9 @@ export async function POST(request: Request) {
   return withApiRoute(
     request,
     {
-      // Session-only guard here: the action-specific storage:write/delete
-      // check below is the single permission gate for this route.
-      requireAuth: true,
+      // The action below picks which of these is required.
+      permissions: ["storage:delete", "storage:write"],
+      optionalTokenPermissions: ["storage:read"],
       rateLimit: GENERAL_WRITE_LIMIT,
       bodySchema: fileOperationSchema,
       errorMessage: errorMessage(),

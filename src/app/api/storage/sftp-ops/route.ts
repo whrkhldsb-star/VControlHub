@@ -11,6 +11,8 @@ export async function POST(request: Request) {
     request,
     {
       permissions: ["storage:read", "storage:write", "storage:delete"],
+      // A rename also needs to read the source. A read grant alone cannot authorize a POST.
+      optionalTokenPermissions: ["storage:read"],
       rateLimit: GENERAL_WRITE_LIMIT,
       errorMessage: apiCopy("apiCopy.remote.file.operation.failed.711098ba"),
       bodySchema: sftpOpsBodySchema,

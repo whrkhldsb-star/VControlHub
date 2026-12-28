@@ -8,11 +8,8 @@ import { apiCopy } from "@/lib/i18n/api-copy";
  * Returns:
  *   { session: MediaUploadSessionView } (status=201)
  *
- * Permission: image:write and storage:write, as the single-shot upload
- * (session-based; the chunk and session routes are shared with storage file
- * uploads and keep storage:write). API-token uploads of chunked
- * sessions are out of scope for now — existing /api/images/upload/route.ts
- * still covers the single-shot bearer-token path.
+ * Opening and completing a chunked image upload require image:write and storage:write.
+ * The chunk and session routes are shared with storage uploads and require storage:write.
  */
 
 import { withApiRoute } from "@/lib/auth/api-guard";

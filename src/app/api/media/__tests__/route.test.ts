@@ -2,15 +2,23 @@ import { describe, expect, it, vi } from "vitest";
 
 const {
   requireApiPermissionMock,
+  verifyApiToken,
+  loadApiTokenOwnerSession,
   listMediaItemsMock,
   enqueue, status,
 } = vi.hoisted(() => ({
   requireApiPermissionMock: vi.fn(),
+  verifyApiToken: vi.fn(),
+  loadApiTokenOwnerSession: vi.fn(),
   listMediaItemsMock: vi.fn(),
   enqueue: vi.fn(), status: vi.fn(),
 }));
 
 vi.mock("@/lib/media/scan-job", () => ({ enqueueMediaScan: enqueue, mediaScanStatus: status }));
+vi.mock("@/lib/auth/api-token-verification", async original => ({
+  ...await original<typeof import("@/lib/auth/api-token-verification")>(), verifyApiToken,
+}));
+vi.mock("@/lib/auth/owner-session", () => ({ loadApiTokenOwnerSession }));
 vi.mock("@/lib/auth/require-api-permission", () => ({
   requireApiPermission: requireApiPermissionMock,
 }));
@@ -25,6 +33,23 @@ import { GET, POST } from "../route";
 const session = { userId: "u_1", username: "alice" };
 
 describe("/api/media", () => {
+  it.each([false, true])("scans only with both media management and storage read (read granted=%s)", async readable => {
+    vi.clearAllMocks();
+    const scopes = readable ? ["media:manage", "read"] : ["media:manage"];
+    verifyApiToken.mockResolvedValueOnce({ userId: "u_1", teamId: "team", tokenId: "token", scopes });
+    loadApiTokenOwnerSession.mockResolvedValueOnce({ ...session, roles: ["admin"], currentTeamId: "team" });
+    enqueue.mockResolvedValue({ id: "scan", status: "PENDING" });
+    const response = await POST(new Request("https://example.com/api/media?job=1", {
+      method: "POST", headers: { authorization: "Bearer whr_scan" },
+    }));
+    expect(response.status).toBe(readable ? 202 : 403);
+    if (readable) {
+      expect(enqueue).toHaveBeenCalledWith(expect.objectContaining({ roles: [], permissions: ["media:manage", "storage:read"] }), null, null);
+    } else {
+      expect(enqueue).not.toHaveBeenCalled();
+    }
+  });
+
   it("lists filtered media with storage read permission", async () => {
     vi.clearAllMocks();
     requireApiPermissionMock.mockResolvedValueOnce({ session });

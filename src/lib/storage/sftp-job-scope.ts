@@ -2,7 +2,7 @@ import type { Job } from "@prisma/client";
 import { z } from "zod";
 
 import { loadJobOwnerSession } from "@/lib/auth/owner-session";
-import { prisma } from "@/lib/db";
+import { jobTokenSession } from "@/lib/auth/job-token-session";
 import { verifiedBearerTokenId } from "@/lib/auth/bearer-token";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { SessionPayload } from "@/lib/auth/session";
@@ -67,19 +67,9 @@ export async function requireSftpJobActor(scope: ReturnType<typeof readSftpJobSc
   }
   if (!sessionHasPermission(actor, permission)) throw new ForbiddenError(encodeStructuredMessage({ code: "backend.execution.permissionRevoked" }));
   if (!scope.apiTokenId) return actor;
-  if (!scope.teamId) throw new ForbiddenError(encodeStructuredMessage({ code: "api.auth.invalidToken" }));
-  const token = await prisma.apiToken.findFirst({
-    where: {
-      id: scope.apiTokenId, createdBy: scope.userId, teamId: scope.teamId, revokedAt: null,
-      OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
-      scopes: { has: permission },
-    },
-    select: { id: true },
-  });
-  if (!token) throw new ForbiddenError(encodeStructuredMessage({ code: "api.auth.invalidToken" }));
-  // The bearer guard limits the request to its declared permission; keep
-  // the owner's admin or node-manager role from bypassing path grants here.
-  return { ...actor, roles: [], permissions: [permission] };
+  const session = await jobTokenSession(actor, scope.apiTokenId, permission);
+  if (!session) throw new ForbiddenError(encodeStructuredMessage({ code: "api.auth.invalidToken" }));
+  return session;
 }
 
 export function assertSftpJobTargets(targetTeams: Record<string, string | null>, nodes: Target[]) {

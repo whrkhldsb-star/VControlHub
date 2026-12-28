@@ -150,7 +150,7 @@ describe("SFTP sync durable job worker", () => {
     const owner = { ...actor, currentTeamId: node.teamId };
     loadJobOwnerSessionMock.mockResolvedValueOnce(owner);
     claimNextJobMock.mockResolvedValueOnce({ ...job, payload: { ...job.payload, apiTokenId: "tok", teamId: node.teamId } });
-    findApiTokenMock.mockResolvedValueOnce(active ? { id: "tok" } : null);
+    findApiTokenMock.mockResolvedValueOnce(active ? { scopes: ["storage:write"] } : null);
 
     await runSftpSyncJobWorkerOnce("test");
 

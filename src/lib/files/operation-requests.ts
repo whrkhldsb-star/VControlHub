@@ -1,5 +1,6 @@
 import { localizeStoredSentence, localizeStoredText } from "@/lib/i18n/stored-sentences";
 import { isUniqueViolation, prisma } from "@/lib/db";
+import { verifiedBearerTokenId } from "@/lib/auth/bearer-token";
 import type { Prisma } from "@prisma/client";
 import { activeCustomerTeamWhere, liveCustomerRowsWhere, lockLiveCustomer } from "@/lib/auth/team-scope";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
@@ -24,6 +25,7 @@ import type { SessionPayload } from "@/lib/auth/session";
 import type { Locale } from "@/lib/i18n/core";
 
 export async function enqueueFileOperation(session: SessionPayload, body: FileOperationInput, locale: Locale) {
+  const apiTokenId = verifiedBearerTokenId(session);
   const target = normalizeStorageTargetDirectory(body.targetDir);
   if (body.action !== "delete" && !target.ok)
     throw new ValidationError(target.reason);
@@ -37,6 +39,7 @@ export async function enqueueFileOperation(session: SessionPayload, body: FileOp
     const requestedIds = saved.requestedFileEntryIds ?? saved.fileEntryIds;
     return (
       job.createdBy === session.userId &&
+      (saved.apiTokenId ?? null) === apiTokenId &&
       (!session.currentTeamId || job.teamId === session.currentTeamId) &&
       job.type === FILE_OPERATION_JOB_TYPE &&
       saved.action === body.action &&
@@ -119,6 +122,7 @@ export async function enqueueFileOperation(session: SessionPayload, body: FileOp
   const teamId = owners.size === 1 ? [...owners][0]! : session.currentTeamId;
   const payload = {
     ...body,
+    ...(apiTokenId && { apiTokenId }),
     locale,
     fileEntryIds: ids,
     requestedFileEntryIds: body.fileEntryIds,
