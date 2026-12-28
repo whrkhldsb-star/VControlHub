@@ -86,20 +86,20 @@ describe("who is told that a request waits for approval", () => {
 
   it("holds an agent's high-risk command and tells the owner it was filed for", async () => {
     loadJobOwnerSession.mockResolvedValue(requester);
-    const created = await file("rm -rf /srv/app", { viaToken: true, filedByAgent: true });
+    const created = await file("rm -rf /srv/app", { viaToken: true });
 
     expect(created).toMatchObject({ requiresApproval: true, riskLevel: "high", origin: "API" });
     await vi.waitFor(() => expect(notifyCommandPending).toHaveBeenCalledExactlyOnceWith("owner", request.title, "team", "request", true));
   });
 
   it("lets the agent's everyday command run", async () => {
-    expect(await file("systemctl restart nginx", { viaToken: true, filedByAgent: true })).toMatchObject({ requiresApproval: false, decisionSource: "POLICY_DIRECT" });
+    expect(await file("systemctl restart nginx", { viaToken: true })).toMatchObject({ requiresApproval: false, decisionSource: "POLICY_DIRECT" });
     expect(notifyCommandPending).not.toHaveBeenCalled();
   });
 
   it("does not ask an owner who may not release it", async () => {
     loadJobOwnerSession.mockResolvedValue({ ...requester, roles: [], permissions: ["command:create"] as never[] });
-    await file("rm -rf /srv/app", { viaToken: true, filedByAgent: true });
+    await file("rm -rf /srv/app", { viaToken: true });
     await vi.waitFor(() => expect(notifyCommandPending).toHaveBeenCalledExactlyOnceWith("owner", request.title, "team", "request", false));
   });
 

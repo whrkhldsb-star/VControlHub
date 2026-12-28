@@ -134,7 +134,8 @@ async function resolveSubmissionPolicy(
   const refusal = commandRefusal(payload.command, targetServers);
   if (refusal) throw new ValidationError(refusal);
 
-  const origin = deriveCommandOrigin({ source, explicitOrigin: internalOptions?.origin, viaToken: internalOptions?.viaToken });
+  const apiToken = session ? verifiedBearerToken(session) : null;
+  const origin = deriveCommandOrigin({ source, explicitOrigin: internalOptions?.origin, viaToken: Boolean(apiToken) || internalOptions?.viaToken });
   const assessment = classifyCommandRiskForTargets(
     payload.command,
     targetServers.map((server) => server.operatingSystem),
@@ -149,14 +150,13 @@ async function resolveSubmissionPolicy(
   });
   const policies = policyResolution.policies;
   // Filed with an API token: which one, as its page showed it then, so a later rename or revocation changes nothing.
-  const apiToken = session ? verifiedBearerToken(session) : null;
   const policyEvidence = {
     ...buildPolicyEvidenceV1(policyResolution, origin), ...(reviewedCommand && { reviewedCommand }), ...(apiToken && { apiToken }),
   };
 
   let requiresApproval: boolean;
   let decisionSource: CommandDecisionSource | null = null;
-  let approvalReason: ApprovalDecisionReason | "schedule" | "assistant_review" | "risk_acknowledgement" | null = null;
+  let approvalReason: ApprovalDecisionReason | "schedule" | "assistant_review" | null = null;
   // Scheduled task approval is fixed when saved, except global `always` overrides unattended runs.
   const standingApproval = (reason: typeof approvalReason) => ({
     requiresApproval: reason !== null, decisionSource: reason ? null : "STANDING_APPROVAL" as const, approvalReason: reason,
@@ -265,10 +265,11 @@ async function resolveSubmissionPolicy(
       denylisted: assessment.denylisted,
       submitterMayExecute,
       requestedReview: payload.approvalRequired === true,
+      tokenApprovalMode: apiToken?.approvalMode ?? (origin === "API" ? "high_risk" : undefined),
     });
-    const awaitsPerson = !decision.requiresApproval && internalOptions?.filedByAgent === true && isHighOrCriticalRisk(assessment.level);
-    requiresApproval = decision.requiresApproval || awaitsPerson;
-    approvalReason = awaitsPerson ? "risk_acknowledgement" : decision.reason;
+    policyEvidence.effectivePolicy = decision.effectivePolicy;
+    requiresApproval = decision.requiresApproval;
+    approvalReason = decision.reason;
     if (approvalReason === "requested" && origin === "AI_AUTOMATION") approvalReason = "schedule";
     if (approvalReason === "requested" && origin === "AI_CHAT") approvalReason = "assistant_review";
     if (!requiresApproval) {

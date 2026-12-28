@@ -12,11 +12,12 @@ import type { CommandOrigin } from "@prisma/client";
 import type {
   ApprovalPolicyMode, ApprovalPolicySnapshot, MaxAiAutomationMode, PolicyEvidenceV1, PolicyOverrideScope,
 } from "@/lib/settings/command-policy";
-import { resolveEffectivePolicyForOrigin } from "./approval-decision";
+import { POLICY_STRICTNESS, resolveEffectivePolicyForOrigin, stricterPolicy } from "./approval-decision";
 
 export {
   type CommandDecisionSource,
   resolveEffectivePolicyForOrigin,
+  stricterPolicy,
   type ApprovalDecisionReason,
   type CommandApprovalDecision,
   decideCommandApproval,
@@ -128,22 +129,12 @@ export function classifyOverrideScope(
   return "tag";
 }
 
-const POLICY_STRICTNESS: Record<ApprovalPolicyMode, number> = {
-  never: 0,
-  high_risk: 1,
-  always: 2,
-};
-
 const AI_MAX_MODE_RANK: Record<MaxAiAutomationMode, number> = {
   plan: 0,
   confirm: 1,
   auto: 2,
   full_auto: 3,
 };
-
-export function stricterPolicy(a: ApprovalPolicyMode, b: ApprovalPolicyMode): ApprovalPolicyMode {
-  return POLICY_STRICTNESS[a] >= POLICY_STRICTNESS[b] ? a : b;
-}
 
 export function stricterMaxAutomationMode(
   a: MaxAiAutomationMode,

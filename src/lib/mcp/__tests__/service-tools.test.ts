@@ -212,13 +212,13 @@ describe("change_service", () => {
       targets: [{ id: "t1", status: "COMPLETED", outcomeUnknown: false, skipReason: null, server: { id: "srv-1", name: "web-1" }, exitCode: 0, startedAt: null, finishedAt: null, stdout: "active", stderr: "" }],
     });
     const { value } = await call("change_service", { server: "web-1", service: "nginx.service", action: "restart", reason: "it stopped answering", waitSeconds: 0 });
-    const [input, session, source, recordCreation, options] = mocks.createCommandRequest.mock.calls[0]!;
+    const [input, session, source] = mocks.createCommandRequest.mock.calls[0]!;
     expect(input).toEqual({
       title: "Restart service: nginx.service", command: buildServiceCommand(linuxServer, "restart", "nginx.service").command,
       reason: "it stopped answering", serverIds: ["srv-1"], requesterId: "u_owner", submissionMode: "user",
     });
     expect(session).toMatchObject({ permissions: ["command:create", "command:execute"] });
-    expect([source, recordCreation, options]).toEqual(["api", undefined, { viaToken: true, filedByAgent: true }]);
+    expect(source).toBe("api");
     expect(mocks.auditUserAction).toHaveBeenCalledWith("u_owner", "command.submit", expect.objectContaining({ commandRequestId: "cmd1", tokenId: "tok_1" }), "INFO", "team_1");
     expect(mocks.spendCommandBudget).toHaveBeenCalledOnce();
     expect(value).toMatchObject({ id: "cmd1", status: "COMPLETED", finished: true, url: `${HUB}/requests?requestId=cmd1` });

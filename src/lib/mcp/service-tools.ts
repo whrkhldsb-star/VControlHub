@@ -5,7 +5,7 @@
  * the page's permission (`server:read`, a log also `command:read`) and scope (`connect` on the server inside the
  * token's customer), masked as on the page. Each runs a program on the server, so a token has a budget of its own for
  * them. A change is the page's command filed on the agent's command path (`agent-command.ts`): run_command's budget,
- * audit entry and answer, high or critical risk waiting for a person, never a confirmation in a person's name.
+ * audit entry and answer, with the token's policy and the platform's mandatory confirmations.
  */
 import { z } from "zod";
 import { sessionHasPermission } from "@/lib/auth/authorization";
@@ -134,8 +134,7 @@ const changeService = defineTool({
     "Windows, where a restart starts the services that depend on it and ran again), so there is nothing to write or",
     "quote. It is filed as a command request exactly as run_command files one and answers the same way: it runs at once",
     "only when this token holds command:execute and the owner's approval policy lets it; otherwise it waits for a person,",
-    "with the request's URL to send the owner to. A change classified high-risk or critical-risk (stopping the way in,",
-    "such as sshd or TermService), and stopping or disabling what the hub itself stands on (platformNeeds in",
+    "with the request's URL to send the owner to. Stopping or disabling what the hub itself stands on (platformNeeds in",
     "list_services), always waits for a person. The hub's own services (platformOwn) are refused, and so is stopping or",
     "disabling a name list_services does not show (an alias is listed under the service it means). With waitSeconds",
     "(0-60, default 30) it waits for the result. A stop rests the service's watch once it is approved: no alert until it",

@@ -1,5 +1,6 @@
 import type { CommandOrigin } from "@prisma/client";
 import { sessionHasPermission } from "@/lib/auth/authorization";
+import { verifiedBearerToken } from "@/lib/auth/bearer-token";
 import { isGlobalTeamManager } from "@/lib/auth/team-scope";
 import { decideCommandApproval, resolveEffectivePolicyForOrigin } from "./approval-policy";
 import { getScopedApprovalPolicies } from "./approval-policy-settings";
@@ -16,7 +17,6 @@ export async function previewCommandSubmission(
     canaryFirst?: boolean;
     maxConcurrency?: number;
     stopOnFailure?: boolean;
-    viaToken?: boolean;
   },
   session: CommandSessionScope,
 ) {
@@ -37,29 +37,24 @@ export async function previewCommandSubmission(
     })),
   });
   const policies = resolution.policies;
-  const origin: CommandOrigin = input.viaToken ? "API" : "USER_UI";
+  const token = verifiedBearerToken(session);
+  const origin: CommandOrigin = token ? "API" : "USER_UI";
   const submitterMayExecute = sessionHasPermission(session, "command:execute");
-  const decision = decideCommandApproval({
+  const facts = {
     policies,
     origin,
     riskLevel: assessment.level,
     denylisted: assessment.denylisted,
     submitterMayExecute,
-    requestedReview: input.approvalRequired === true,
-  });
-  const directCheck = decideCommandApproval({
-    policies,
-    origin,
-    riskLevel: assessment.level,
-    denylisted: assessment.denylisted,
-    submitterMayExecute,
-    requestedReview: false,
-  });
+    tokenApprovalMode: token?.approvalMode,
+  };
+  const directCheck = decideCommandApproval(facts);
+  const decision = input.approvalRequired ? decideCommandApproval({ ...facts, requestedReview: true }) : directCheck;
   const platformPolicy = resolveEffectivePolicyForOrigin(resolution.platform, origin);
   const isGlobalAdmin = isGlobalTeamManager(session);
   const canManageUsers = sessionHasPermission(session, "user:manage");
   const strictestTargetIds = resolution.perTarget
-    .filter((target) => target.command === decision.effectivePolicy)
+    .filter((target) => target.command === policies.commandApprovalPolicy)
     .map((target) => target.serverId);
 
   const effectiveRollout = {

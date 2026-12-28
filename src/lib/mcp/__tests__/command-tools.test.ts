@@ -91,14 +91,14 @@ describe("MCP command tools", () => {
 
   it("files run_command through the website's path: its schema, the API origin, the token's narrowed session and the submit audit entry", async () => {
     const result = await call("run_command", { servers: ["web-1"], command: "uptime", reason: "health check", waitSeconds: 0 });
-    const [input, session, source, recordCreation, options] = mocks.createCommandRequest.mock.calls[0]!;
+    const [input, session, source] = mocks.createCommandRequest.mock.calls[0]!;
     expect(input).toEqual({
       title: "Command from an AI agent (MCP)", command: "uptime", reason: "health check", serverIds: ["s1"],
       requesterId: "u_owner", submissionMode: "user",
     });
     // What POST /api/commands grants a token: command:create, plus command:execute when held. Nothing else.
     expect(session).toMatchObject({ userId: "u_owner", currentTeamId: "team_1", roles: [], permissions: ["command:create", "command:execute"] });
-    expect([source, recordCreation, options]).toEqual(["api", undefined, { viaToken: true, filedByAgent: true }]);
+    expect(source).toBe("api");
     expect(mocks.auditUserAction).toHaveBeenCalledWith("u_owner", "command.submit", {
       commandRequestId: "cmd1", title: "Command from an AI agent (MCP)", status: "APPROVED", riskLevel: "low", serverNames: ["web-1"],
       command: "uptime", targetCount: 1, requiresApproval: false, submissionMode: "user", tokenId: "tok_1",

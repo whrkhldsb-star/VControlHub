@@ -4,12 +4,13 @@
  */
 import { z } from "zod";
 import { auditUserAction } from "@/lib/auth/audit-log";
+import { tokenAuditDetail } from "@/lib/command/person-submission";
 import { COMMAND_REASON_MAX_LENGTH, COMMAND_TITLE_MAX_LENGTH } from "@/lib/command/schema";
 import { cancelCommandRequest } from "@/lib/command/service";
 import { NotFoundError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import {
-  agentCommandAnswer, DEFAULT_RUN_WAIT_SECONDS, executeGrantNote, fileAgentCommand, resolveTargets, spendAgentCommandBudget, tokenAuditDetail,
+  agentCommandAnswer, DEFAULT_RUN_WAIT_SECONDS, executeGrantNote, fileAgentCommand, resolveTargets, spendAgentCommandBudget,
   waitSeconds,
 } from "./agent-command";
 import { describeCommand, READ_COMMAND_ACCESS, readCommandResult } from "./command-result";
@@ -26,9 +27,7 @@ const runCommand = defineTool({
     "Run a shell command on one or more servers through VControlHub, under its owner's change control. The command is",
     "filed as a command request exactly as the website files one: the owner's approval policy, risk classification,",
     "protected paths and customer scope apply. It runs at once only when this token holds the command:execute scope and",
-    "the policy lets the owner run it directly; otherwise it waits for a person to approve it in the website. A command",
-    "classified high-risk or critical-risk (hard to undo, cutting off access, reading secrets, or running code nobody has",
-    "read) always waits for approval, because only a person can answer for it. Linux servers run the command with the login shell (bash where",
+    "both token and target policies allow it. Otherwise it waits for a person. Linux servers use the login shell (bash where",
     "present), as an SSH session would. Windows servers run it through the VControlHub Agent: as one line of cmd.exe, or",
     "as a PowerShell script when the command's first line is #!powershell. Write the script below that line as you would",
     "in a .ps1 file, on as many lines as it takes and with no quoting for cmd.exe; it ends with exit code 1 when its last",

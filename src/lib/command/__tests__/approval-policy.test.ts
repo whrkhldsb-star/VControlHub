@@ -3,6 +3,23 @@ import { decideCommandApproval } from "../approval-policy";
 import { DEFAULT_APPROVAL_POLICIES, FAIL_CLOSED_APPROVAL_POLICIES } from "@/lib/settings/command-policy";
 
 describe("decideCommandApproval", () => {
+  it.each([
+    ["always", "never", "low", true, "policy_always"],
+    ["high_risk", "never", "medium", false, "policy_low_risk"],
+    ["high_risk", "never", "high", true, "risk_acknowledgement"],
+    ["never", "never", "critical", false, "policy_never"],
+    ["never", "high_risk", "high", true, "risk_high"],
+    ["never", "always", "low", true, "policy_always"],
+  ] as const)("combines token %s with target policy %s for %s risk", (tokenApprovalMode, commandApprovalPolicy, riskLevel, requiresApproval, reason) => {
+    const facts = {
+      origin: "API" as const, policies: { ...DEFAULT_APPROVAL_POLICIES, commandApprovalPolicy },
+      tokenApprovalMode, riskLevel, submitterMayExecute: true,
+    };
+    expect(decideCommandApproval(facts)).toMatchObject({ requiresApproval, reason });
+    expect(decideCommandApproval({ ...facts, submitterMayExecute: false })).toMatchObject({ requiresApproval: true, reason: "no_execute_permission" });
+    expect(decideCommandApproval({ ...facts, requestedReview: true })).toMatchObject({ requiresApproval: true, reason: "requested" });
+  });
+
   it("always requires approval when submitter lacks command:execute", () => {
     const result = decideCommandApproval({
       policies: { ...DEFAULT_APPROVAL_POLICIES, commandApprovalPolicy: "never" },

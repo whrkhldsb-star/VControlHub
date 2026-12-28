@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { verifiedBearerTokenId } from "@/lib/auth/bearer-token";
 import { MAX_PUBLIC_COMMAND_TARGETS, rolloutConcurrencySchema } from "@/lib/command/schema";
 import { previewCommandSubmission } from "@/lib/command/preview";
 import { withApiRoute } from "@/lib/auth/api-guard";
@@ -29,18 +28,7 @@ export async function POST(request: Request) {
       errorMessage: apiCopy("apiCopy.operation.failed.4e1af7c7"),
     },
     async ({ session, body }) => {
-      const preview = await previewCommandSubmission(
-        {
-          command: body.command,
-          serverIds: body.serverIds,
-          approvalRequired: body.approvalRequired,
-          canaryFirst: body.canaryFirst,
-          maxConcurrency: body.maxConcurrency,
-          stopOnFailure: body.stopOnFailure,
-          viaToken: Boolean(verifiedBearerTokenId(session)),
-        },
-        session,
-      );
+      const preview = await previewCommandSubmission(body, session);
       return jsonResponse({ preview });
     },
   );

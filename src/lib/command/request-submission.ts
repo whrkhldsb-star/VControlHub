@@ -163,11 +163,6 @@ export type CreateCommandInternalOptions = {
   recordEndpointReceipts?: boolean;
   reviewedCommand?: CommandReview;
   viaToken?: boolean;
-  /**
-   * An outside agent files it with a person's API token and cannot answer for that person: a command of high or critical
-   * risk, which the website asks its user about, waits for a reviewer even where the policy would run it directly.
-   */
-  filedByAgent?: boolean;
   /** Explicit caller `command:execute` status for session-less internal callers (e.g. deployments/rollbacks). */
   submitterMayExecute?: boolean;
   /**

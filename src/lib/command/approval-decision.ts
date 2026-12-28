@@ -2,6 +2,12 @@ import type { CommandOrigin } from "@prisma/client";
 import type { ApprovalPolicyMode, ApprovalPolicySnapshot } from "@/lib/settings/command-policy";
 import { isHighOrCriticalRisk, type CommandRiskLevel } from "./risk-level";
 
+export const POLICY_STRICTNESS: Record<ApprovalPolicyMode, number> = { never: 0, high_risk: 1, always: 2 };
+
+export function stricterPolicy(a: ApprovalPolicyMode, b: ApprovalPolicyMode): ApprovalPolicyMode {
+  return POLICY_STRICTNESS[a] >= POLICY_STRICTNESS[b] ? a : b;
+}
+
 export type CommandDecisionSource =
   | "POLICY_DIRECT"
   | "REQUESTER_CONFIRMED"
@@ -42,6 +48,7 @@ export type ApprovalDecisionReason =
   | "requested"
   | "denylisted_command"
   | "policy_always"
+  | "risk_acknowledgement"
   | "risk_high"
   | "policy_never"
   | "policy_low_risk";
@@ -58,11 +65,14 @@ export function decideCommandApproval(input: {
   denylisted?: boolean;
   submitterMayExecute: boolean;
   requestedReview?: boolean;
+  /** The verified token may require more review than the target policy. */
+  tokenApprovalMode?: ApprovalPolicyMode;
 } & (
   | { origin: CommandOrigin; policies: ApprovalPolicySnapshot }
   | { origin: "AI_CHAT"; effectivePolicy: ApprovalPolicyMode }
 )): CommandApprovalDecision {
-  const effectivePolicy = "policies" in input ? resolveEffectivePolicyForOrigin(input.policies, input.origin) : input.effectivePolicy;
+  const targetPolicy = "policies" in input ? resolveEffectivePolicyForOrigin(input.policies, input.origin) : input.effectivePolicy;
+  const effectivePolicy = input.tokenApprovalMode ? stricterPolicy(targetPolicy, input.tokenApprovalMode) : targetPolicy;
 
   if (input.origin === "PLAYBOOK") {
     return { requiresApproval: false, reason: "playbook_exempt", effectivePolicy };
@@ -75,6 +85,9 @@ export function decideCommandApproval(input: {
   }
   if (effectivePolicy === "always") {
     return { requiresApproval: true, reason: "policy_always", effectivePolicy };
+  }
+  if (targetPolicy === "never" && input.tokenApprovalMode === "high_risk" && isHighOrCriticalRisk(input.riskLevel)) {
+    return { requiresApproval: true, reason: "risk_acknowledgement", effectivePolicy };
   }
   if (input.denylisted && effectivePolicy !== "never") {
     return { requiresApproval: true, reason: "denylisted_command", effectivePolicy };

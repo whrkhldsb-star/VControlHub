@@ -34,7 +34,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   return withApiRoute(
     request,
     // What filing a command takes; running it without approval also takes command:execute (submitPersonCommand).
-    { permission: "command:create", rateLimit: REMOTE_ACTION_LIMIT, bodySchema: serviceActionSchema, errorMessage: apiCopy("apiCopy.services.action.failed") },
+    {
+      permission: "command:create", optionalTokenPermissions: ["command:execute"], rateLimit: REMOTE_ACTION_LIMIT,
+      bodySchema: serviceActionSchema, errorMessage: apiCopy("apiCopy.services.action.failed"),
+    },
     async ({ session, body }) => {
       const { id } = await params;
       return jsonResponse(await fileServiceAction(session, id, body), { status: 201 });

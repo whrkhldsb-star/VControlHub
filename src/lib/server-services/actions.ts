@@ -7,6 +7,7 @@
  * on its own command path, which never takes a confirmation in a person's name.
  */
 import { sessionHasPermission } from "@/lib/auth/authorization";
+import { verifiedBearerToken } from "@/lib/auth/bearer-token";
 import type { SessionPayload } from "@/lib/auth/session";
 import { serverTeamWhere } from "@/lib/auth/team-scope";
 import { submitPersonCommand } from "@/lib/command/person-submission";
@@ -59,6 +60,11 @@ export async function fileServiceAction(
   serverId: string,
   input: ServiceChange & { acknowledgeRisk?: boolean },
 ): Promise<ServiceActionFiled> {
+  if (verifiedBearerToken(session)) {
+    const filed = await fileAgentServiceAction(session, serverId, input, ({ title, command, serverId, mustWait }) =>
+      submitPersonCommand(session, { title, command, serverIds: [serverId], approvalRequired: mustWait }));
+    return { commandId: filed.id, status: filed.status, requiresApproval: filed.requiresApproval, riskLevel: String(filed.riskLevel ?? "") };
+  }
   const server = await changedServer(session, serverId);
   const { command, title } = buildServiceCommand(server, input.action, input.name);
   // The page offers nothing on the platform's own units; an installation may have named them with a prefix of its own.
@@ -97,7 +103,7 @@ async function lookUpForAgent(session: SessionPayload, server: ServiceHost & { i
 
 /**
  * An outside agent's change: the page's command and title, filed by `file` (the agent's command path, with its budget,
- * audit entry and "high or critical risk waits for a person"); `mustWait` asks it to file the change for a person.
+ * audit entry and token policy); `mustWait` asks it to file the change for a person even in unattended mode.
  */
 export async function fileAgentServiceAction<Filed extends { id: string; status: string }>(
   session: SessionPayload,

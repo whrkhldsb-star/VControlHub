@@ -44,7 +44,7 @@ when it stops". Public entry `index.ts`; `types.ts`, `watch-types.ts` and `avail
    (`inServiceGroup`, `serviceMatchesQuery`); without a list chosen, what needs attention and the marked ones; cut to the
    caller's bound with the number that matched. `readServiceLogLines` is `readServiceLog` cut to its newest lines.
 12. **An agent's change is the page's command on the agent's path** (`fileAgentServiceAction`): the same builder and title,
-   filed by the caller's command path (the MCP endpoint's, which holds high and critical risk for a person), and a stop
+   filed under the verified token's command policy for both MCP and REST, and a stop
    rests the mark as the page's does. An agent gives a name where a person presses a row, so a stop, a disable and a
    change to a unit that may be the platform's own look the name up in the list first: the platform's own is refused, a
    name the list does not have (an alias) is refused with the way to the exact one, Windows takes a name in any case, and
