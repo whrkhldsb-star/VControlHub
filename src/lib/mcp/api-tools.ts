@@ -5,7 +5,7 @@ import type { SessionPayload } from "@/lib/auth/session";
 import { ForbiddenError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { supportsJsonCall } from "@/lib/openapi/json-operations";
-import { listTokenOperations } from "@/lib/openapi/token-operations";
+import { listTokenOperations, pathParameters, tokenInputHint } from "@/lib/openapi/token-operations";
 import { spendServiceReadBudget } from "./service-tools";
 import { defineTool } from "./tool-types";
 
@@ -13,6 +13,7 @@ const methods = z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]);
 const listInput = z.strictObject({
   search: z.string().trim().max(160).optional().describe("Part of a path or scope, e.g. tickets or cost."),
   method: methods.optional(),
+  details: z.boolean().optional().describe("Include path parameter names and available query and body type hints. A ? marks an optional field."),
   offset: z.number().int().min(0).optional(),
   limit: z.number().int().min(1).max(100).optional(),
 });
@@ -42,16 +43,18 @@ export function visibleOperations(session: SessionPayload) {
 
 const listOperations = defineTool({
   name: "list_api_operations",
-  description: "Find website REST operations available to this token. Returns method, path template, scopes and whether call supports it. Use REST directly for streams and uploads.",
+  description: "Find permitted REST operations by path or scope. Set details to true for input hints. Use call for callable entries and REST directly for streams and uploads.",
   input: listInput,
   access: directoryAccess,
   annotations: { title: "List API operations", readOnlyHint: true, openWorldHint: false },
-  async run({ search, method, offset = 0, limit = 40 }, session) {
+  async run({ search, method, details, offset = 0, limit = 40 }, session) {
     const filter = search?.toLowerCase();
     const matches = visibleOperations(session).filter(op =>
       (!method || method === op.method) &&
       (!filter || op.path.toLowerCase().includes(filter) || op.scopeGroups.flat().some(scope => scope.includes(filter))));
-    const operations = matches.slice(offset, offset + limit).map(op => ({ ...op, callable: supportsJsonCall(op) }));
+    const operations = matches.slice(offset, offset + limit).map(op => ({
+      ...op, callable: supportsJsonCall(op), ...(details && { inputHint: tokenInputHint(op) }),
+    }));
     const next = offset + operations.length;
     return { operations, total: matches.length, nextOffset: next < matches.length ? next : null };
   },
@@ -66,7 +69,7 @@ const callOperation = defineTool({
   async run(input, session, context) {
     const operation = visibleOperations(session).find(op => op.method === input.method && op.path === input.path);
     if (!operation || !supportsJsonCall(operation) || !context.callApi) throw new ForbiddenError(t("backend.mcp.operationUnavailable"));
-    const placeholders = Array.from(operation.path.matchAll(/\[(\w+)\]/g), match => match[1]!);
+    const placeholders = pathParameters(operation.path);
     const params = input.params ?? {};
     if (placeholders.length !== Object.keys(params).length || placeholders.some(key => !Object.hasOwn(params, key))) {
       throw new ValidationError(t("backend.mcp.invalidParams", { issues: "params" }));

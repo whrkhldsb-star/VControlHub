@@ -3,7 +3,7 @@ import { jsonResponse } from "@/lib/http/json-response";
  * OpenAPI/Swagger spec generator — produces locale-aware spec.
  * GET /api/docs/openapi
  */
-import { listTokenOperations } from "@/lib/openapi/token-operations";
+import { listTokenOperations, tokenInputHint } from "@/lib/openapi/token-operations";
 import { getSessionCookieName } from "@/lib/auth/session";
 import { backupDownloadParameter, backupGetContent, backupPostContract, machineContracts } from "@/lib/openapi/contracts";
 
@@ -146,11 +146,13 @@ function buildCatalogPaths(
       const expression = permissionExpression(groups);
       const auth = operationAuth(route, method, path, groups, tr);
       const token = tokenOperations.get(method + " " + route.path);
+      const inputHint = token && tokenInputHint(token);
       // Here the catalog's permission applies only to the list; the operation describes each branch itself.
       const permissionLabel = path === "/backups" && key === "get" ? "" : expression && tr("openapiSpec.generated.permissions", { permissions: expression });
       item[key] = {
         ...base, ...contract, security: auth.security,
         ...(token && { "x-vcontrolhub-token-scope-groups": token.scopeGroups }),
+        ...(inputHint && { "x-vcontrolhub-token-input-hint": inputHint }),
         ...(token?.requiresUnattended && { "x-vcontrolhub-token-approval-mode": "never" }),
         ...(path === "/servers/{id}/vps-backup/records/{recordId}/download" ? { "x-vcontrolhub-server-access": "fileRead" } : {}),
         "x-vcontrolhub-contract": contract ? "documented" : "catalog",

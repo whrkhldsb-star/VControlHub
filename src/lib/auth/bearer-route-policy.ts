@@ -10,6 +10,9 @@
 
 const SAFE_BEARER_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
+/** PATCH actions a token may request on a remote quick service. Credential actions require a browser session. */
+export const TOKEN_QUICK_SERVICE_ACTIONS = ["start", "stop", "sync", "update"] as const;
+
 // A static Next.js route takes precedence over a sibling [id], even when it supports no bearer writes.
 const writes: Record<string, string[]> = {
   "/api/mcp": ["POST"],

@@ -1,0 +1,409 @@
+{
+  "DELETE /api/alert-rules": {
+    "query": "{ id: string }"
+  },
+  "DELETE /api/command-templates": {
+    "query": "{ id: string }"
+  },
+  "DELETE /api/downloads": {
+    "query": "{ taskId: string; purge?: string }"
+  },
+  "DELETE /api/files/recycle-bin": {
+    "body": "{ cursor?: string; storageNodeId?: string }"
+  },
+  "DELETE /api/files/recycle-bin/[id]": {
+    "body": "{ deleteBatchId?: string; deletedAt?: string }"
+  },
+  "DELETE /api/notifications": {
+    "query": "{ id: string }"
+  },
+  "DELETE /api/quick-services/[slug]": {
+    "body": "{ deleteVolumes?: boolean; serverId?: null | string }"
+  },
+  "DELETE /api/scheduled-tasks": {
+    "query": "{ id: string }"
+  },
+  "DELETE /api/servers/[id]/services/watches": {
+    "query": "{ name: string }"
+  },
+  "DELETE /api/servers/[id]/sftp/delete": {
+    "query": "{ path: string }"
+  },
+  "DELETE /api/share-links": {
+    "query": "{ id?: string; purge?: \"expired\" | \"inactive\" | \"revoked\"; remove?: \"1\" }"
+  },
+  "DELETE /api/snippets": {
+    "query": "{ id: string }"
+  },
+  "GET /api/alert-incidents": {
+    "query": "{ cursor?: string; focus?: string; status?: \"ACKNOWLEDGED\" | \"ACTIVE\" | \"OPEN\" | \"RESOLVED\" }"
+  },
+  "GET /api/alert-rules": {
+    "query": "{ after?: string }"
+  },
+  "GET /api/audit": {
+    "query": "{ action?: string; actorId?: string; actorType?: \"ASSISTANT\" | \"SYSTEM\" | \"USER\"; direction?: \"asc\" | \"desc\"; from?: string; limit?: number; page?: number; pageSize?: number; search?: string; severity?: \"CRITICAL\" | \"ELEVATED\" | \"INFO\" | \"WARNING\"; sort?: \"action\" | \"actor\" | \"time\"; to?: string }"
+  },
+  "GET /api/audit/chain": {
+    "query": "{ commandRequestId: string }"
+  },
+  "GET /api/command-templates": {
+    "query": "{ offset?: number }"
+  },
+  "GET /api/commands": {
+    "query": "{ cursor?: string; filter?: string; origin?: string }"
+  },
+  "GET /api/cost/billing-accounts": {
+    "query": "{ page?: number }"
+  },
+  "GET /api/cost/budgets": {
+    "query": "{ periodStart?: string }"
+  },
+  "GET /api/cost/entries": {
+    "query": "{ category?: \"bandwidth\" | \"other\" | \"storage\" | \"vps\"; limit?: number; month?: string; page?: number }"
+  },
+  "GET /api/cost/snapshots": {
+    "query": "{ currency?: \"CNY\" | \"EUR\" | \"HKD\" | \"JPY\" | \"USD\"; limit?: number; month?: string }"
+  },
+  "GET /api/cost/summary": {
+    "query": "{ month: string; currency?: \"CNY\" | \"EUR\" | \"HKD\" | \"JPY\" | \"USD\" }"
+  },
+  "GET /api/dashboard/analytics": {
+    "query": "{ type?: string }"
+  },
+  "GET /api/deployments": {
+    "query": "{ after?: string; view?: string } | { id: string }"
+  },
+  "GET /api/docker/compose": {
+    "query": "{ serverId?: string }"
+  },
+  "GET /api/docker/containers": {
+    "query": "{ id?: string; logs?: string; serverId?: string; stats?: string; tail?: string }"
+  },
+  "GET /api/docker/resources": {
+    "query": "{ type: \"networks\" | \"volumes\"; name?: string; serverId?: string }"
+  },
+  "GET /api/downloads": {
+    "query": "{ category?: string; cursor?: string; serverId?: string; status?: \"CANCELLED\" | \"COMPLETED\" | \"FAILED\" | \"PENDING\" | \"RUNNING\"; taskId?: string }"
+  },
+  "GET /api/files/archive-list": {
+    "query": "{ nodeId: string; driver?: string; name?: string; relativePath?: string }"
+  },
+  "GET /api/files/list": {
+    "query": "{ direction?: \"asc\" | \"desc\"; nodeId?: string; page?: number; pageSize?: number; path?: string; q?: string; scope?: \"all\" | \"current\"; sort?: \"name\" | \"size\" | \"source\" | \"updated\"; sync?: \"0\" | \"1\" }"
+  },
+  "GET /api/files/preferences": {
+    "query": "{ cursor?: string; fileEntryId?: string; mode?: \"entry\" | \"favorites\" | \"recent\" | \"tags\"; tag?: string }"
+  },
+  "GET /api/files/search-content": {
+    "query": "{ q: string; nodeId?: string; path?: string }"
+  },
+  "GET /api/health": {
+    "query": "{ historyFor?: string; hours?: string }"
+  },
+  "GET /api/health/capacity": {
+    "query": "{ horizonDays?: string; serverId?: string; windowHours?: string }"
+  },
+  "GET /api/images/list": {
+    "query": "{ album?: string; all?: string; limit?: number; page?: number; q?: string }"
+  },
+  "GET /api/itsm/events": {
+    "query": "{ after?: string; afterTime?: string; attention?: \"1\" | \"true\"; connectionId?: string; limit?: number; ticketId?: string }"
+  },
+  "GET /api/jobs/[id]/events": {
+    "query": "{ beforeId?: string; limit?: number }"
+  },
+  "GET /api/media": {
+    "query": "{ favorite?: string; page?: number; pageSize?: number; q?: string; tag?: string; type?: \"audio\" | \"image\" | \"video\" } | { id?: string; scope?: string } | { job?: string }"
+  },
+  "GET /api/notifications": {
+    "query": "{ countOnly?: \"0\" | \"1\"; cursorCreatedAt?: string; cursorId?: string; limit?: number; offset?: number; unreadFirst?: \"0\" | \"1\" }"
+  },
+  "GET /api/operation-tasks": {
+    "query": "{ awaitingApproval?: \"0\" | \"1\" | \"false\" | \"true\"; format?: \"csv\" | \"json\"; limit?: number; q?: string; sort?: \"attention\" | \"recent\"; source?: string; status?: string; taskType?: string }"
+  },
+  "GET /api/playbooks": {
+    "query": "{ after?: string }"
+  },
+  "GET /api/quick-services": {
+    "query": "{ serverId?: string }"
+  },
+  "GET /api/quick-services/check-port": {
+    "query": "{ action?: \"allocate\" | \"check\" | \"used-ports\"; port?: number; preferred?: number; serverId?: string }"
+  },
+  "GET /api/scheduled-tasks": {
+    "query": "{ page?: number }"
+  },
+  "GET /api/search": {
+    "query": "{ q: string; limit?: number }"
+  },
+  "GET /api/servers": {
+    "query": "{ mode?: \"AGENT\" | \"DIRECT\" | \"all\"; operatingSystem?: \"LINUX\" | \"WINDOWS\" | \"all\"; page?: number; query?: string; status?: \"all\" | \"disabled\" | \"enabled\" | \"offline\" | \"online\" | \"unchecked\" | \"unmanageable\" }"
+  },
+  "GET /api/servers/[id]/services/log": {
+    "query": "{ name: string }"
+  },
+  "GET /api/servers/[id]/vps-backup/records": {
+    "query": "{ page?: number; recordId?: string }"
+  },
+  "GET /api/servers/monitor": {
+    "query": "{ serverId: string }"
+  },
+  "GET /api/servers/operation-targets": {
+    "query": "{ kind: \"batch\" | \"command\" | \"deployment\"; page?: number; query?: string }"
+  },
+  "GET /api/share-links": {
+    "query": "{ page?: number; pageSize?: number; q?: string; status?: \"active\" | \"exhausted\" | \"expired\" | \"revoked\" } | { previewPurge: \"expired\" | \"inactive\" | \"revoked\" }"
+  },
+  "GET /api/shares/access-report": {
+    "query": "{ action?: \"all\" | \"download\" | \"password_attempt\" | \"view\"; days?: number; format?: \"csv\" | \"json\"; limit?: number }"
+  },
+  "GET /api/snippets": {
+    "query": "{ id?: string; language?: string; osDialect?: \"ANY\" | \"LINUX\" | \"WINDOWS\"; q?: string; showAllOs?: \"0\" | \"1\" | \"false\" | \"true\" | boolean; targetOs?: \"LINUX\" | \"WINDOWS\" }"
+  },
+  "GET /api/storage/nodes": {
+    "query": "{ cursor?: string; driver?: string; id?: string; limit?: number } | { operation?: string }"
+  },
+  "GET /api/storage/sftp": {
+    "query": "{ limit?: number; nodeId?: string; path?: string }"
+  },
+  "GET /api/sync-jobs": {
+    "query": "{ cursor?: string; limit?: number }"
+  },
+  "GET /api/teams": {
+    "query": "{ deletedPage?: number; page?: number; q?: string; view?: \"directory\" | \"management\" }"
+  },
+  "GET /api/tickets": {
+    "query": "{ page?: string; pageSize?: string; perColumn?: string; view?: string }"
+  },
+  "GET /api/tickets/[id]": {
+    "query": "{ cursor?: string }"
+  },
+  "GET /api/tickets/[id]/timeline": {
+    "query": "{ candidates: \"command\" | \"server\"; q?: string } | { cursor?: string }"
+  },
+  "GET /api/traffic/history": {
+    "query": "{ hours?: string; iface?: string; source?: \"local\" | \"server\" }"
+  },
+  "GET /api/users": {
+    "query": "{ customer?: string; page?: number; pageSize?: number; q?: string; status?: \"ACTIVE\" | \"DISABLED\" | \"PENDING_PASSWORD_RESET\"; unassigned?: boolean | string }"
+  },
+  "PATCH /api/alert-rules": {
+    "body": "{ cooldownMinutes?: number; durationSeconds?: number; enabled?: boolean; ensureDefaults?: true; escalationMinutes?: number; excludedServerIds?: string[]; id?: string; leaveOutServerId?: string; metric?: \"capacity_cpu_days\" | \"capacity_disk_days\" | \"capacity_mem_days\" | \"cpu_usage\" | \"disk_usage\" | \"load_avg\" | \"mem_usage\" | \"network_in\" | \"network_out\" | \"server_offline\" | \"service_down\" | \"swap_usage\"; name?: string; notifyChannels?: (\"email\" | \"in_app\" | \"qq\" | \"telegram\" | \"webhook\" | \"wechat\")[]; onCallUserIds?: string[]; operator?: \"eq\" | \"gt\" | \"gte\" | \"lt\" | \"lte\"; playbookIds?: string[]; serverIds?: string[]; silenceWindows?: string[]; testId?: string; threshold?: number; toggleId?: string; webhookUrl?: string }"
+  },
+  "PATCH /api/command-templates": {
+    "body": "{ id: string; command?: string; description?: string; name?: string; rollbackCommand?: null | string; tags?: string[]; variables?: string[] }"
+  },
+  "PATCH /api/commands": {
+    "body": "{ action: \"cancel\"; commandRequestId?: string; id?: string; reason?: string }"
+  },
+  "PATCH /api/cost/budgets/[id]": {
+    "body": "{ alertThresholdPercent?: number; category?: \"bandwidth\" | \"other\" | \"storage\" | \"vps\"; currency?: \"CNY\" | \"EUR\" | \"HKD\" | \"JPY\" | \"USD\"; enabled?: boolean; limitAmount?: string; name?: string; period?: \"monthly\" | \"quarterly\" | \"yearly\" }"
+  },
+  "PATCH /api/cost/entries/[id]": {
+    "body": "{ amount?: string; category?: \"bandwidth\" | \"other\" | \"storage\" | \"vps\"; currency?: \"CNY\" | \"EUR\" | \"HKD\" | \"JPY\" | \"USD\"; effectiveDate?: string; notes?: null | string; provider?: string }"
+  },
+  "PATCH /api/downloads": {
+    "body": "{ action?: \"pause\" | \"refresh\" | \"resume\"; globalMaxSpeedKb?: number; maxSpeedKb?: number; taskId?: string }"
+  },
+  "PATCH /api/files/[id]": {
+    "body": "{ newName: string; operation: \"rename\" } | { operation: \"move\"; targetDir: string; conflictPolicy?: \"overwrite\" | \"rename\" | \"skip\" }"
+  },
+  "PATCH /api/media/[id]": {
+    "body": "{ favorite?: boolean; tags?: string[] }"
+  },
+  "PATCH /api/notifications": {
+    "body": "{ action: \"delete\"; notificationId: string } | { action: \"deleteRead\" } | { action: \"markAllAsRead\" } | { action: \"markAsRead\"; notificationId: string } | { markAllAsRead: true } | { notificationId: string }"
+  },
+  "PATCH /api/playbooks/[id]": {
+    "body": "{ id: string; chainRetry?: number; claimOwnership?: true; description?: null | string; enabled?: boolean; name?: string; steps?: ({ config: { body: string; recipientUserId: string; subject: string }; id: string; name: string; type: \"send_notification\"; retry?: number; timeoutSec?: number } | { config: { command: string; serverIds: string[]; variables?: Record<string, string> }; id: string; name: string; type: \"run_command\"; retry?: number; timeoutSec?: number } | { config: { method: \"GET\" | \"POST\" | \"PUT\"; url: string; body?: string; headers?: Record<string, string> }; id: string; name: string; type: \"call_webhook\"; retry?: number; timeoutSec?: number })[]; triggerConfig?: { expression: string } | { metric: \"cpu_usage\" | \"disk_usage\" | \"mem_usage\"; operator: \"eq\" | \"gt\" | \"gte\" | \"lt\" | \"lte\"; threshold: number } | {}; triggerType?: \"cron\" | \"manual\" | \"metric\" }"
+  },
+  "PATCH /api/quick-services/[slug]": {
+    "body": "{ action: \"start\" | \"stop\" | \"sync\" | \"update\"; serverId: string }"
+  },
+  "PATCH /api/scheduled-tasks": {
+    "body": "{ acknowledgeRisk?: boolean; approvalRequired?: boolean; command?: string; cron?: string; cronExpression?: string; description?: string; id?: string; idempotencyKey?: string; name?: string; plan?: string; reason?: string; retryId?: string; rollbackCommand?: string; runAt?: null | string; scheduleType?: \"CRON\" | \"ONCE\"; serverId?: string; serverIds?: string[]; status?: \"ACTIVE\" | \"DISABLED\" | \"PAUSED\"; templateId?: null | string; toggleId?: string; verificationCommand?: string }"
+  },
+  "PATCH /api/servers/[id]/vps-backup/schedules/[scheduleId]": {
+    "body": "{ backupType?: string; claimOwnership?: true; cronExpression?: string; name?: string; note?: string; paths?: string[]; retentionDays?: null | number; status?: \"ACTIVE\" | \"PAUSED\" }"
+  },
+  "PATCH /api/share-links": {
+    "body": "{ id: string; expiresInHours?: null | number; maxDownloads?: null | number; name?: null | string; password?: null | string }"
+  },
+  "PATCH /api/snippets": {
+    "body": "{ id: string; content?: string; description?: string; isPrivate?: boolean; language?: string; osDialect?: \"ANY\" | \"LINUX\" | \"WINDOWS\"; tags?: string[]; title?: string }"
+  },
+  "PATCH /api/storage/nodes/[id]": {
+    "body": "{ basePath?: string; directAccessExpiresSeconds?: number; directAccessMode?: \"AUTO\" | \"DIRECT\" | \"PROXY\"; driver?: \"AGENT\" | \"LOCAL\" | \"SFTP\" | \"WEBDAV\"; host?: null | string; isDefault?: boolean; name?: string; port?: number | null; publicBaseUrl?: string; serverId?: null | string; username?: null | string; webdavConfig?: { authType: \"basic\" | \"bearer\"; url: string; password?: string; token?: string; username?: string } }"
+  },
+  "PATCH /api/sync-jobs/[id]": {
+    "body": "{ action?: \"cancel\"; compress?: boolean; deleteOrphans?: boolean; name?: string; schedule?: null | string; sourcePath?: string; targetPath?: string }"
+  },
+  "PATCH /api/tickets": {
+    "body": "{ id: string; status: \"CLOSED\" | \"IN_PROGRESS\" | \"OPEN\" | \"RESOLVED\" | \"closed\" | \"in_progress\" | \"open\" | \"resolved\"; assigneeId?: null | string; priority?: \"CRITICAL\" | \"HIGH\" | \"LOW\" | \"MEDIUM\" | \"NORMAL\" | \"URGENT\" | \"critical\" | \"high\" | \"low\" | \"medium\" | \"normal\" | \"urgent\" }"
+  },
+  "PATCH /api/tickets/[id]": {
+    "body": "{ assigneeId?: null | string; priority?: \"CRITICAL\" | \"HIGH\" | \"LOW\" | \"MEDIUM\" | \"NORMAL\" | \"URGENT\" | \"critical\" | \"high\" | \"low\" | \"medium\" | \"normal\" | \"urgent\"; status?: \"CLOSED\" | \"IN_PROGRESS\" | \"OPEN\" | \"RESOLVED\" }"
+  },
+  "POST /api/alert-incidents": {
+    "body": "{ incidentId: string; openedAt: string; action?: \"acknowledge\" | \"resolve\" }"
+  },
+  "POST /api/alert-rules": {
+    "body": "{ metric: \"capacity_cpu_days\" | \"capacity_disk_days\" | \"capacity_mem_days\" | \"cpu_usage\" | \"disk_usage\" | \"load_avg\" | \"mem_usage\" | \"network_in\" | \"network_out\" | \"server_offline\" | \"service_down\" | \"swap_usage\"; name: string; operator: \"eq\" | \"gt\" | \"gte\" | \"lt\" | \"lte\"; threshold: number; cooldownMinutes?: number; durationSeconds?: number; enabled?: boolean; escalationMinutes?: number; excludedServerIds?: string[]; notifyChannels?: (\"email\" | \"in_app\" | \"qq\" | \"telegram\" | \"webhook\" | \"wechat\")[]; onCallUserIds?: string[]; playbookIds?: string[]; serverIds?: string[]; silenceWindows?: string[]; webhookUrl?: string }"
+  },
+  "POST /api/command-templates": {
+    "body": "{ command: string; name: string; description?: string; rollbackCommand?: null | string; tags?: string[]; variables?: string[] }"
+  },
+  "POST /api/commands": {
+    "body": "{ command: string; serverIds: string[]; title: string; approvalRequired?: boolean; canaryFirst?: boolean; idempotencyKey?: string; maxConcurrency?: number; reason?: string; stopOnFailure?: boolean; submissionMode?: \"assistant\" | \"user\"; teamId?: null | string }"
+  },
+  "POST /api/commands/preview": {
+    "body": "{ command: string; approvalRequired?: boolean; canaryFirst?: boolean; maxConcurrency?: number; serverIds?: string[]; stopOnFailure?: boolean }"
+  },
+  "POST /api/cost/billing-accounts/[id]/sync": {
+    "body": "{ month?: string }"
+  },
+  "POST /api/cost/budgets": {
+    "body": "{ category: \"bandwidth\" | \"other\" | \"storage\" | \"vps\"; limitAmount: string; name: string; alertThresholdPercent?: number; currency?: \"CNY\" | \"EUR\" | \"HKD\" | \"JPY\" | \"USD\"; enabled?: boolean; period?: \"monthly\" | \"quarterly\" | \"yearly\" }"
+  },
+  "POST /api/cost/entries": {
+    "body": "{ adjustmentForId: string; amount: string; category: \"bandwidth\" | \"other\" | \"storage\" | \"vps\"; effectiveDate: string; provider: string; currency?: \"CNY\" | \"EUR\" | \"HKD\" | \"JPY\" | \"USD\"; notes?: null | string } | { amount: string; category: \"bandwidth\" | \"other\" | \"storage\" | \"vps\"; effectiveDate: string; provider: string; currency?: \"CNY\" | \"EUR\" | \"HKD\" | \"JPY\" | \"USD\"; notes?: null | string }"
+  },
+  "POST /api/cost/snapshots": {
+    "body": "{ month?: string }"
+  },
+  "POST /api/deployments": {
+    "body": "{ serverIds: string[]; templateId: string; acknowledgeRisk?: boolean; autoApprove?: boolean; canaryFirst?: boolean; idempotencyKey?: string; maxConcurrency?: number; reason?: string; stopOnFailure?: boolean; variables?: Record<string, string> }"
+  },
+  "POST /api/deployments/[id]/rollback": {
+    "body": "{ acknowledgeRisk?: boolean; autoApprove?: boolean; reason?: string }"
+  },
+  "POST /api/deployments/preview": {
+    "body": "{ serverIds: string[]; templateId: string; variables?: Record<string, string> }"
+  },
+  "POST /api/docker/compose": {
+    "body": "{ action: \"down\" | \"ps\" | \"restart\" | \"start\" | \"stop\" | \"up\"; project: string; confirmSelfTarget?: boolean; removeVolumes?: boolean; serverId?: null | string }"
+  },
+  "POST /api/docker/containers": {
+    "body": "{ action: \"remove\" | \"restart\" | \"start\" | \"stop\"; id: string; confirmSelfTarget?: boolean; serverId?: string }"
+  },
+  "POST /api/docker/resources": {
+    "body": "{ action: \"create\" | \"delete\"; name: string; type: \"networks\" | \"volumes\"; driver?: string; serverId?: string }"
+  },
+  "POST /api/downloads": {
+    "body": "{ retryTaskId: string } | { serverId: string; targetPath: string; url: string; batchUrls?: string[]; category?: string; fileName?: string; isBatch?: boolean; maxSpeedKb?: number; storageNodeId?: string }"
+  },
+  "POST /api/files/[id]/versions": {
+    "body": "{ note?: null | string }"
+  },
+  "POST /api/files/[id]/versions/[versionId]/restore": {
+    "query": "{ allowWithoutRestorePoint?: string }"
+  },
+  "POST /api/files/compress": {
+    "body": "{ outputName: string; relativePaths: string[]; storageNodeId: string; targetDir?: string }"
+  },
+  "POST /api/files/extract": {
+    "body": "{ driver?: string; name?: string; nodeId?: string; relativePath?: string; remotePath?: string; serverId?: string; storageNodeId?: string; targetDir?: string }"
+  },
+  "POST /api/files/folders": {
+    "body": "{ folderName: string; storageNodeId: string; currentPath?: string }"
+  },
+  "POST /api/files/operations": {
+    "body": "{ action: \"copy\" | \"delete\" | \"move\"; fileEntryIds: string[]; requestId: string; policy?: \"overwrite\" | \"rename\" | \"skip\"; targetDir?: string; targetNodeId?: string }"
+  },
+  "POST /api/files/recycle-bin/[id]": {
+    "body": "{ deleteBatchId?: string; deletedAt?: string }"
+  },
+  "POST /api/images/batch": {
+    "body": "{ action: \"delete\" | \"moveAlbum\" | \"setPrivate\" | \"setPublic\"; ids: string[]; album?: string }"
+  },
+  "POST /api/images/publish-from-storage": {
+    "body": "{ relativePath: string; storageNodeId: string; album?: string; filename?: string; makePublic?: boolean }"
+  },
+  "POST /api/images/upload/init": {
+    "body": "{ filename: string; mimeType: string; totalSize: number; chunkSize?: number; relativePath?: string; storageNodeId?: string }"
+  },
+  "POST /api/media": {
+    "query": "{ job: \"1\"; nodeId?: string; requestKey?: string }"
+  },
+  "POST /api/playbooks": {
+    "body": "{ name: string; steps: ({ config: { body: string; recipientUserId: string; subject: string }; id: string; name: string; type: \"send_notification\"; retry?: number; timeoutSec?: number } | { config: { command: string; serverIds: string[]; variables?: Record<string, string> }; id: string; name: string; type: \"run_command\"; retry?: number; timeoutSec?: number } | { config: { method: \"GET\" | \"POST\" | \"PUT\"; url: string; body?: string; headers?: Record<string, string> }; id: string; name: string; type: \"call_webhook\"; retry?: number; timeoutSec?: number })[]; triggerType: \"cron\" | \"manual\" | \"metric\"; chainRetry?: number; description?: null | string; enabled?: boolean; triggerConfig?: { expression: string } | { metric: \"cpu_usage\" | \"disk_usage\" | \"mem_usage\"; operator: \"eq\" | \"gt\" | \"gte\" | \"lt\" | \"lte\"; threshold: number } | {} }"
+  },
+  "POST /api/quick-services": {
+    "body": "{ slug: string; customPort?: number; revision?: string; serverId?: null | string }"
+  },
+  "POST /api/quick-services/job-states": {
+    "body": "{ jobIds: string[] }"
+  },
+  "POST /api/scheduled-tasks": {
+    "body": "{ command: string; name: string; acknowledgeRisk?: boolean; approvalRequired?: boolean; cron?: string; cronExpression?: string; description?: string; plan?: string; reason?: string; rollbackCommand?: string; runAt?: string; scheduleType?: \"CRON\" | \"ONCE\"; serverId?: string; serverIds?: string[]; templateId?: null | string; verificationCommand?: string }"
+  },
+  "POST /api/servers/[id]/services": {
+    "body": "{ action: \"disable\" | \"enable\" | \"restart\" | \"start\" | \"stop\"; name: string; acknowledgeRisk?: boolean }"
+  },
+  "POST /api/servers/[id]/services/watches": {
+    "body": "{ name: string }"
+  },
+  "POST /api/servers/[id]/sftp/list": {
+    "body": "{ path?: string }"
+  },
+  "POST /api/servers/[id]/sftp/mkdir": {
+    "body": "{ path: string }"
+  },
+  "POST /api/servers/[id]/sftp/rename": {
+    "body": "{ newPath: string; oldPath: string }"
+  },
+  "POST /api/servers/[id]/toggle": {
+    "body": "{ approvedHostKeySha256?: string; enabled?: boolean }"
+  },
+  "POST /api/servers/[id]/vps-backup/records": {
+    "body": "{ backupType: string; paths?: string[] }"
+  },
+  "POST /api/servers/[id]/vps-backup/schedules": {
+    "body": "{ backupType: string; cronExpression: string; name: string; note?: string; paths?: string[]; retentionDays?: number }"
+  },
+  "POST /api/servers/batch-disable": {
+    "body": "{ serverIds: string[]; enabled?: boolean }"
+  },
+  "POST /api/share-links": {
+    "body": "{ entryType?: \"DIRECTORY\" | \"FILE\"; expiresIn?: number; expiresInHours?: number; fileEntryId?: string; fileEntryIds?: string[]; maxDownloads?: null | number; name?: string; password?: string; path?: string; permissionLevel?: \"download\" | \"preview\"; quick?: boolean; storageNodeId?: string }"
+  },
+  "POST /api/snippets": {
+    "body": "{ content: string; title: string; description?: string; isPrivate?: boolean; language?: string; osDialect?: \"ANY\" | \"LINUX\" | \"WINDOWS\"; tags?: string[] }"
+  },
+  "POST /api/storage/nodes": {
+    "body": "{ basePath: string; driver: \"AGENT\" | \"LOCAL\" | \"SFTP\" | \"WEBDAV\"; name: string; directAccessExpiresSeconds?: number; directAccessMode?: \"AUTO\" | \"DIRECT\" | \"PROXY\"; host?: string; isDefault?: boolean; port?: number; publicBaseUrl?: string; serverId?: string; username?: string; webdavConfig?: { authType: \"basic\" | \"bearer\"; url: string; password?: string; token?: string; username?: string } }"
+  },
+  "POST /api/storage/sftp-ops": {
+    "body": "{ action: \"delete\" | \"read\" | \"rename\" | \"write\"; nodeId: string; path: string; content?: string; expectedContentVersion?: string; expectedLastModifiedMs?: number; isDirectory?: boolean; newPath?: string }"
+  },
+  "POST /api/storage/sftp-stale-inventory": {
+    "body": "{ dryRun?: boolean; maxDepth?: number; nodeId?: string; reason?: string }",
+    "query": "{ wait?: string }"
+  },
+  "POST /api/storage/sftp-sync": {
+    "body": "{ nodeId: string; maxDepth?: number; recursive?: boolean; remotePath?: string }",
+    "query": "{ wait?: string }"
+  },
+  "POST /api/storage/upload/init": {
+    "body": "{ filename: string; mimeType: string; relativePath: string; storageNodeId: string; totalSize: number; chunkSize?: number; refuseExisting?: boolean }"
+  },
+  "POST /api/sync-jobs": {
+    "body": "{ name: string; sourcePath: string; sourceServerId: string; targetPath: string; targetServerId: string; compress?: boolean; deleteOrphans?: boolean; schedule?: null | string; syncType?: \"BACKUP\" | \"BIDIRECTIONAL\" | \"INCREMENTAL\" | \"MIRROR\" }"
+  },
+  "POST /api/sync-jobs/[id]/run": {
+    "query": "{ preview?: string; rehearse?: string }"
+  },
+  "POST /api/tickets": {
+    "body": "{ description: string; category?: string; priority?: \"CRITICAL\" | \"HIGH\" | \"LOW\" | \"MEDIUM\" | \"NORMAL\" | \"URGENT\" | \"critical\" | \"high\" | \"low\" | \"medium\" | \"normal\" | \"urgent\"; relatedCommandId?: string; relatedServerId?: string; serverId?: string; subject?: string; title?: string }"
+  },
+  "POST /api/tickets/[id]": {
+    "body": "{ body: string }"
+  },
+  "POST /api/tickets/[id]/timeline": {
+    "body": "{ action: \"link_command\"; commandRequestId: string } | { action: \"link_server\"; serverId: string } | { action: \"unlink_command\" } | { action: \"unlink_server\" }"
+  },
+  "PUT /api/files/editable/[id]": {
+    "body": "{ content: string; expectedLastModifiedMs?: null | number; expectedUpdatedAt?: null | string }"
+  }
+}

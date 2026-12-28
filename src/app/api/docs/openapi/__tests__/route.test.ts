@@ -91,6 +91,12 @@ describe("GET /api/docs/openapi", () => {
     expect(paths["/servers/{id}/services/log"].get[scopes]).toEqual([["read", "server:read"], ["read", "command:read"]]);
     expect(paths["/docker/containers"].post[scopes]).toEqual([["docker:manage"], ["command:execute"]]);
     expect(paths["/docker/containers"].post["x-vcontrolhub-token-approval-mode"]).toBe("never");
+    const hint = "x-vcontrolhub-token-input-hint";
+    expect(paths["/commands/preview"].post[hint].body).toContain("command: string");
+    expect(paths["/quick-services/{slug}"].patch[hint].params).toEqual(["slug"]);
+    expect(paths["/quick-services/{slug}"].patch[hint].body).toContain('"start"');
+    expect(paths["/quick-services/{slug}"].patch[hint].body).not.toMatch(/reveal|reset_credentials/);
+    expect(paths["/commands/review"].post[hint]).toBeUndefined();
     expect(paths["/docker/containers"].get["x-vcontrolhub-token-approval-mode"]).toBeUndefined();
     expect(paths["/servers/{id}/sftp/upload"].post[scopes]).toEqual([["server:ssh"]]);
     for (const operation of listTokenOperations()) {

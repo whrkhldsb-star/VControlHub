@@ -203,9 +203,13 @@ describe("POST /api/mcp", () => {
       const response = await route.POST(post(rpc("tools/call", { name: "api", arguments: { action, input } })));
       return (await response.json()).result;
     };
-    const list = await api("list", { search: "/servers" });
+    const list = await api("list", { search: "/servers", details: true });
     const { operations } = JSON.parse(list.content[0].text);
     expect(operations).toContainEqual(expect.objectContaining({ path: "/api/servers", method: "GET", callable: true }));
+    expect(operations).toContainEqual(expect.objectContaining({
+      path: "/api/servers", inputHint: { query: expect.stringContaining("operatingSystem?") },
+    }));
+    expect(operations).toContainEqual(expect.objectContaining({ path: "/api/servers/[id]", inputHint: { params: ["id"] } }));
     expect(operations).not.toContainEqual(expect.objectContaining({ method: "POST" }));
     expect(operations).not.toContainEqual(expect.objectContaining({ path: "/api/servers/[id]/services/log" }));
     for (const input of [

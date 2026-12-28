@@ -9,12 +9,14 @@
 import { existsSync, mkdirSync, writeFileSync, readFileSync, statSync, readdirSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { RouteMethodAnalyzer } from './lib/route-method-permissions';
+import { operationInputHints } from './lib/operation-input-hints';
 import {
   mainNavItems,
   mobileNavItems,
   systemNavItems,
 } from '../src/components/nav-items';
 import { PERMISSIONS } from '../src/lib/auth/rbac';
+import { TOKEN_QUICK_SERVICE_ACTIONS } from '../src/lib/auth/bearer-route-policy';
 import { tokenOperationsFor } from '../src/lib/openapi/token-operation-policy';
 import { supportsJsonCall } from '../src/lib/openapi/json-operations';
 
@@ -22,6 +24,19 @@ const ROOT = process.cwd();
 const APP = join(ROOT, 'src', 'app');
 const OUT = join(ROOT, 'src', 'generated', 'route-catalog.json');
 const MCP_HANDLERS = join(ROOT, 'src', 'generated', 'mcp-routes.ts');
+const TOKEN_HINTS = join(ROOT, 'src', 'generated', 'token-input-hints.json');
+
+/** Read declared input types without invoking a route. The browser's credential actions are absent from token calls. */
+function tokenInputHints(catalog: ReturnType<typeof snapshot>['catalog']) {
+  const operations = tokenOperationsFor(catalog.apiRoutes).filter(supportsJsonCall);
+  const hints = operationInputHints(ROOT, operations);
+  const quickService = hints['PATCH /api/quick-services/[slug]'];
+  if (quickService) {
+    const actions = TOKEN_QUICK_SERVICE_ACTIONS.map(action => JSON.stringify(action)).join(' | ');
+    quickService.body = `{ action: ${actions}; serverId: string }`;
+  }
+  return JSON.stringify(hints, null, 2) + '\n';
+}
 
 /** Only reviewed JSON operations are importable. The caller selects a key, never a module or network address. */
 function mcpHandlers(catalog: ReturnType<typeof snapshot>['catalog']) {
@@ -221,11 +236,19 @@ export function verifiedRouteCatalog() {
 function main() {
   if (process.argv.includes('--check')) {
     const catalog = verifiedRouteCatalog();
+    if (!existsSync(TOKEN_HINTS) || readFileSync(TOKEN_HINTS, 'utf8') !== tokenInputHints(catalog)) {
+      throw new Error(`stale ${TOKEN_HINTS}: run npm run route:catalog`);
+    }
     console.log(`up to date ${OUT} (${statSync(OUT).size} bytes)`);
     console.log('summary:', catalog.summary);
     return;
   }
   const { catalog, nextText, previousText } = snapshot();
+  const hints = tokenInputHints(catalog);
+  if (!existsSync(TOKEN_HINTS) || readFileSync(TOKEN_HINTS, 'utf8') !== hints) {
+    mkdirSync(dirname(TOKEN_HINTS), { recursive: true });
+    writeFileSync(TOKEN_HINTS, hints);
+  }
   const handlers = mcpHandlers(catalog);
   if (!existsSync(MCP_HANDLERS) || readFileSync(MCP_HANDLERS, 'utf8') !== handlers) {
     mkdirSync(dirname(MCP_HANDLERS), { recursive: true });

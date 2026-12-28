@@ -8,6 +8,7 @@ import { HUB_HOST_INSTANCE_KEY } from "@/lib/job/quick-service-target";
 import { authorizeDockerServer } from "@/lib/docker/target";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { verifiedBearerTokenId } from "@/lib/auth/bearer-token";
+import { TOKEN_QUICK_SERVICE_ACTIONS } from "@/lib/auth/bearer-route-policy";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { acknowledgeInstallReveal, readInstallReveal } from "@/lib/quick-service/install-reveal";
 import { supportsCredentialReset } from "@/lib/quick-service/credential-reset";
@@ -16,7 +17,7 @@ import { jsonResponse } from "@/lib/http/json-response";
 
 const serviceActionSchema = z.discriminatedUnion("action", [z.object({
   // "reset_credentials" recreates the container with freshly generated sign-in secrets.
-  action: z.enum(["start", "stop", "sync", "update", "reset_credentials"]),
+  action: z.enum([...TOKEN_QUICK_SERVICE_ACTIONS, "reset_credentials"]),
   serverId: z.string().min(1).optional().nullable(),
 }), z.object({
   // "reveal" shows the initial sign-in details and may be repeated; "reveal_ack" is the operator's
@@ -35,7 +36,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ sl
     const { slug } = await params;
     const { action } = body;
     const apiTokenId = verifiedBearerTokenId(session);
-    if (apiTokenId && (action === "reveal" || action === "reveal_ack" || action === "reset_credentials")) {
+    if (apiTokenId && !TOKEN_QUICK_SERVICE_ACTIONS.some(allowed => allowed === action)) {
       throw new ForbiddenError(apiCopy("apiCopy.insufficient.permissions.37e6815b"));
     }
     const serverId = body.serverId?.trim() || "";
