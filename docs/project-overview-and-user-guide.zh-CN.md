@@ -1762,7 +1762,7 @@ sudo npm run admin:reset-2fa -- 账号名
 | 存储与分享 | `storage:read`、`storage:write`、`storage:delete` 读取、写入或删除，`storage:manage-node` 管理节点，`share:read`、`share:create`、`share:manage` 管理分享链接 |
 | 图片与媒体 | `image:read`、`image:write` 读取和上传图片，`media:manage` 管理媒体库 |
 | 监控与管理 | `health:read` 查看健康监控，`audit:read` 查看审计，`cost:read`、`cost:manage` 查看或管理成本，`notification:manage` 管理通知和允许的告警操作 |
-| 客户与工单 | `team:read`、`user:read` 查看客户及成员，`ticket:read`、`ticket:create`、`ticket:manage` 查看、提交或处理工单 |
+| 客户与工单 | `team:read` 查看客户，`user:read` 查看成员和当前有效的公告，`ticket:read`、`ticket:create`、`ticket:manage` 查看、提交或处理工单。`ticket:manage` 还可查询 ITSM 事件、确认已送达或重新投递 |
 
 个人令牌可委托的范围由平台统一维护。系统配置、平台级账号管理、签发新令牌、审批命令和运行 Playbook 等操作需要使用相应的网页入口。WebDAV 的客户端配置见[文件管理](#files)。[令牌权限清单](../src/lib/auth/api-token-scopes.ts)
 
@@ -2837,7 +2837,7 @@ HTTP 方法列来自实际源码导出，包括转导出的下载及 OpenAPI 路
 | [`/api/itsm/connections`](../src/app/api/itsm/connections/route.ts) | GET / POST | 外部 ITSM／IM 连接列表及创建 | [工单、ITSM、通知、公告与代码片段](#collaboration) |
 | [`/api/itsm/connections/[id]`](../src/app/api/itsm/connections/[id]/route.ts) | GET / PATCH / DELETE | 连接详情、修改、启停及删除 | [工单、ITSM、通知、公告与代码片段](#collaboration) |
 | [`/api/itsm/connections/[id]/test`](../src/app/api/itsm/connections/[id]/test/route.ts) | POST | 测试外部连接出站投递 | [工单、ITSM、通知、公告与代码片段](#collaboration) |
-| [`/api/itsm/events`](../src/app/api/itsm/events/route.ts) | GET | 查询入站／出站事件及处理状态 | [工单、ITSM、通知、公告与代码片段](#collaboration) |
+| [`/api/itsm/events`](../src/app/api/itsm/events/route.ts) | GET / POST | 查询事件及处理状态，使用 `eventId` 和 `received` 确认已送达（`true`）或重新投递（`false`） | [工单、ITSM、通知、公告与代码片段](#collaboration) |
 | [`/api/itsm/inbound/[connectionId]`](../src/app/api/itsm/inbound/[connectionId]/route.ts) | POST | 验签、去重并处理连接所属客户的入站事件 | [工单、ITSM、通知、公告与代码片段](#collaboration) |
 | [`/api/jobs/[id]/events`](../src/app/api/jobs/[id]/events/route.ts) | GET | 获取有权查看的持久化任务事件 | [审批、定时任务、Playbook 与任务中心](#automation) |
 | [`/api/jobs/backlog`](../src/app/api/jobs/backlog/route.ts) | GET | 查看允许范围内的队列积压概况 | [审批、定时任务、Playbook 与任务中心](#automation) |

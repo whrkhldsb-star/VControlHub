@@ -2395,7 +2395,7 @@ sudo npm run admin:reset-2fa -- 账号名
 </tr>
 <tr>
 <td>客户与工单</td>
-<td><code>team:read</code>、<code>user:read</code> 查看客户及成员，<code>ticket:read</code>、<code>ticket:create</code>、<code>ticket:manage</code> 查看、提交或处理工单</td>
+<td><code>team:read</code> 查看客户，<code>user:read</code> 查看成员和当前有效的公告，<code>ticket:read</code>、<code>ticket:create</code>、<code>ticket:manage</code> 查看、提交或处理工单。<code>ticket:manage</code> 还可查询 ITSM 事件、确认已送达或重新投递</td>
 </tr>
 </tbody>
 </table></div>
@@ -5958,8 +5958,8 @@ npm run docs:check
 </tr>
 <tr>
 <td><a href="../src/app/api/itsm/events/route.ts"><code>/api/itsm/events</code></a></td>
-<td>GET</td>
-<td>查询入站／出站事件及处理状态</td>
+<td>GET / POST</td>
+<td>查询事件及处理状态，使用 <code>eventId</code> 和 <code>received</code> 确认已送达（<code>true</code>）或重新投递（<code>false</code>）</td>
 <td><a href="#collaboration">工单、ITSM、通知、公告与代码片段</a></td>
 </tr>
 <tr>

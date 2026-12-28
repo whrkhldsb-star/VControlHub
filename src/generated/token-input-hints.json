@@ -41,6 +41,9 @@
   "GET /api/alert-rules": {
     "query": "{ after?: string }"
   },
+  "GET /api/announcements": {
+    "query": "{ offset?: number } | { view?: string }"
+  },
   "GET /api/audit": {
     "query": "{ action?: string; actorId?: string; actorType?: \"ASSISTANT\" | \"SYSTEM\" | \"USER\"; direction?: \"asc\" | \"desc\"; from?: string; limit?: number; page?: number; pageSize?: number; search?: string; severity?: \"CRITICAL\" | \"ELEVATED\" | \"INFO\" | \"WARNING\"; sort?: \"action\" | \"actor\" | \"time\"; to?: string }"
   },
@@ -322,6 +325,9 @@
   },
   "POST /api/images/upload/init": {
     "body": "{ filename: string; mimeType: string; totalSize: number; chunkSize?: number; relativePath?: string; storageNodeId?: string }"
+  },
+  "POST /api/itsm/events": {
+    "body": "{ eventId: string; received: boolean }"
   },
   "POST /api/media": {
     "query": "{ job: \"1\"; nodeId?: string; requestKey?: string }"
