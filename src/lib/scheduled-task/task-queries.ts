@@ -1,4 +1,5 @@
 import { sessionHasPermission } from "@/lib/auth/authorization";
+import { verifiedBearerTokenId } from "@/lib/auth/bearer-token";
 import type { SessionPayload } from "@/lib/auth/session";
 import { activeCustomerTeamWhere, serverTeamWhere } from "@/lib/auth/team-scope";
 import { manualRunInitiator } from "@/lib/command/approval-identity";
@@ -16,7 +17,8 @@ export type SessionScope = Pick<SessionPayload, "userId" | "roles" | "currentTea
  */
 export async function getScheduledTaskForSession(id: string, session: SessionScope) {
   return prisma.scheduledTask.findFirst({
-    where: { id, ...activeCustomerTeamWhere(session) },
+    // A standing approval is the original approver's decision. A token can only maintain reviewed schedules.
+    where: { id, ...activeCustomerTeamWhere(session), ...(verifiedBearerTokenId(session) && { approvalRequired: true }) },
   });
 }
 

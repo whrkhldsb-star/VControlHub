@@ -1,11 +1,13 @@
 import { z } from "zod";
 
 import { auditUserAction } from "@/lib/auth/audit-log";
+import { hasBearerAuthorization, tokenAuditDetail } from "@/lib/auth/bearer-token";
+import type { SessionPayload } from "@/lib/auth/session";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { requestLocale } from "@/lib/settings/request-locale";
 import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { idQuerySchema, paginationOffset, paginationQuerySchema, parseSearchParams } from "@/lib/http/parse-search-params";
-import { ValidationError } from "@/lib/errors";
+import { ForbiddenError, ValidationError } from "@/lib/errors";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { getServerLocale, t, type Locale } from "@/lib/i18n/translations";
 import {
@@ -101,8 +103,14 @@ type ScheduledTaskAuditPayload = {
   status?: string;
 };
 
-function auditScheduledTaskDetail(task: ScheduledTaskAuditPayload) {
+/** A schedule is durable. Tokens may manage only tasks that still require a person at every run. */
+function assertScheduleGrant(request: Request, session: SessionPayload) {
+  if (hasBearerAuthorization(request) && !sessionHasPermission(session, "command:read")) throw new ForbiddenError();
+}
+
+function auditScheduledTaskDetail(task: ScheduledTaskAuditPayload, session: SessionPayload) {
   return {
+    ...tokenAuditDetail(session),
     taskId: task.id ?? null,
     name: task.name ?? null,
     cronExpression: task.cronExpression ?? null,
@@ -138,13 +146,14 @@ export async function POST(request: Request) {
     request,
     {
       permission: "command:create",
-      optionalTokenPermissions: ["command:read", "command:approve", "command:execute"],
+      optionalTokenPermissions: ["command:read"],
       rateLimit: GENERAL_WRITE_LIMIT,
       bodySchema: scheduledTaskPostSchema,
       errorStatus: 400,
       errorMessage: t("api.creationFailed", await requestLocale(request)),
     },
     async ({ session, body: data }) => {
+      assertScheduleGrant(request, session);
       const locale = await getServerLocale();
       const cronExpression = data.cronExpression ?? data.cron;
       if (data.scheduleType === "ONCE" ? !data.runAt : !cronExpression) {
@@ -179,7 +188,7 @@ export async function POST(request: Request) {
       await auditUserAction(
         session.userId,
         "scheduled_task.create",
-        auditScheduledTaskDetail(task), undefined, task.teamId ?? session.currentTeamId);
+        auditScheduledTaskDetail(task, session), undefined, task.teamId ?? session.currentTeamId);
       return jsonResponse({ task: projectScheduledTask(task, session) });
     },
   );
@@ -190,13 +199,14 @@ export async function PATCH(request: Request) {
     request,
     {
       permission: "command:create",
-      optionalTokenPermissions: ["command:read", "command:approve", "command:execute"],
+      optionalTokenPermissions: ["command:read"],
       rateLimit: GENERAL_WRITE_LIMIT,
       bodySchema: scheduledTaskPatchSchema,
       errorStatus: 400,
       errorMessage: t("api.updateFailed", await requestLocale(request)),
     },
     async ({ session, body }) => {
+      assertScheduleGrant(request, session);
       const locale = await getServerLocale();
       const intent = patchIntent(body, locale);
       if (intent.kind === "toggle") {
@@ -204,7 +214,7 @@ export async function PATCH(request: Request) {
         await auditUserAction(
           session.userId,
           "scheduled_task.toggle",
-          auditScheduledTaskDetail(result), undefined, result.teamId ?? session.currentTeamId);
+          auditScheduledTaskDetail(result, session), undefined, result.teamId ?? session.currentTeamId);
         return jsonResponse({ task: projectScheduledTask(result, session) });
       }
       if (intent.kind === "run") {
@@ -214,7 +224,7 @@ export async function PATCH(request: Request) {
           await auditUserAction(
             session.userId,
             "scheduled_task.retry",
-            auditScheduledTaskDetail(task), undefined, task.teamId ?? session.currentTeamId);
+            auditScheduledTaskDetail(task, session), undefined, task.teamId ?? session.currentTeamId);
         }
         // The page says where the run went (running, or waiting for approval) and links to its request.
         return jsonResponse({ task: projectScheduledTask(task, session), run });
@@ -248,7 +258,7 @@ export async function PATCH(request: Request) {
       await auditUserAction(
         session.userId,
         "scheduled_task.update",
-        auditScheduledTaskDetail(result), undefined, result.teamId ?? session.currentTeamId);
+        auditScheduledTaskDetail(result, session), undefined, result.teamId ?? session.currentTeamId);
       return jsonResponse({ task: projectScheduledTask(result, session) });
     },
   );
@@ -259,18 +269,19 @@ export async function DELETE(request: Request) {
     request,
     {
       permission: "command:create",
-      optionalTokenPermissions: ["command:execute"],
+      optionalTokenPermissions: ["command:read"],
       rateLimit: GENERAL_WRITE_LIMIT,
       errorStatus: 400,
       errorMessage: t("api.deleteFailed", await requestLocale(request)),
     },
     async ({ session }) => {
+      assertScheduleGrant(request, session);
       const { id } = parseSearchParams(request, idQuerySchema);
       const deleted = await deleteScheduledTask(id, session);
       await auditUserAction(
         session.userId,
         "scheduled_task.delete",
-        auditScheduledTaskDetail(deleted),
+        auditScheduledTaskDetail(deleted, session),
         "WARNING",
         deleted.teamId ?? session.currentTeamId,
       );
