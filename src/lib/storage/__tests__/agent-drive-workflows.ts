@@ -11,6 +11,7 @@ import { POST as createDownload } from "@/app/api/downloads/route";
 import type { SessionPayload } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
 import { receiveAgentHttpDownload } from "@/lib/downloads/agent-relay";
+import { parseDownloadExecutionJobPayload } from "@/lib/downloads/execution-worker";
 import { reconcileTerminalRelay } from "@/lib/downloads/relay-cleanup";
 import { copyFileEntry } from "@/lib/files/copy-operation";
 import { completeJob } from "@/lib/job/service";
@@ -22,11 +23,11 @@ import { pairFileShare } from "../agent-file-queue";
 import { syncWebDavDirectoryEntries } from "../webdav-sync";
 
 export async function checkDriveWorkflows(input: {
-  actor: SessionPayload; serverId: string; nodeId: string; root: string; hub: string; apiToken: string; uploaded: string;
+  actor: SessionPayload; serverId: string; nodeId: string; root: string; hub: string; readToken: string; writeToken: string; uploaded: string;
 }) {
-  const { actor, nodeId, root, serverId, hub, apiToken, uploaded } = input;
+  const { actor, nodeId, root, serverId, hub, readToken, writeToken, uploaded } = input;
   const node = await prisma.storageNode.findUniqueOrThrow({ where: { id: nodeId } });
-  const headers = { authorization: "Bearer " + apiToken, "content-type": "application/json" };
+  const headers = { authorization: "Bearer " + readToken };
   const folder = "reports";
   const source = "note.txt";
   const entryWhere = (relativePath: string) => ({ storageNodeId_relativePath: { storageNodeId: nodeId, relativePath } });
@@ -62,15 +63,13 @@ export async function checkDriveWorkflows(input: {
 
   // No public socket is opened. Only the validated upstream document is supplied by the fixture.
   const url = "https://1.1.1.1/fixture.txt";
-  // Personal API tokens are read-only on /api/downloads; state-changing requests require a session cookie.
-  const bearerRefused = await createDownload(new Request(hub + "/api/downloads", { method: "POST", headers,
-    body: JSON.stringify({ url, serverId, targetPath: "/" + folder, fileName: "from-url.txt" }) }));
-  expect(bearerRefused.status).toBe(403);
-  const queued = await createDownload(new Request(hub + "/api/downloads", {
+  const queueDownload = (token: string) => createDownload(new Request(hub + "/api/downloads", {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { authorization: "Bearer " + token, "content-type": "application/json" },
     body: JSON.stringify({ url, serverId, targetPath: "/" + folder, fileName: "from-url.txt" }),
   }));
+  expect((await queueDownload(readToken)).status).toBe(403);
+  const queued = await queueDownload(writeToken);
   expect(queued.status).toBe(200);
   const { taskId } = await queued.json();
   expect(await prisma.downloadTask.findUniqueOrThrow({ where: { id: taskId } })).toMatchObject({ agentStorageNodeId: nodeId, relayMode: true });
@@ -78,15 +77,18 @@ export async function checkDriveWorkflows(input: {
   const [job] = await prisma.job.updateManyAndReturn({
     where: { type: "download.execute", status: "PENDING", teamId: actor.currentTeamId, payload: { path: ["taskId"], equals: taskId } },
     data: { status: "RUNNING", workerId: serverId, attempts: { increment: 1 }, leaseExpiresAt: new Date(Date.now() + 240_000) },
-    select: { id: true, attempts: true },
+    select: { id: true, attempts: true, payload: true },
   });
   expect(job).toBeDefined();
+  const { apiTokenId } = parseDownloadExecutionJobPayload(job!.payload);
+  expect(apiTokenId).toBeTruthy();
+  const claim = { id: job!.id, attempts: job!.attempts, workerId: serverId, apiTokenId };
   const upstream = vi.mocked(undici.request).mockImplementation(async (address, options) => {
     expect(String(address)).toBe(url);
     return { statusCode: 200, headers: {}, body: Readable.from(options?.method === "HEAD" ? [] : [Buffer.from("offline payload")]) } as unknown as undici.Dispatcher.ResponseData;
   });
   try {
-    await receiveAgentHttpDownload({ taskId, serverId, nodeId, url, targetPath: "/" + folder, fileName: "from-url.txt" });
+    await receiveAgentHttpDownload({ taskId, serverId, nodeId, url, targetPath: "/" + folder, fileName: "from-url.txt", claim });
   } finally { upstream.mockRestore(); }
   expect(await prisma.downloadTask.findUniqueOrThrow({ where: { id: taskId } })).toMatchObject({ status: "COMPLETED", completedBytes: "15" });
   expect(await readFile(path.join(root, folder, "from-url.txt"), "utf8")).toBe("offline payload");

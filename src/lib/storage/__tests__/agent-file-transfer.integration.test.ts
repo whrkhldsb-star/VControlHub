@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomBytes, randomUUID, createHash } from "node:crypto";
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { beforeAll, afterAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
@@ -47,7 +47,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1" || !binary)(
       currentTeamId: id,
       mustChangePassword: false,
     };
-    let apiToken: string;
+    let readToken: string, writeToken: string;
     let dir: string, nodeId: string, hub: string, token: string, sessionId: string;
     let fixture: Awaited<ReturnType<typeof startNativeAgentHub>>;
     let disconnectAfterChunk = false;
@@ -98,9 +98,9 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1" || !binary)(
       });
       sessionCookieState.name = getSessionCookieName();
       sessionCookieState.value = await createSessionToken(actor);
-      apiToken = (
-        await createApiToken({ session: await verifySessionToken(sessionCookieState.value), name: "download fixture", scopes: ["storage:read", "storage:write"] })
-      ).token;
+      const session = await verifySessionToken(sessionCookieState.value);
+      readToken = (await createApiToken({ session, name: "read drive", scopes: ["storage:read"] })).token;
+      writeToken = (await createApiToken({ session, name: "queue download", scopes: ["storage:write"] })).token;
       const node = await createStorageNode(
         {
           name: id,
@@ -166,7 +166,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1" || !binary)(
         status: "UPLOADING",
         recoveryRequired: false,
       });
-      await expect(readFile(join(dir, "shared", name))).rejects.toMatchObject({ code: "ENOENT" });
+      await expect(stat(join(dir, "shared", name))).rejects.toMatchObject({ code: "ENOENT" });
       await start(true);
       await completeStorageFileUpload({ sessionId, session: actor });
       expect(resumeOffsets).toContain(chunkSize);
@@ -178,7 +178,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1" || !binary)(
       const url = hub + "/api/storage/webdav-download?" + new URLSearchParams({ nodeId, path: name });
       const requestDownload = (range?: string) =>
         download(
-          new Request(url, { headers: { authorization: "Bearer " + apiToken, ...(range ? { range } : {}) } }),
+          new Request(url, { headers: { authorization: "Bearer " + readToken, ...(range ? { range } : {}) } }),
         );
       const whole = await requestDownload();
       expect(whole.status).toBe(200);
@@ -188,7 +188,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1" || !binary)(
       expect(partial.status).toBe(206);
       const range = await partial.arrayBuffer();
       expect(Buffer.from(range)).toEqual(data.subarray(chunkSize - 10, chunkSize + 13));
-      await checkDriveWorkflows({ actor, serverId: id, nodeId, root: join(dir, "shared"), hub, apiToken, uploaded: name });
+      await checkDriveWorkflows({ actor, serverId: id, nodeId, root: join(dir, "shared"), hub, readToken, writeToken, uploaded: name });
       await prisma.userStorageAccess.create({
         data: { userId: id, storageNodeId: nodeId, pathPrefix: "restricted", canRead: true },
       });
