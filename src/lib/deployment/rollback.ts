@@ -108,7 +108,7 @@ export async function createDeploymentRollbackRun(
     });
 
     try {
-      // Propagate parent DeploymentRun.teamId onto the CommandRequest (system path, no session).
+      // Propagate the parent DeploymentRun.teamId onto the CommandRequest.
       // The request is the rollback starter's; its text stays the deployment author's
       // (resolveCommandBodyOwners keeps it from a starter who may not read it).
       const command = await submitDeploymentCommand({

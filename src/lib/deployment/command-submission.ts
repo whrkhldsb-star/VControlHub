@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { auditUserAction } from "@/lib/auth/audit-log";
+import { verifiedBearerToken } from "@/lib/auth/bearer-token";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { serverTeamWhere } from "@/lib/auth/team-scope";
 import { decideCommandApproval } from "@/lib/command/approval-policy";
@@ -53,6 +54,7 @@ export async function assessDeploymentCommand(command: string, serverIds: string
     denylisted: assessment.denylisted,
     submitterMayExecute,
     requestedReview: false,
+    tokenApprovalMode: verifiedBearerToken(session)?.approvalMode,
   });
   // The approvals page lets an account approve its own request only under this rule; launching is no way around it.
   const canSelfApprove = submitterMayExecute
@@ -108,7 +110,9 @@ export async function submitDeploymentCommand(
   origin: DeploymentOrigin = "DEPLOYMENT",
 ) {
   const approveOnCreate = session ? await resolveDeploymentSelfApproval(input, session, approval, origin) : undefined;
-  const command = await createCommandRequest(input, undefined, undefined, recordCreation, {
+  // The queue needs the original verified session to apply the token's policy and record its identity.
+  const tokenSession = session && verifiedBearerToken(session) ? session : undefined;
+  const command = await createCommandRequest(input, tokenSession, undefined, recordCreation, {
     origin, ...(session && { submitterMayExecute: sessionHasPermission(session, "command:execute") }), ...(approveOnCreate && { approveOnCreate }),
   });
   // The approval is the launcher's own decision: it is on the audit trail like one made on the approvals page.

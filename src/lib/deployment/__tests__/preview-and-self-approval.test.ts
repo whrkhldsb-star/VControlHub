@@ -4,6 +4,11 @@ import { createDeploymentRollbackRun, createDeploymentRunFromTemplate, previewDe
 import { BusinessError, ForbiddenError } from "@/lib/errors";
 import { stopPlaybookRunWorkerForTests } from "@/lib/playbook/worker";
 
+const bearer = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/auth/bearer-token", async original => ({
+  ...await original<typeof import("@/lib/auth/bearer-token")>(), verifiedBearerToken: bearer,
+}));
+
 const { db, policy, createCommand, cancelCommand, jobs, lease, audit } = vi.hoisted(() => {
   const fn = () => vi.fn();
   return {
@@ -131,6 +136,16 @@ describe("S1-P2-6: deployments are previewed, staged, and approved by those who 
     // Nothing was created by looking.
     expect(db.deploymentRun.create).not.toHaveBeenCalled();
     expect(createCommand).not.toHaveBeenCalled();
+  });
+
+  it("applies a token's stricter review policy in preview and passes the verified session to the queue", async () => {
+    policy.deploy = "never";
+    bearer.mockImplementation(session => session === operator ? { approvalMode: "always" } : null);
+    expect(await previewDeploymentSubmission(launch, operator)).toMatchObject({
+      effectivePolicy: "always", requiresApproval: true, canSelfApprove: false,
+    });
+    await createDeploymentRunFromTemplate({ ...launch, requesterId: operator.userId }, operator);
+    expect(createCommand.mock.calls[0]![1]).toBe(operator);
   });
 
   it("names a target that became unavailable between selection and submission", async () => {

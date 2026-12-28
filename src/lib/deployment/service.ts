@@ -283,8 +283,6 @@ async function createDeploymentRunFromTemplateUnlocked(
   });
 
   try {
-    // No session on createCommandRequest: stamp teamId from the DeploymentRun so the
-    // spawned CommandRequest is not null-team (shared across all tenants in list views).
     // The run is linked in the command's own transaction: the link is the durable
     // receipt that this run submitted a command, so a retry never submits it again.
     let linkedInTransaction = false;

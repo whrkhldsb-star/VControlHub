@@ -98,7 +98,7 @@ export async function POST(request: Request) {
       errorMessage: apiCopy("apiCopy.operation.failed.4e1af7c7"),
       bodySchema: createDeploymentSchema,
       // A launcher who may execute and approve commands can approve their own deployment (see the service).
-      optionalTokenPermissions: ["command:execute", "command:approve"],
+      optionalTokenPermissions: ["command:execute", "command:approve", "command:read"],
     },
     async ({ session, body }) => {
       const key = deploymentKey.optional().safeParse(request.headers.get("idempotency-key") ?? body.idempotencyKey);
@@ -120,7 +120,9 @@ export async function POST(request: Request) {
         ...(stopOnFailure ? { stopOnFailure: true } : {}),
         ...(autoApprove ? { autoApproveRequested: true } : {}),
       }, undefined, deployment.teamId ?? session.currentTeamId);
-      return jsonResponse({ deployment }, { status: 201 });
+      const visible = sessionHasPermission(session, "command:read")
+        ? deployment : { ...deployment, renderedCommand: "", variables: {}, errorMessage: null };
+      return jsonResponse({ deployment: visible }, { status: 201 });
     },
   );
 }
