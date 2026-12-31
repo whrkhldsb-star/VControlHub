@@ -134,7 +134,10 @@ export async function runExistingBackupRecord(input: { id: string; claim?: Backu
   } catch (error) {
     if (error instanceof LeaseLostError) throw error;
     input.signal?.throwIfAborted();
-    return updateBackupRecordStatus(record.id, { status: "FAILED", errorMessage: limitStoredMessage(error instanceof Error ? error.message : String(error)) }, { filePath: record.filePath, claim: input.claim });
+    return updateBackupRecordStatus(record.id, {
+      status: "FAILED", completedAt: new Date(),
+      errorMessage: limitStoredMessage(error instanceof Error ? error.message : String(error)),
+    }, { filePath: record.filePath, claim: input.claim });
   }
 }
 

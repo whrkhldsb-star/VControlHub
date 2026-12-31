@@ -203,7 +203,7 @@ export async function prepareBackupRecordRetry(input: { id: string; session?: Pi
   // CAS: only re-queue while still FAILED.
   const claimed = await client.backupRecord.updateMany({
     where: { id: record.id, ...backupRecordScope(input.session).where, status: "FAILED", updatedAt: record.updatedAt },
-    data: { status: "PENDING", errorMessage: null, filePath: buildBackupFilePath(record.type) },
+    data: { status: "PENDING", completedAt: null, errorMessage: null, filePath: buildBackupFilePath(record.type) },
   });
   if (claimed.count === 0) {
     throw new ConflictError(t("backend.backup.backupStatusChangedConcurrentlyCannotRetry"));

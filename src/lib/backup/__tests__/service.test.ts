@@ -183,6 +183,7 @@ describe("backup service", () => {
     expect(args.slice(0, -1)).toEqual(["scripts/backup.mjs", "--files"]);
     expect(toPosix(args.at(-1) ?? "")).toMatch(/\/var\/backups\/vcontrolhub\/backups\/files-.*\.tar\.gz$/);
     expect(record.status).toBe("FAILED");
+    expect(record.completedAt).toBeInstanceOf(Date);
     expect(record.errorMessage).toContain("tar failed");
     expect(statMock).not.toHaveBeenCalled();
   });
@@ -297,7 +298,7 @@ describe("backup service", () => {
     expect(record.errorMessage).toBeNull();
     expect(mockPrisma.backupRecord.updateMany).toHaveBeenCalledWith({
       where: { id: "bak-failed", status: "FAILED", updatedAt: current.updatedAt },
-      data: { status: "PENDING", errorMessage: null, filePath: expect.stringMatching(/\.sql\.gz$/) },
+      data: { status: "PENDING", completedAt: null, errorMessage: null, filePath: expect.stringMatching(/\.sql\.gz$/) },
     });
     expect(record.filePath).not.toBe("backups/failed.sql.gz");
   });

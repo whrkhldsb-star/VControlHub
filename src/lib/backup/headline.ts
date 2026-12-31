@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import type { BackupRecord } from "@prisma/client";
 import type { SessionPayload } from "@/lib/auth/session";
 import { isGlobalTeamManager } from "@/lib/auth/team-scope";
 import { latestVisibleDrillSql, type BackupDrill } from "./drill-history";
@@ -9,6 +10,7 @@ import { BACKUP_SCHEDULE_TICK_MS } from "./schedule-policy";
 import { latestScheduledBackups, listBackupSchedules } from "./schedule-service";
 
 type BackupSession = Pick<SessionPayload, "userId" | "roles" | "currentTeamId">;
+type LatestAttempt = Pick<BackupRecord, "id" | "type" | "status" | "fileSize" | "errorMessage" | "offsiteUploadedAt"> & { finished: Date };
 
 /** What the top of the backups page says in one line: is the backup all right, and could it be restored? */
 export type BackupHeadline = {
@@ -36,28 +38,27 @@ export type BackupHeadline = {
  */
 export async function getBackupHeadline(session: BackupSession, offsiteEnabled: boolean, now = new Date(), readHost = newestHostBackup): Promise<BackupHeadline> {
   const scope = backupRecordScope(session);
-  const [host, record, newestByType, schedules, [drill]] = await Promise.all([
+  const [host, attempts, newestByType, schedules, [drill]] = await Promise.all([
     isGlobalTeamManager(session) ? readHost(now) : null,
-    prisma.backupRecord.findFirst({
-      where: { AND: [scope.where, { status: "COMPLETED" }] },
-      orderBy: [{ completedAt: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }, { id: "desc" }],
-      select: { id: true, type: true, status: true, completedAt: true, createdAt: true, fileSize: true, errorMessage: true, offsiteUploadedAt: true },
-    }),
-    prisma.backupRecord.groupBy({ by: ["type"], where: { AND: [scope.where, { status: "COMPLETED" }] }, _max: { completedAt: true, createdAt: true } }),
+    prisma.$queryRaw<LatestAttempt[]>`
+      SELECT DISTINCT ON (status) id, type, status, "fileSize", "errorMessage", "offsiteUploadedAt",
+        COALESCE("completedAt", "createdAt") AS finished
+      FROM backup_records WHERE (${scope.sql}) AND status IN ('COMPLETED', 'FAILED')
+      ORDER BY status, finished DESC, id DESC`,
+    prisma.$queryRaw<{ type: string; finished: Date }[]>`
+      SELECT type, max(COALESCE("completedAt", "createdAt")) AS finished
+      FROM backup_records WHERE (${scope.sql}) AND status = 'COMPLETED' GROUP BY type`,
     listBackupSchedules("all", session),
     prisma.$queryRaw<BackupDrill[]>(latestVisibleDrillSql(scope.sql)),
   ]);
-  const recordedAt = record ? record.completedAt ?? record.createdAt : null;
+  const record = attempts.find(attempt => attempt.status === "COMPLETED");
+  const recordedAt = record?.finished;
   const byHost = host && (!recordedAt || host.completedAt > recordedAt) ? host : null;
   const succeededAt = byHost?.completedAt ?? recordedAt;
-  const failed = await prisma.backupRecord.findFirst({
-    where: { AND: [scope.where, { status: "FAILED" }, ...(succeededAt ? [{ createdAt: { gt: succeededAt } }] : [])] },
-    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    select: { id: true, createdAt: true, completedAt: true },
-  });
+  const failed = attempts.find(attempt => attempt.status === "FAILED" && (!succeededAt || attempt.finished > succeededAt));
   const active = schedules.filter((schedule) => schedule.status === "ACTIVE");
   const newestRuns = await latestScheduledBackups(active.map((schedule) => schedule.id), session);
-  const lastSuccess = new Map(newestByType.map((group) => [group.type, group._max.completedAt ?? group._max.createdAt]));
+  const lastSuccess = new Map(newestByType.map((group) => [group.type, group.finished]));
   let late: BackupHeadline["late"] = null;
   for (const schedule of active) {
     const overdue = schedule.nextRunAt && schedule.nextRunAt.getTime() < now.getTime() - BACKUP_SCHEDULE_TICK_MS ? schedule.nextRunAt : null;
@@ -74,7 +75,7 @@ export async function getBackupHeadline(session: BackupSession, offsiteEnabled: 
         id: record.id, type: record.type, completedAt: recordedAt, fileSize: record.fileSize,
         offsite: record.offsiteUploadedAt ? "uploaded" : hasOffsiteFailure(record) ? "failed" : offsiteEnabled ? "pending" : null,
       } : null,
-    failedSince: failed ? { id: failed.id, at: failed.completedAt ?? failed.createdAt } : null,
+    failedSince: failed ? { id: failed.id, at: failed.finished } : null,
     late,
     hostOverdue: host?.overdue ? host.completedAt : null,
     drill: drill ?? null,

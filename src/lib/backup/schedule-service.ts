@@ -1,5 +1,6 @@
 import { encodeStructuredMessage, limitStoredMessage } from "@/lib/i18n/structured-message";
 import { prisma } from "@/lib/db";
+import type { BackupRecord } from "@prisma/client";
 import { collectOptionPages } from "@/lib/db/collect-option-pages";
 import { activeCustomerTeamWhere, isGlobalTeamManager, type TeamSession } from "@/lib/auth/team-scope";
 import type { SessionPayload } from "@/lib/auth/session";
@@ -94,12 +95,13 @@ export async function listBackupSchedules(limit: number | "all" = 200, session?:
  * failed (with why). A schedule's own `lastResult` only says that it queued one.
  */
 export async function latestScheduledBackups(scheduleIds: string[], session?: TeamSession) {
-  const scope = backupRecordScope(session).where;
-  const rows = await Promise.all(scheduleIds.map((scheduleId) => prisma.backupRecord.findFirst({
-    where: { scheduleId, ...scope }, orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    select: { id: true, scheduleId: true, status: true, fileSize: true, errorMessage: true, createdAt: true, completedAt: true },
-  })));
-  return new Map(rows.flatMap((row) => (row?.scheduleId ? [[row.scheduleId, row] as const] : [])));
+  type Run = Pick<BackupRecord, "id" | "status" | "fileSize" | "errorMessage" | "createdAt" | "completedAt"> & { scheduleId: string };
+  if (!scheduleIds.length) return new Map<string, Run>();
+  const rows = await prisma.$queryRaw<Run[]>`
+    SELECT DISTINCT ON ("scheduleId") id, "scheduleId", status, "fileSize", "errorMessage", "createdAt", "completedAt"
+    FROM backup_records WHERE (${backupRecordScope(session).sql}) AND "scheduleId" = ANY(${scheduleIds}::text[])
+    ORDER BY "scheduleId", "createdAt" DESC, id DESC`;
+  return new Map(rows.map(row => [row.scheduleId, row]));
 }
 
 export async function getBackupSchedule(id: string, session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">) {

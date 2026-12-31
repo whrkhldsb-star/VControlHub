@@ -31,10 +31,10 @@ export async function getBackupSetup(session: TeamSession): Promise<BackupSetup>
     WITH ready AS (
       SELECT id, COALESCE("completedAt", "createdAt") AS finished FROM backup_records
       WHERE ${restorable}
-      ORDER BY "createdAt" DESC, id DESC LIMIT 1
+      ORDER BY finished DESC, id DESC LIMIT 1
     ), failed AS (
-      SELECT id, "createdAt" FROM backup_records WHERE (${records}) AND status = 'FAILED'
-      ORDER BY "createdAt" DESC, id DESC LIMIT 1
+      SELECT id, COALESCE("completedAt", "createdAt") AS finished FROM backup_records WHERE (${records}) AND status = 'FAILED'
+      ORDER BY finished DESC, id DESC LIMIT 1
     ), drill AS (
       ${latestVisibleDrillSql(restorable)}
     )
@@ -52,7 +52,7 @@ export async function getBackupSetup(session: TeamSession): Promise<BackupSetup>
       drill.id AS "drillId", drill.status AS "drillStatus", drill.result
     FROM (SELECT 1) seed
     LEFT JOIN ready ON TRUE
-    LEFT JOIN failed ON ready.id IS NULL OR failed."createdAt" > ready.finished
+    LEFT JOIN failed ON ready.id IS NULL OR failed.finished > ready.finished
     LEFT JOIN drill ON ready.id IS NOT NULL`;
   const { activeSchedule, backupId, failedBackupId, backupRunning, drillId, drillStatus, result } = row!;
   const drill: BackupSetup["drill"] = drillId && drillStatus ? { id: drillId, outcome: drillOutcome({ status: drillStatus, result }) } : null;

@@ -41,7 +41,9 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("the backup 
 
     await record("failed-since", { status: "FAILED", createdAt: ago(500) });
     await record("failed-since", { createdAt: ago(400), completedAt: ago(390) });
-    const since = await record("failed-since", { status: "FAILED", createdAt: ago(100), completedAt: ago(95) });
+    // The retry reuses a record older than the latest successful backup.
+    await record("failed-since", { status: "FAILED", createdAt: ago(100), completedAt: ago(98) });
+    const since = await record("failed-since", { status: "FAILED", createdAt: ago(600), completedAt: ago(95) });
     expect(since.id).toBeTruthy();
 
     // A daily database schedule that ran an hour ago: the newest database backup is from the day before.

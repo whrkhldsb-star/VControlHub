@@ -95,7 +95,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("backup setu
     await prisma.job.create({ data: { ...job, createdAt: time(8) } });
     expect((await getBackupSetup(account)).drill?.outcome).toBe("missing");
     const failed = await prisma.backupRecord.create({ data: {
-      ...record, teamId: primary, status: "FAILED", createdAt: time(9),
+      ...record, teamId: primary, status: "FAILED", createdAt: time(-10), completedAt: time(9),
     } });
     expect((await getBackupSetup(account)).failedBackupId).toBe(failed.id);
     await prisma.backupRecord.update({ where: { id: failed.id }, data: { status: "PENDING" } });
