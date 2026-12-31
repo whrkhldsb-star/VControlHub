@@ -113,7 +113,9 @@ describe("the services of a server", () => {
     signIn(operator);
     const response = await post({ action: "restart", name: "nginx.service" });
     expect(response.status).toBe(201);
-    expect(await response.json()).toEqual({ commandId: "cmd-1", status: "RUNNING", requiresApproval: false, riskLevel: "medium" });
+    expect(await response.json()).toEqual({
+      id: "cmd-1", commandId: "cmd-1", status: "RUNNING", requiresApproval: false, waitingForApproval: false, finished: false, riskLevel: "medium",
+    });
     expect(mocks.submitPersonCommand).toHaveBeenCalledWith(operator, {
       title: "Restart service: nginx.service", command: "sudo -n systemctl restart -- nginx.service", serverIds: ["srv-1"],
     });

@@ -21,7 +21,7 @@ const SURFACES: Record<string, readonly string[]> = {
   media: ["service", "scan-job", "thumbnail-cache"],
   offsite: ["index"],
   "operation-task": ["service", "dto", "recent-failures", "retention-worker"],
-  operations: ["access", "tool-groups", "server-inventory", "confirmation"],
+  operations: ["access", "inputs", "tool-groups", "server-inventory", "confirmation"],
   rdp: ["service", "status", "sticky-modifiers", "tickets", "touch-gestures", "view-transform", "windows-account", "windows-account-types", "ws"],
   "scheduled-task": ["service", "describe-cron", "task-list", "visibility", "worker"],
   search: ["service"],

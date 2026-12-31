@@ -3,6 +3,7 @@
  * its output, masking), with longer output tails, and waiting for the request to settle.
  */
 import { bearerAccess, commandRead } from "@/lib/operations/access";
+import { commandFinished, commandReceipt } from "@/lib/command/receipt";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { SessionPayload } from "@/lib/auth/session";
 import { getCommandRequestDetailForViewer, getCommandRequestForViewer } from "@/lib/command/service";
@@ -17,8 +18,6 @@ const AGENT_OUTPUT_LIMITS = { stdout: 16_384, stderr: 8_192 };
 
 export const MAX_WAIT_SECONDS = 60;
 const POLL_INTERVAL_MS = 1_500;
-/** A request in one of these has nothing left to wait for. */
-const SETTLED_STATUSES = new Set(["COMPLETED", "FAILED", "CANCELLED", "REJECTED"]);
 
 type CommandDetail = NonNullable<Awaited<ReturnType<typeof getCommandRequestDetailForViewer>>>;
 
@@ -44,7 +43,7 @@ export async function readCommandResult(
   options: { seconds: number; untilApproved: boolean; signal: AbortSignal },
 ): Promise<CommandDetail | null> {
   const deadline = Date.now() + options.seconds * 1_000;
-  const settled = (status: string) => SETTLED_STATUSES.has(status) || (status === "PENDING_APPROVAL" && !options.untilApproved);
+  const settled = (status: string) => commandFinished(status) || (status === "PENDING_APPROVAL" && !options.untilApproved);
   // Polls read the request without its output; the output is read once, at the end.
   let current = await getCommandRequestForViewer(session, id);
   while (current && !settled(current.status) && Date.now() < deadline && !options.signal.aborted) {
@@ -57,12 +56,8 @@ export async function readCommandResult(
 /** What an agent is told about a request: its state, the link to it, and per visible target its outcome and output. */
 export function describeCommand(detail: CommandDetail, session: SessionPayload, links: McpCallContext["links"]) {
   return {
-    id: detail.id,
+    ...commandReceipt(detail),
     title: detail.title,
-    status: detail.status,
-    waitingForApproval: detail.status === "PENDING_APPROVAL",
-    finished: SETTLED_STATUSES.has(detail.status),
-    riskLevel: detail.riskLevel,
     riskReasons: detail.riskReasons,
     approvalReason: detail.approvalReason,
     origin: detail.origin,

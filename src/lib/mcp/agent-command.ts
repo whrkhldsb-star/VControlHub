@@ -8,13 +8,13 @@ import { z } from "zod";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { bearerSessionForOperation, verifiedBearerToken } from "@/lib/auth/bearer-token";
 import type { SessionPayload } from "@/lib/auth/session";
-import { submitPersonCommand } from "@/lib/command/person-submission";
 import { listCommandTargetOptions } from "@/lib/command/service";
 import { RateLimitError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { bearerAccess, serverRead } from "@/lib/operations/access";
+import { commandReceipt } from "@/lib/command/receipt";
 import { describeCommand, MAX_WAIT_SECONDS, READ_COMMAND_ACCESS, readCommandResult } from "./command-result";
-import { pickNamedServer } from "./server-tools";
+import { pickNamedServer } from "@/lib/operations/server-inventory";
 import type { McpCallContext } from "./tool-types";
 
 export const DEFAULT_RUN_WAIT_SECONDS = 30;
@@ -55,40 +55,21 @@ export async function resolveTargets(references: string[], context: McpCallConte
   });
 }
 
-export type AgentCommand = {
-  title: string;
-  command: string;
-  reason?: string;
-  idempotencyKey?: string;
-  serverIds: string[];
-  /** A person decides, whatever the token holds and the policy says. */
-  mustWait?: boolean;
-};
-
-/** Files the command and writes its `command.submit` entry, naming the token. */
-export async function fileAgentCommand(input: AgentCommand, session: SessionPayload) {
-  const { mustWait, ...command } = input;
-  return submitPersonCommand(session, mustWait ? { ...command, approvalRequired: true } : command);
-}
-
 /**
  * What a tool that filed a command answers: the request once it settled within `waitSeconds` (a request waiting for
  * approval returns at once), or as it stands, read as get_command_result reads it.
  */
 export async function agentCommandAnswer(
-  command: { id: string; status: string; riskLevel: string | null },
+  command: { id: string; status: string; riskLevel: string | null; replayed?: boolean },
   context: McpCallContext,
   waitSeconds: number,
 ) {
   const reader = bearerSessionForOperation(context.tokenSession, READ_COMMAND_ACCESS);
   const detail = reader ? await readCommandResult(reader, command.id, { seconds: waitSeconds, untilApproved: false, signal: context.signal }) : null;
-  if (reader && detail) return describeCommand(detail, reader, context.links);
+  if (reader && detail) return { ...describeCommand(detail, reader, context.links), ...(command.replayed && { replayed: true }) };
   // Without command:read the token may file a command but not read one back: the receipt is all it gets.
   return {
-    id: command.id,
-    status: command.status,
-    waitingForApproval: command.status === "PENDING_APPROVAL",
-    riskLevel: command.riskLevel,
+    ...commandReceipt(command),
     url: context.links.commandRequest(command.id),
     resultHidden: true,
   };

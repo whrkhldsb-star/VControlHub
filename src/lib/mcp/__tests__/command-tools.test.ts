@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   verifyApiToken: vi.fn(),
   loadApiTokenOwnerSession: vi.fn(),
   createCommandRequest: vi.fn(),
+  previewCommandSubmission: vi.fn(),
   cancelCommandRequest: vi.fn(),
   getCommandRequestForViewer: vi.fn(),
   getCommandRequestDetailForViewer: vi.fn(),
@@ -28,6 +29,7 @@ vi.mock("@/lib/command/service", () => ({
   listCommandTargetOptions: mocks.listCommandTargetOptions,
 }));
 vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
+vi.mock("@/lib/command/preview", () => ({ previewCommandSubmission: mocks.previewCommandSubmission }));
 vi.mock("@/lib/operation-task/service", () => ({ listOperationTaskResult: mocks.listOperationTaskResult }));
 vi.mock("@/lib/server/inventory", () => ({ getServerInventory: vi.fn() }));
 vi.mock("@/lib/db", () => ({ prisma: { server: { findMany: async () => [{ id: "s1", name: "web-1" }] } } }));
@@ -89,6 +91,28 @@ describe("MCP command tools", () => {
     mocks.getCommandRequestDetailForViewer.mockResolvedValue(detail());
   });
 
+  it("uses the same target order and rollout limits for preview and run without spending a submission on preview", async () => {
+    mocks.listCommandTargetOptions.mockResolvedValue([target(), target({ id: "s2", name: "web-2" })]);
+    mocks.previewCommandSubmission.mockResolvedValue({ requiresApproval: true });
+    const plan = { command: "uptime", approvalRequired: true, canaryFirst: true, maxConcurrency: 2, stopOnFailure: true };
+    const input = { ...plan, servers: ["web-2", "web-1"] };
+    const expected = { ...plan, serverIds: ["s2", "s1"] };
+    const preview = await call("commands", { action: "preview", input });
+    expect(preview.value).toEqual({ requiresApproval: true });
+    expect(mocks.previewCommandSubmission).toHaveBeenCalledWith(expected, expect.objectContaining({
+      permissions: ["command:create", "command:execute", "server:read"],
+    }));
+    for (const action of ["preview", "run"]) {
+      const invalid = await call("commands", { action, input: { ...input, maxConcurrency: 6 } });
+      expect(invalid.error?.code).toBe(-32602);
+    }
+    expect(mocks.createCommandRequest).not.toHaveBeenCalled();
+    expect(mocks.spendCommandBudget).not.toHaveBeenCalled();
+    await call("commands", { action: "run", input: { ...input, waitSeconds: 0 } });
+    expect(mocks.createCommandRequest.mock.calls[0]![0]).toMatchObject(expected);
+    expect(mocks.spendCommandBudget).toHaveBeenCalledTimes(1);
+  });
+
   it("files run_command through the website's path: its schema, the API origin, the token's narrowed session and the submit audit entry", async () => {
     const result = await call("run_command", { servers: ["web-1"], command: "uptime", reason: "health check", waitSeconds: 0 });
     const [input, session, source] = mocks.createCommandRequest.mock.calls[0]!;
@@ -139,7 +163,7 @@ describe("MCP command tools", () => {
     const input = { servers: ["web-1"], command: "uptime", idempotencyKey: "inspect", waitSeconds: 0 };
     const result = await call("commands", { action: "run", input });
     expect(mocks.createCommandRequest.mock.calls[0]![0]).toMatchObject({ serverIds: ["s1"], idempotencyKey: "inspect" });
-    expect(result.value).toMatchObject({ id: "cmd1", status: "COMPLETED" });
+    expect(result.value).toMatchObject({ id: "cmd1", status: "COMPLETED", finished: true, replayed: true });
     expect(mocks.auditUserAction).not.toHaveBeenCalled();
   });
 
@@ -150,7 +174,7 @@ describe("MCP command tools", () => {
     expect(mocks.listCommandTargetOptions).not.toHaveBeenCalled();
     expect(mocks.createCommandRequest.mock.calls[0]![0].serverIds).toEqual(["s1"]);
     expect(mocks.getCommandRequestForViewer).not.toHaveBeenCalled();
-    expect(result.value).toEqual({ id: "cmd1", status: "APPROVED", waitingForApproval: false, riskLevel: "low", url: `${HUB}/requests?requestId=cmd1`, resultHidden: true });
+    expect(result.value).toEqual({ id: "cmd1", status: "APPROVED", waitingForApproval: false, finished: false, riskLevel: "low", url: `${HUB}/requests?requestId=cmd1`, resultHidden: true });
   });
 
   it("spends the website's command budget first and refuses with the time to wait when it is used up", async () => {

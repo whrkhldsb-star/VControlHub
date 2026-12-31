@@ -71,6 +71,8 @@ const lasting = { on: "platform", shownWith: "connect", offered: true, confirmat
 /** What every tool may do. A change here changes what the assistant may do: it is never a side effect of a clean-up. */
 const EXPECTED: Record<string, ReturnType<typeof capabilities>> = {
   list_servers: { ...read, action: "list_servers", needs: ["server:read"], on: "platform", shownWith: "read", anyCustomer: true, windows: false },
+  get_server_snapshot: { ...read, action: "get_server_snapshot", needs: ["server:read"], on: "platform", shownWith: "read", anyCustomer: true, windows: false },
+  get_server_diagnosis: { ...read, action: "get_server_diagnosis", needs: ["server:read"], on: "platform", shownWith: "read", anyCustomer: true, windows: false },
   get_server_status: { ...serverRead, action: "get_status", needs: ["server:ssh"], windows: true },
   read_server_logs: { ...serverRead, action: "read_logs", needs: ["server:ssh"], windows: false },
   list_docker_containers: { ...serverRead, action: "list_docker_containers", needs: ["server:ssh"], windows: false },
@@ -116,6 +118,10 @@ describe("what each hosted tool may do", () => {
     expect(groups.servers!({ action: "logs", input: { serverId: "s1" } })).toBe(false);
     expect(groups.servers!({ action: "logs", input: { serverQuery: "web", logPath: "/var/log/syslog" } })).toBe(true);
     expect(groups.servers!({ action: "list" })).toBe(true);
+    expect(groups.servers!({ action: "status", input: { server: "s1" } })).toBe(true);
+    expect(groups.servers!({ action: "diagnosis", input: { server: "s1", hours: 168 } })).toBe(true);
+    expect(groups.servers!({ action: "diagnosis", input: { server: "s1", hours: 169 } })).toBe(false);
+    expect(groups.servers!({ action: "probe", input: { server: "s1" } })).toBe(false);
   });
 
   it("needs its permissions, acts on its target, shows its result with its grant and waits for whom it should", () => {

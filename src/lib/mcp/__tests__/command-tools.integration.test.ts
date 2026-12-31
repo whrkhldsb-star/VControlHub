@@ -100,6 +100,8 @@ describe.runIf(runIntegration)("MCP command tools against PostgreSQL", () => {
       });
       const checked = await (await preview(request("/preview"))).json();
       expect(checked.preview).toMatchObject({ origin: "API", effectivePolicy: approvalMode, requiresApproval: waits, canBypassApproval: !waits });
+      const groupedPreview = await call(token.plaintext, "commands", { action: "preview", input: { servers: [serverA.id], command } });
+      expect(groupedPreview.value, groupedPreview.failure).toEqual(checked.preview);
       const filed = await (await submit(request(""))).json();
       expect(filed.command).toMatchObject({ origin: "API", initiatedByType: "USER", requiresApproval: waits });
       const grouped = await call(token.plaintext, "commands", { action: "run", input: { servers: [serverA.id], command, waitSeconds: 0 } });
@@ -177,6 +179,62 @@ describe.runIf(runIntegration)("MCP command tools against PostgreSQL", () => {
     expect(await prisma.auditLog.count({
       where: { action: "command.submit", detail: { path: ["commandRequestId"], equals: first.value.id } },
     })).toBe(1);
+  });
+
+  it("resolves exact inventory names and returns only granted diagnosis evidence for this customer", async () => {
+    const input = { server: serverA.name, hours: 6 };
+    const diagnose = (token: string) => call(token, "servers", { action: "diagnosis", input });
+    const viewer = await issueToken(["server:read"]);
+    const basic = await diagnose(viewer.plaintext);
+    expect(basic.value, basic.failure).toMatchObject({ serverId: serverA.id, hours: 6 });
+    for (const key of ["executions", "deployments", "incidents", "containers"]) expect(basic.value).not.toHaveProperty(key);
+    const expanded = await diagnose(tokens.execute.plaintext);
+    expect(expanded.value, expanded.failure).toMatchObject({ serverId: serverA.id, hours: 6, executions: expect.any(Array) });
+    const foreign = await call(viewer.plaintext, "servers", { action: "diagnosis", input: { server: serverB.id } });
+    expect(foreign.failure).toBeTruthy();
+    const status = await call(viewer.plaintext, "servers", { action: "status", input: { server: serverA.id } });
+    expect(status.value, status.failure).toMatchObject({ id: serverA.id, recentCommands: [], watchedServices: [] });
+    const old = await call(viewer.plaintext, "get_server_status", { server: serverA.id });
+    expect(old.value).toEqual(status.value);
+  });
+
+  it("recovers the same service change over REST and MCP, with one request and audit entry", async () => {
+    const service = "nginx.service";
+    const idempotencyKey = "retry-service";
+    const token = tokens.create.plaintext;
+    const rest = () => call(token, "api", {
+      action: "call", input: {
+        method: "POST", path: "/api/servers/[id]/services", params: { id: serverA.id },
+        body: { action: "restart", name: service, idempotencyKey, reason: "test retry" },
+      },
+    });
+    const first = await rest();
+    const receipt = first.value?.data;
+    expect(receipt, first.failure).toMatchObject({ commandId: expect.any(String), waitingForApproval: true, finished: false });
+    const retry = await call(token, "services", {
+      action: "change", input: { server: serverA.name, service, action: "restart", waitSeconds: 0, idempotencyKey, reason: "test retry" },
+    });
+    expect(retry.value, retry.failure).toMatchObject({ id: receipt.commandId, replayed: true, waitingForApproval: true, finished: false });
+    expect((await rest()).value?.data).toMatchObject({ id: receipt.commandId, commandId: receipt.commandId, replayed: true });
+    expect(await prisma.commandRequest.count({ where: { teamId: teamA, reason: "test retry" } })).toBe(1);
+    expect(await prisma.auditLog.count({
+      where: { action: "command.submit", detail: { path: ["commandRequestId"], equals: receipt.commandId } },
+    })).toBe(1);
+  });
+
+  it("preserves requested review and rollout settings from preview through submission and detects a changed retry", async () => {
+    const token = tokens.execute.plaintext;
+    const rollout = { canaryFirst: true, maxConcurrency: 2, stopOnFailure: true };
+    const input = { servers: [serverA.name], command: "uptime", approvalRequired: true, ...rollout };
+    const planned = await call(token, "commands", { action: "preview", input });
+    expect(planned.value, planned.failure).toMatchObject({ requiresApproval: true, effectiveRollout: rollout });
+    const run = (maxConcurrency: number) => call(token, "commands", {
+      action: "run", input: { ...input, maxConcurrency, waitSeconds: 0, idempotencyKey: "rollout" },
+    });
+    const filed = await run(2);
+    expect(filed.value, filed.failure).toMatchObject({ waitingForApproval: true, finished: false });
+    expect(await prisma.commandRequest.findUniqueOrThrow({ where: { id: filed.value.id } })).toMatchObject(rollout);
+    expect((await run(3)).failure).toBe(t("backend.command.idempotencyKeyInUse", "en"));
   });
 
   it("[MCP] refuses a server of another customer by name and by id, also when the id reaches the service unchecked", async () => {

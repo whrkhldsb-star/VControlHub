@@ -135,7 +135,8 @@ export async function executeSafeAction(
       return { success: true, data: { ...readFileToolData(result.stdout), stderr, exitCode: code, transport } };
     }
     // What the platform last saw of the services marked "tell me when it stops", beside the summary.
-    const watched = action.actionType === "get_status" ? { watchedServices: await watchedServicesOf(server.id) } : {};
+    const watched = action.actionType === "get_status"
+      ? { readAt: new Date().toISOString(), watchedServices: await watchedServicesOf(server.id) } : {};
     return {
       success: code === 0,
       data: {

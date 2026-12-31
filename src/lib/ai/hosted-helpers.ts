@@ -10,6 +10,7 @@ import { prisma } from "@/lib/db";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { BusinessError } from "@/lib/errors";
 import { t, type Locale } from "@/lib/i18n/service-translations";
+import { diagnosisRead } from "@/lib/operations/access";
 import { deserializeDialect, sudoFor } from "@/lib/ssh/os-dialect";
 import { clampRolloutConcurrency, commandRequestTitle, COMMAND_REASON_MAX_LENGTH } from "@/lib/command/schema";
 
@@ -135,6 +136,7 @@ export function canUseHostedOperations(session: HostedActionSession) {
 export function activityReadScope(actionType: string, viewer: HostedActionSession) {
   let grants: Permission[];
   if (actionType === "list_recent_tasks") grants = ["team:manage", "command:read", "deploy:read", "backup:read"];
+  else if (actionType === "get_server_diagnosis") grants = diagnosisRead.optionalTokenPermissions;
   else if (actionType === "get_command_result") grants = ["command:approve"];
   else return undefined;
   return {
@@ -158,7 +160,7 @@ export function permissionDeniedMessage(
   locale: Locale = "zh",
 ): string {
   const perm = requiredPermissionForAction(actionType);
-  if (actionType === "list_servers")
+  if (perm === "server:read")
     return t("backend.ai.permissionDenied.serverRead", locale);
   if (actionType === "list_backups")
     return t("backend.ai.permissionDenied.backupRead", locale);

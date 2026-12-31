@@ -12,6 +12,7 @@ import { t } from "@/lib/i18n/translations";
 import { getServerLocale } from "@/lib/i18n/server-locale-cookie";
 import { davPermissions } from "@/lib/openapi/webdav";
 import { confirmationFor } from "@/lib/operations/confirmation";
+import { routeAction } from "@/lib/operations/tool-groups";
 import routeCatalog from "@/generated/route-catalog.json";
 
 type TFunction = (key: string, vars?: Record<string, string | number>) => string;
@@ -154,12 +155,14 @@ function buildCatalogPaths(
       const auth = operationAuth(route, method, path, groups, tr);
       const token = tokenOperations.get(method + " " + route.path);
       const inputHint = token && tokenInputHint(token);
+      const action = token && routeAction(token);
       // Here the catalog's permission applies only to the list; the operation describes each branch itself.
       const permissionLabel = path === "/backups" && key === "get" ? "" : expression && tr("openapiSpec.generated.permissions", { permissions: expression });
       item[key] = {
         ...base, ...contract, security: auth.security,
         ...(token && { "x-vcontrolhub-token-scope-groups": token.scopeGroups }),
         ...(inputHint && { "x-vcontrolhub-token-input-hint": inputHint }),
+        ...(action && { "x-vcontrolhub-action": action }),
         ...(token?.requiresUnattended && { "x-vcontrolhub-token-approval-mode": "never" }),
         ...(path === "/servers/{id}/vps-backup/records/{recordId}/download" ? { "x-vcontrolhub-server-access": "fileRead" } : {}),
         "x-vcontrolhub-contract": contract ? "documented" : "catalog",

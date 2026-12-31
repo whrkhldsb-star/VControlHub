@@ -8,6 +8,7 @@ import { tokenAuditDetail } from "@/lib/auth/bearer-token";
 import { submitPersonCommand } from "@/lib/command/person-submission";
 import { jsonResponse } from "@/lib/http/json-response";
 import { commandCancel, commandSubmit } from "@/lib/operations/access";
+import { commandReceipt } from "@/lib/command/receipt";
 
 export const dynamic = "force-dynamic";
 
@@ -65,14 +66,11 @@ export async function POST(request: Request) {
     async ({ session, body }) => {
       const command = await submitPersonCommand(session, body);
       const {
-        id,
         title,
         reason,
-        status,
         requesterId,
         initiatedByType,
         origin,
-        riskLevel,
         riskReasons,
         decisionSource,
         canaryFirst,
@@ -86,8 +84,8 @@ export async function POST(request: Request) {
         requiresApproval,
       } = command;
       return jsonResponse({ command: {
-        id, title, command: command.command, reason, status, requesterId, initiatedByType,
-        origin, riskLevel, riskReasons, decisionSource,
+        ...commandReceipt(command), title, command: command.command, reason, requesterId, initiatedByType,
+        origin, riskReasons, decisionSource,
         canaryFirst, maxConcurrency, stopOnFailure, haltReason, haltedAt,
         createdAt, updatedAt, targets, requiresApproval,
       } }, { status: 201 });

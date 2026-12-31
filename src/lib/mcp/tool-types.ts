@@ -1,5 +1,6 @@
 import type { z } from "zod";
 import type { BearerOperation } from "@/lib/auth/bearer-token";
+import type { Permission } from "@/lib/auth/rbac";
 import type { SessionPayload } from "@/lib/auth/session";
 import type { ApiCall } from "./api-tools";
 
@@ -30,6 +31,8 @@ export type McpTool<Input = unknown> = {
   input: z.ZodType<Input>;
   /** The permissions of the REST route this tool stands for: the session is narrowed to them before `run`. */
   access: BearerOperation;
+  /** Additional permissions checked inside the domain service, visible to discovery too. */
+  additionalGrants?: Permission[];
   annotations: McpToolAnnotations;
   run: (input: Input, session: SessionPayload, context: McpCallContext) => Promise<unknown>;
 };

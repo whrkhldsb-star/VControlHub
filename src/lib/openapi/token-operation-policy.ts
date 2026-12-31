@@ -2,6 +2,7 @@ import { ALLOWED_API_TOKEN_SCOPES, tokenAllowsPermission } from "@/lib/auth/api-
 import { canRouteValidateBearerToken, requiresUnattendedToken } from "@/lib/auth/bearer-route-policy";
 import { CUSTOMER_PERMISSIONS } from "@/lib/auth/identity-templates";
 import { tokenRoutePermissions } from "@/lib/auth/token-route-permissions";
+import { serviceLogGrants } from "@/lib/operations/access";
 
 export type TokenOperation = {
   path: string;
@@ -20,7 +21,7 @@ type CatalogRoute = {
 
 // These handlers check additional permissions inside a domain service, outside the route scanner's view.
 const additionalPermissions: Record<string, string[]> = {
-  "GET /api/servers/[id]/services/log": ["command:read"],
+  "GET /api/servers/[id]/services/log": serviceLogGrants,
   "GET /api/servers/operation-targets": ["deploy:run", "command:create", "server:write"],
   "POST /api/scheduled-tasks": ["command:read"],
   "PATCH /api/scheduled-tasks": ["command:read"],

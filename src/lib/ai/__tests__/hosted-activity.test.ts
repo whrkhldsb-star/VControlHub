@@ -5,10 +5,14 @@ import { offeredTools } from "../hosted-helpers";
 import { createHostedAction, executeSafeAction, parseToolCall } from "../hosted-service";
 import { publicHostedParams } from "../hosted-snapshot";
 
-const mocks = vi.hoisted(() => ({ tasks: vi.fn(), command: vi.fn(), create: vi.fn(), inventory: vi.fn(), metrics: vi.fn() }));
-vi.mock("@/lib/db", () => ({
-  prisma: { server: { findMany: mocks.inventory }, serverMetricLatest: { findMany: mocks.metrics } },
+const mocks = vi.hoisted(() => ({
+  tasks: vi.fn(), command: vi.fn(), create: vi.fn(), inventory: vi.fn(), metrics: vi.fn(), servers: vi.fn(), diagnosis: vi.fn(),
 }));
+vi.mock("@/lib/db", () => ({
+  prisma: { server: { findMany: mocks.inventory }, serverMetricLatest: { findMany: mocks.metrics }, serverServiceWatch: { findMany: async () => [] } },
+}));
+vi.mock("@/lib/server/inventory", () => ({ getServerInventory: mocks.servers }));
+vi.mock("@/lib/server/diagnosis", () => ({ getServerDiagnosis: mocks.diagnosis }));
 vi.mock("@/lib/operation-task/service", () => ({ listOperationTaskResult: mocks.tasks }));
 vi.mock("@/lib/command/service", () => ({ getCommandRequestDetailForViewer: mocks.command }));
 vi.mock("../hosted-action-mode", () => ({
@@ -38,6 +42,10 @@ beforeEach(() => {
   vi.resetAllMocks();
   mocks.create.mockImplementation(async ({ data }) => ({ ...data, id: "card" }));
   mocks.inventory.mockResolvedValue([{ id: "s1", teamId: "team-a" }]);
+  mocks.servers.mockResolvedValue({
+    servers: [{ id: "s1", name: "web", description: "private note", latestCommands: [{ title: "private title" }] }],
+    stats: { matching: 1 }, pageSize: 12,
+  });
 });
 
 describe("the operations shared by chat and API tools", () => {
@@ -67,7 +75,8 @@ describe("the operations shared by chat and API tools", () => {
     const viewer: TeamSession = { ...session, permissions: ["ai:chat", "server:read"] };
     const group = offeredTools("ASSISTED", viewer).find(tool => tool.function.name === "servers");
     expect(group?.function.parameters).toMatchObject({ properties: {
-      action: { enum: ["list"] }, input: { properties: { includeMetrics: { type: "boolean" } } },
+      action: { enum: ["list", "status", "diagnosis"] },
+      input: { anyOf: expect.arrayContaining([expect.objectContaining({ title: "list", properties: expect.objectContaining({ includeMetrics: { type: "boolean", description: expect.any(String) } }) })]) },
     } });
     mocks.inventory.mockResolvedValue([{ id: "s1" }, { id: "s2" }]);
     const checkedAt = new Date("2026-12-21T01:00:05Z");
@@ -97,6 +106,41 @@ describe("the operations shared by chat and API tools", () => {
     expect(actionDisclosure(viewer, readOnly, card).allVisible).toBe(true);
     expect(actionDisclosure(viewer, grants, card).allVisible).toBe(false);
     expect(actionDisclosure({ ...viewer, permissions: ["ai:chat"] }, readOnly, card).allVisible).toBe(false);
+  });
+
+  it("keeps stored and live reads separate and rechecks the server on a stored snapshot", async () => {
+    const viewer: TeamSession = { ...session, permissions: ["ai:chat", "server:read"] };
+    expect(parse("servers", { action: "probe", input: { serverId: "s1" } })?.tool.name).toBe("get_server_status");
+    expect(parse("servers", { action: "status", input: { serverQuery: "web" } })?.tool.name).toBe("get_server_status");
+    mocks.metrics.mockResolvedValue([{ serverId: "s1", checkedAt: new Date(), online: false, offlineReason: "private failure" }]);
+    const { response, card } = await read("servers", { action: "status", input: { server: "s1" } }, viewer);
+    expect(mocks.servers).toHaveBeenCalledWith(viewer, { serverId: "s1" });
+    expect(response.data).toMatchObject({ serverId: "s1", metrics: { online: false }, watchedServices: [] });
+    expect(card.result).not.toContain("private");
+    expect(actionDisclosure(viewer, { read: servers, connect: new Map() }, card).allVisible).toBe(true);
+    expect(actionDisclosure(viewer, { read: new Map(), connect: new Map() }, card).allVisible).toBe(false);
+  });
+
+  it("checks the shared diagnosis input before writing and hides a diagnosis after any evidence grant is lost", async () => {
+    const viewer: TeamSession = { ...session, permissions: [...session.permissions!, "notification:manage", "docker:manage"] };
+    const diagnosis = (server: string, hours: number) => read("servers", { action: "diagnosis", input: { server, hours } }, viewer);
+    await expect(diagnosis("  ", 6)).rejects.toThrow();
+    await expect(diagnosis("s1", 169)).rejects.toThrow();
+    expect(mocks.create).not.toHaveBeenCalled();
+    mocks.diagnosis.mockResolvedValue({ serverId: "s1", hours: 6, executions: [], deployments: [], incidents: [] });
+    const { response, card } = await diagnosis("web", 6);
+    expect(mocks.diagnosis).toHaveBeenCalledWith(viewer, "s1", 6);
+    expect(response.data).toMatchObject({ serverId: "s1", hours: 6 });
+    expect(actionDisclosure(viewer, grants, card).allVisible).toBe(true);
+    for (const removed of ["deploy:read", "command:read", "notification:manage", "docker:manage"]) {
+      const revoked = { ...viewer, permissions: viewer.permissions!.filter(grant => grant !== removed) };
+      expect(actionDisclosure(revoked, grants, card).allVisible).toBe(false);
+    }
+    mocks.servers.mockResolvedValue({ servers: [{ id: "s1", name: "web" }, { id: "hidden", name: "web" }], stats: { matching: 2 }, pageSize: 12 });
+    const ambiguous = await diagnosis("web", 6);
+    expect(ambiguous.response).toMatchObject({ success: false, data: null });
+    expect(ambiguous.response.error).not.toContain("hidden");
+    expect(mocks.diagnosis).toHaveBeenCalledTimes(1);
   });
 
   it("reads recent task statuses without copying private titles, storage paths or logs into chat", async () => {

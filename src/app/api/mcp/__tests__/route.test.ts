@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Ajv from "ajv";
+import { listTokenOperations } from "@/lib/openapi/token-operations";
+import { routeAction } from "@/lib/operations/tool-groups";
 
 const mocks = vi.hoisted(() => ({
   verifyApiToken: vi.fn(),
   loadApiTokenOwnerSession: vi.fn(),
   getServerInventory: vi.fn(),
+  getServerDiagnosis: vi.fn(),
   metricRows: vi.fn(),
   purge: vi.fn(),
   claim: vi.fn(),
@@ -22,6 +25,7 @@ vi.mock("@/lib/http/rate-limit-presets", async (original) => ({
   withRateLimit: async () => ({ allowed: true, retryAfterMs: 0, remaining: 99 }),
 }));
 vi.mock("@/lib/server/inventory", () => ({ getServerInventory: mocks.getServerInventory }));
+vi.mock("@/lib/server/diagnosis", () => ({ getServerDiagnosis: mocks.getServerDiagnosis }));
 vi.mock("@/lib/share-link/service", () => ({
   SHARE_LINK_MAX_PAGE_SIZE: 200, SHARE_LINK_STATUS_FILTERS: ["active", "revoked", "expired"],
   previewInactiveSharePurge: async () => ({ links: 3, revision: "a".repeat(64) }),
@@ -167,6 +171,7 @@ describe("POST /api/mcp", () => {
       return Object.fromEntries(result.tools.map((tool: { name: string }) => [tool.name, tool]));
     };
     const readOnly = await tools(["server:read"]);
+    expect(readOnly.servers.inputSchema.properties.action.enum).toEqual(["list", "status", "probe", "diagnosis"]);
     expect(readOnly.services.inputSchema.properties.action.enum).toEqual(["list"]);
     expect(readOnly.api.annotations.readOnlyHint).toBe(true);
     const create = await tools(MCP_SCOPES);
@@ -192,16 +197,35 @@ describe("POST /api/mcp", () => {
     expect(await toolNames(["ticket:read"], ["ticket:read"])).toEqual(["api"]);
   });
 
+  it("keeps each grouped action aligned with the corresponding OpenAPI permission groups", async () => {
+    for (const scopes of [["server:read"], ["command:create"], ["command:read"], ["command:execute"], ["read"], EVERY_PERMISSION]) {
+      presentToken(scopes);
+      const response = await route.POST(post(rpc("tools/list")));
+      const { tools } = (await response.json()).result;
+      const groups = new Map<string, string[]>(tools.map((tool: { name: string; inputSchema: { properties: { action: { enum: string[] } } } }) =>
+        [tool.name, tool.inputSchema.properties.action.enum]));
+      for (const operation of listTokenOperations()) {
+        const address = routeAction(operation);
+        if (!address) continue;
+        const listed = groups.get(address.group)?.includes(address.action) ?? false;
+        const granted = operation.scopeGroups.every(group => group.some(scope => scopes.includes(scope)));
+        expect(listed, `${operation.method} ${operation.path} with ${scopes.join(", ")}`).toBe(granted);
+      }
+    }
+  });
+
   it("publishes each tool's argument schema as a strict JSON Schema object", async () => {
     const response = await route.POST(post(rpc("tools/list")));
     const tools = (await response.json()).result.tools as Array<{ name: string; inputSchema: Record<string, unknown>; annotations: Record<string, unknown> }>;
     const run = tools.find((tool) => tool.name === "commands")!;
     expect(run.inputSchema).toMatchObject({ type: "object", required: ["action", "input"], additionalProperties: false,
-      properties: { action: { enum: ["run", "result", "cancel"] }, input: { anyOf: expect.arrayContaining([expect.objectContaining({ title: "run", required: ["servers", "command"] })]) } } });
+      properties: { action: { enum: ["preview", "run", "result", "cancel"] }, input: { anyOf: expect.arrayContaining([expect.objectContaining({ title: "run", required: ["servers", "command"] })]) } } });
     expect(run.inputSchema).not.toHaveProperty("$schema");
     const validate = new Ajv().compile(run.inputSchema);
     expect(validate({ action: "result", input: { id: "request-1" } })).toBe(true);
     expect(validate({ action: "run", input: { id: "request-1" } })).toBe(false);
+    expect(validate({ action: "preview", input: { servers: ["web"], command: "uptime", maxConcurrency: 2 } })).toBe(true);
+    expect(validate({ action: "preview", input: { servers: ["web"], command: "uptime", waitSeconds: 3 } })).toBe(false);
     expect(validate({ action: "result", input: { servers: ["s1"], command: "date" } })).toBe(false);
     expect(validate({ action: "result", input: { id: "request-1", reason: "cancel" } })).toBe(false);
     expect(run.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true });
@@ -231,7 +255,13 @@ describe("POST /api/mcp", () => {
     expect(operations).toContainEqual(expect.objectContaining({
       path: "/api/servers", inputHint: { query: expect.stringContaining("operatingSystem?") },
     }));
-    expect(operations).toContainEqual(expect.objectContaining({ path: "/api/servers/[id]", inputHint: { params: ["id"] } }));
+    expect(operations).toContainEqual(expect.objectContaining({
+      path: "/api/servers/[id]", inputHint: { params: ["id"] }, action: { group: "servers", action: "status", freshness: "stored" },
+    }));
+    const byAction = await api("list", { search: "servers.status" });
+    expect(JSON.parse(byAction.content[0].text).operations).toMatchObject([{ path: "/api/servers/[id]", method: "GET" }]);
+    const missingGrant = await api("list", { search: "commands.preview" });
+    expect(JSON.parse(missingGrant.content[0].text).operations).toEqual([]);
     expect(operations).not.toContainEqual(expect.objectContaining({ method: "POST" }));
     expect(operations).not.toContainEqual(expect.objectContaining({ path: "/api/servers/[id]/services/log" }));
     for (const input of [
@@ -252,6 +282,23 @@ describe("POST /api/mcp", () => {
     expect(missing).toMatchObject({ isError: true });
     expect(JSON.parse(missing.content[0].text)).toMatchObject({ status: 404, data: { code: "NOT_FOUND" } });
     expect(mocks.getServerInventory).toHaveBeenLastCalledWith(expect.anything(), { serverId: "missing" });
+  });
+
+  it("narrows diagnosis to current evidence grants and refuses an invalid time window before looking up a server", async () => {
+    presentToken(["server:read", "command:read", "deploy:read", "command:create"], ["server:read", "command:read", "command:create"]);
+    const diagnose = async (hours: number) => {
+      const args = { action: "diagnosis", input: { server: "s1", hours } };
+      return (await route.POST(post(rpc("tools/call", { name: "servers", arguments: args })))).json();
+    };
+    expect((await diagnose(169)).error.code).toBe(-32602);
+    expect(mocks.getServerInventory).not.toHaveBeenCalled();
+    mocks.getServerInventory.mockResolvedValue({ servers: [{ id: "s1" }] });
+    mocks.getServerDiagnosis.mockResolvedValue({ serverId: "s1", hours: 6, executions: [] });
+    const response = await diagnose(6);
+    expect(JSON.parse(response.result.content[0].text)).toEqual({ serverId: "s1", hours: 6, executions: [] });
+    expect(mocks.getServerDiagnosis).toHaveBeenCalledWith(expect.objectContaining({
+      currentTeamId: "team_1", permissions: ["server:read", "command:read"],
+    }), "s1", 6);
   });
 
   it("passes only the matching review receipt through the real purge and mirror routes", async () => {

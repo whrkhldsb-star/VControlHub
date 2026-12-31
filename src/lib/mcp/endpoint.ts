@@ -28,7 +28,8 @@ const SERVER_INFO = { name: "vcontrolhub", title: "VControlHub", version: "2.0.0
 const INSTRUCTIONS = [
   'Call a tool with {"action":"…","input":{…}}. Use only actions listed for this token.',
   'For example, servers with {"action":"list"}, then {"action":"status","input":{"server":"id"}}.',
-  "Use services for service lists, logs and changes, commands for execution, output and cancellation, tasks for recent activity.",
+  "Status reads stored samples. Use probe for a current monitor reading and diagnosis for recent evidence.",
+  "Use services for service lists, logs and changes, commands for preview, execution, output and cancellation, tasks for recent activity.",
   "The token and target policies both apply. When waitingForApproval is true, send the owner the returned URL.",
   "Use api with action list to discover other authorized site operations, then action call for a JSON request.",
 ].join(" ");

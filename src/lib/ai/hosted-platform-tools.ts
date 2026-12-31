@@ -3,26 +3,19 @@
  * tasks, command templates and automation proposals. They stand in `HOSTED_TOOLS` where this list is spread.
  */
 import { APP_TIME_ZONE } from "@/lib/datetime/time-zone";
+import { commandRead, taskRead } from "@/lib/operations/access";
+import { commandResultInput, hostedInput, recentTasksInput } from "@/lib/operations/inputs";
 import type { HostedTool } from "./hosted-tools";
-
-export const RECENT_TASK_STATUSES = ["pending", "running", "completed", "failed", "rejected", "cancelled", "paused"] as const;
 
 export const PLATFORM_RECORD_TOOLS: HostedTool[] = [
   {
     name: "list_recent_tasks",
     description: "Find recent command, scheduled run, deployment and Hub backup activity among the latest 50 visible tasks. The commandRequestId identifies a command whose current result you can request.",
-    parameters: {
-      type: "object",
-      properties: {
-        status: { type: "string", enum: RECENT_TASK_STATUSES },
-        limit: { type: "integer", minimum: 1, maximum: 50, description: "Number of tasks to return, default 20" },
-      },
-      additionalProperties: false,
-    },
+    ...hostedInput(recentTasksInput),
     riskLevel: "low",
     kind: "read",
     actionType: "list_recent_tasks",
-    permissions: ["task:read"],
+    permissions: [taskRead.permission],
     target: "platform",
     anyCustomer: true,
     discloses: "read",
@@ -31,16 +24,11 @@ export const PLATFORM_RECORD_TOOLS: HostedTool[] = [
   {
     name: "get_command_result",
     description: "Get the current state and masked output of a command request by id. Check waitingForApproval and status before deciding whether further work is needed. Output may be hidden or truncated.",
-    parameters: {
-      type: "object",
-      properties: { id: { type: "string", description: "Command request id" } },
-      required: ["id"],
-      additionalProperties: false,
-    },
+    ...hostedInput(commandResultInput),
     riskLevel: "low",
     kind: "read",
     actionType: "get_command_result",
-    permissions: ["command:read"],
+    permissions: [commandRead.permission],
     target: "platform",
     anyCustomer: true,
     actionName: "Read command result",

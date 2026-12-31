@@ -12,7 +12,9 @@ import type { SessionPayload } from "@/lib/auth/session";
 import { activeCustomerTeamWhere, rawActiveCustomerScope, seesAllCustomers, serverTeamWhere } from "@/lib/auth/team-scope";
 import { redactTemplateBody } from "@/lib/command-template/visibility";
 import { prisma } from "@/lib/db";
+import { NotFoundError, ValidationError } from "@/lib/errors";
 import { t, type Locale } from "@/lib/i18n/service-translations";
+import { diagnosisInput, serverInput } from "@/lib/operations/inputs";
 import { localizeStoredText } from "@/lib/i18n/stored-sentences";
 import { projectScheduledTask } from "@/lib/scheduled-task/visibility";
 import { readCommandResult, readRecentTasks } from "./hosted-activity";
@@ -97,6 +99,29 @@ export async function executeServerlessQuery(
   if (action.actionType === "search_knowledge") {
     if (!scope) return scopeRequired(locale);
     return searchHostedKnowledge(action.params, scope, budget);
+  }
+
+  if (action.actionType === "get_server_snapshot" || action.actionType === "get_server_diagnosis") {
+    if (!scope) return scopeRequired(locale);
+    const { readScope: _receipt, ...params } = action.params;
+    const diagnosis = action.actionType === "get_server_diagnosis";
+    const input = (diagnosis ? diagnosisInput : serverInput).safeParse(params);
+    if (!input.success) return { success: false, data: null, error: t("backend.ai.invalidActionParameters", locale) };
+    const { findServer, serverSnapshot } = await import("@/lib/operations/server-inventory");
+    try {
+      const server = await findServer(scope, input.data.server);
+      if (diagnosis) {
+        const { getServerDiagnosis } = await import("@/lib/server/diagnosis");
+        const hours = "hours" in input.data && typeof input.data.hours === "number" ? input.data.hours : undefined;
+        return { success: true, data: await getServerDiagnosis(scope, server.id, hours) };
+      }
+      const data = await serverSnapshot(scope, server);
+      return { success: true, data: { ...data, serverId: server.id } };
+    } catch (error) {
+      // A failed name lookup must not copy candidate names or ids into an unbound chat turn.
+      if (!(error instanceof ValidationError || error instanceof NotFoundError)) throw error;
+      return { success: false, data: null, error: t("backend.ai.serverNotFound", locale) };
+    }
   }
 
   if (action.actionType === "list_servers") {

@@ -122,6 +122,20 @@ beforeEach(() => {
   });
 });
 
+describe("server monitor", () => {
+  it("resolves the server under the current scope and probes through the monitor route only on explicit request", async () => {
+    presentToken(["server:read"]);
+    const reading = { status: 200, data: { online: true } };
+    mocks.callApi.mockResolvedValue(reading);
+    const probe = (server: string) => call("servers", { action: "probe", input: { server } });
+    expect((await probe("other")).failure).toBeTruthy();
+    expect(mocks.callApi).not.toHaveBeenCalled();
+    expect((await probe("web-1")).value).toEqual(reading);
+    expect(mocks.callApi).toHaveBeenCalledExactlyOnceWith({ method: "GET", path: "/api/servers/monitor", query: { serverId: "srv-1" } });
+    expect(mocks.runDirectServerCommand).not.toHaveBeenCalled();
+  });
+});
+
 describe("list_services", () => {
   it("[MCP-SVC] answers what needs attention and the watched ones by default, read directly with no command request", async () => {
     const { value } = await call("list_services", { server: "web-1" });
@@ -207,6 +221,7 @@ describe("read_service_log", () => {
     presentToken(["server:read"]);
     expect((await call("read_service_log", { server: "web-1", service: "nginx.service" })).failure).toBe("Insufficient permissions");
     expect(mocks.runDirectServerCommand).not.toHaveBeenCalled();
+    expect(mocks.getServerInventory).not.toHaveBeenCalled();
   });
 });
 

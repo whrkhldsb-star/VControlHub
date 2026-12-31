@@ -1,14 +1,37 @@
 import { isRecord } from "@/lib/type-guards";
 
-/** Both assistants use the same public addresses. Each still authorizes and validates the resolved operation. */
-const operations = {
-  servers: { list: "list_servers", status: "get_server_status", logs: "read_server_logs", traffic: "query_traffic" },
-  services: {
-    list: "list_services", log: "read_service_log", status: "check_service_status",
-    change: "change_service", restart: "restart_service",
+type Channel = "hosted" | "mcp";
+type Address = { group: string; action: string };
+type Operation = string | {
+  hosted: string;
+  mcp?: string;
+  route: string;
+  freshness?: "stored" | "monitor" | "live";
+};
+
+/** Public addresses and route associations. Both assistants authorize and validate their own resolved operation. */
+const operations: Record<string, Record<string, Operation>> = {
+  servers: {
+    list: { hosted: "list_servers", route: "GET /api/servers", freshness: "stored" },
+    status: { hosted: "get_server_snapshot", mcp: "get_server_status", route: "GET /api/servers/[id]", freshness: "stored" },
+    probe: { hosted: "get_server_status", mcp: "probe_server", route: "GET /api/servers/monitor", freshness: "monitor" },
+    diagnosis: { hosted: "get_server_diagnosis", route: "GET /api/servers/[id]/diagnosis", freshness: "stored" },
+    logs: "read_server_logs", traffic: "query_traffic",
   },
-  commands: { run: "execute_command", result: "get_command_result", cancel: "cancel_command", templates: "list_command_templates" },
-  tasks: { list: "list_recent_tasks" },
+  services: {
+    list: { hosted: "list_services", route: "GET /api/servers/[id]/services", freshness: "live" },
+    log: { hosted: "read_service_log", route: "GET /api/servers/[id]/services/log", freshness: "live" },
+    change: { hosted: "change_service", route: "POST /api/servers/[id]/services" },
+    status: "check_service_status", restart: "restart_service",
+  },
+  commands: {
+    preview: { hosted: "preview_command", route: "POST /api/commands/preview" },
+    run: { hosted: "execute_command", mcp: "run_command", route: "POST /api/commands" },
+    result: { hosted: "get_command_result", route: "GET /api/commands/[id]" },
+    cancel: { hosted: "cancel_command", route: "PATCH /api/commands" },
+    templates: "list_command_templates",
+  },
+  tasks: { list: { hosted: "list_recent_tasks", route: "GET /api/operation-tasks" } },
   files: { list: "list_files", search: "search_file_contents", read: "read_file" },
   containers: { list: "list_docker_containers", logs: "get_docker_logs", deploy: "deploy_docker" },
   automation: { schedules: "list_scheduled_tasks", schedule: "manage_cron", playbook: "run_playbook", create: "create_automation_task" },
@@ -18,16 +41,26 @@ const operations = {
   api: { list: "list_api_operations", call: "call_api_operation" },
 };
 
-type Address = { group: string; action: string };
-const byName = new Map<string, Address>();
-const byGroup = new Map<string, Map<string, string>>();
+const byName = { hosted: new Map<string, Address>(), mcp: new Map<string, Address>() };
+const byRoute = new Map<string, Address & { freshness?: string }>();
+const byGroup = new Map<string, Map<string, Operation>>();
 for (const [group, actions] of Object.entries(operations)) {
   byGroup.set(group, new Map(Object.entries(actions)));
-  for (const [action, name] of Object.entries(actions)) byName.set(name, { group, action });
+  for (const [action, entry] of Object.entries(actions)) {
+    const address = { group, action };
+    const hosted = typeof entry === "string" ? entry : entry.hosted;
+    byName.hosted.set(hosted, address);
+    byName.mcp.set(typeof entry === "string" ? entry : entry.mcp ?? hosted, address);
+    if (typeof entry !== "string") byRoute.set(entry.route, { ...address, ...(entry.freshness && { freshness: entry.freshness }) });
+  }
 }
 
-export function toolAddress(name: string): Address | undefined {
-  return byName.get(name === "run_command" ? "execute_command" : name);
+export function toolAddress(name: string, channel: Channel = "hosted"): Address | undefined {
+  return byName[channel].get(name);
+}
+
+export function routeAction({ method, path }: { method: string; path: string }) {
+  return byRoute.get(method + " " + path);
 }
 
 type Tool = { name: string; description: string; parameters: Record<string, unknown>; target?: "server" | "platform" };
@@ -74,10 +107,10 @@ function groupParameters(tools: Array<Tool & { action: string }>) {
 }
 
 /** Group only tools the caller can use. Keep action-specific input schemas below an object root for model APIs. */
-export function groupTools(tools: readonly Tool[]): Array<Tool & { members: string[] }> {
+export function groupTools(tools: readonly Tool[], channel: Channel = "hosted"): Array<Tool & { members: string[] }> {
   const groups = new Map<string, Array<Tool & { action: string }>>();
   for (const tool of tools) {
-    const address = toolAddress(tool.name);
+    const address = toolAddress(tool.name, channel);
     if (!address) throw new Error(`Missing tool address for ${tool.name}`);
     const members = groups.get(address.group) ?? [];
     members.push({ ...tool, action: address.action });
@@ -91,12 +124,17 @@ export function groupTools(tools: readonly Tool[]): Array<Tool & { members: stri
   }));
 }
 
-export function resolveToolCall(name: string, args: Record<string, unknown>): { name: string; args: Record<string, unknown> } | null {
+export function resolveToolCall(name: string, args: Record<string, unknown>, channel: Channel = "hosted"): { name: string; args: Record<string, unknown> } | null {
   const actions = byGroup.get(name);
   // compat(remove by 2027-06-30): older clients and stored chat turns carry individual operation names.
   if (!actions) return { name, args };
   if (Object.keys(args).some(key => key !== "action" && key !== "input")) return null;
   const operation = typeof args.action === "string" && actions.get(args.action);
   if (!operation || (args.input !== undefined && !isRecord(args.input))) return null;
-  return { name: operation, args: args.input ?? {} };
+  const input = args.input ?? {};
+  // compat(remove by 2027-06-30): web chat used status with a bound server for a live probe.
+  if (channel === "hosted" && name === "servers" && args.action === "status" && ("serverId" in input || "serverQuery" in input)) {
+    return { name: "get_server_status", args: input };
+  }
+  return { name: typeof operation === "string" ? operation : operation[channel] ?? operation.hosted, args: input };
 }

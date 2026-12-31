@@ -1,10 +1,8 @@
 /** `list_recent_tasks`: the task centre's own list, under the token's customer. */
-import { z } from "zod";
 import { listOperationTaskResult } from "@/lib/operation-task/service";
 import { bearerAccess, taskRead } from "@/lib/operations/access";
+import { recentTasksInput } from "@/lib/operations/inputs";
 import { defineTool } from "./tool-types";
-
-const TASK_STATUSES = ["pending", "running", "completed", "failed", "rejected", "cancelled", "paused"] as const;
 
 const listRecentTasks = defineTool({
   name: "list_recent_tasks",
@@ -15,10 +13,7 @@ const listRecentTasks = defineTool({
     "and a link into the website, plus counts of running, failed and approval-waiting tasks. A task with a",
     "commandRequestId is a command request: read its output with commands (result).",
   ].join(" "),
-  input: z.object({
-    limit: z.number().int().min(1).max(50).optional().describe("How many tasks to return (1-50, default 20)."),
-    status: z.enum(TASK_STATUSES).optional().describe("Only tasks in this state."),
-  }).strict(),
+  input: recentTasksInput,
   access: bearerAccess(taskRead, true),
   annotations: { title: "List recent tasks", readOnlyHint: true, openWorldHint: false },
   async run(input, session, context) {

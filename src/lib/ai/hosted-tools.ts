@@ -7,8 +7,11 @@
  */
 
 import type { AiAutomationMode } from "@prisma/client";
+import type { z } from "zod";
 import type { Permission } from "@/lib/auth/rbac";
+import { commandRead, commandSubmit, diagnosisRead, serverRead } from "@/lib/operations/access";
 import { groupTools } from "@/lib/operations/tool-groups";
+import { INVENTORY_TOOLS } from "./hosted-inventory-tools";
 import { PLATFORM_RECORD_TOOLS } from "./hosted-platform-tools";
 
 // ── 工具类型定义 ──────────────────────────────────────────────
@@ -26,6 +29,8 @@ export type RiskLevel = "low" | "medium" | "high" | "critical";
 export type HostedToolKind = "read" | "change" | "always_confirm" | "page_only";
 export type HostedActionType =
   | "list_servers"
+  | "get_server_snapshot"
+  | "get_server_diagnosis"
   | "get_status"
   | "read_logs"
   | "list_docker_containers"
@@ -56,6 +61,7 @@ export interface HostedTool {
   name: string;
   description: string;
   parameters: Record<string, unknown>; // JSON Schema
+  input?: z.ZodType<Record<string, unknown>>;
   riskLevel: RiskLevel;
   actionType: HostedActionType; // 对应 AiHostedAction.actionType
   actionName: string; // 人类可读名称
@@ -102,26 +108,7 @@ const MODE_NOTE = "Changes the server: whether it runs at once or first waits fo
 // ── 工具列表 ──────────────────────────────────────────────
 
 export const HOSTED_TOOLS: HostedTool[] = [
-  {
-    name: "list_servers",
-    description: "List visible servers (VPS or nodes) to find their IDs, names and addresses. For the last recorded status, set includeMetrics to true. Report the check and sample times with the readings; metrics is null if no check exists. This reads inventory without connecting to any server.",
-    parameters: {
-      type: "object",
-      properties: {
-        query: { type: "string", description: "Exact server ID or part of its name or address. Omit to list the fleet." },
-        includeMetrics: { type: "boolean", description: "Include last online state, CPU, memory and disk percentages, and 1-minute load. Defaults to false." },
-      },
-      additionalProperties: false,
-    },
-    riskLevel: "low",
-    kind: "read",
-    actionType: "list_servers",
-    permissions: ["server:read"],
-    target: "platform",
-    discloses: "read",
-    anyCustomer: true,
-    actionName: "List bindable servers",
-  },
+  ...INVENTORY_TOOLS,
   // === 安全操作（自动批准） ===
   {
     name: "get_server_status",
@@ -219,7 +206,7 @@ export const HOSTED_TOOLS: HostedTool[] = [
     kind: "read",
     actionType: "list_services",
     // The services page's own reads, with its permissions: the list takes server:read, a log what commands print.
-    permissions: ["server:read"],
+    permissions: [serverRead.permission],
     target: "server",
     windows: true,
     actionName: "List services",
@@ -240,7 +227,7 @@ export const HOSTED_TOOLS: HostedTool[] = [
     riskLevel: "low",
     kind: "read",
     actionType: "read_service_log",
-    permissions: ["command:read", "server:read"],
+    permissions: [commandRead.permission, serverRead.permission],
     target: "server",
     windows: true,
     actionName: "Read service log",
@@ -267,7 +254,7 @@ export const HOSTED_TOOLS: HostedTool[] = [
     riskLevel: "medium",
     kind: "change",
     actionType: "execute_command",
-    permissions: ["server:ssh", "command:create"],
+    permissions: ["server:ssh", commandSubmit.permission],
     target: "server",
     windows: true,
     actionName: "Execute command",
@@ -459,6 +446,7 @@ export const HOSTED_TOOLS: HostedTool[] = [
  */
 export const HOSTED_CHAT_TOKEN_PERMISSIONS: Permission[] = [...new Set<Permission>([
   ...HOSTED_TOOLS.flatMap((tool) => tool.permissions),
+  ...diagnosisRead.optionalTokenPermissions,
   "ai:action:approve", "command:approve", "command:execute", "playbook:read",
 ])];
 

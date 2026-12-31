@@ -11,6 +11,7 @@ Running shell commands on managed servers under change control. A `CommandReques
 | `service-requests.ts` | Public request API, scoped list and detail queries, pagination and output tails |
 | `request-submission.ts` | Submission scope, target checks, origin selection and internal options |
 | `preview.ts` | Public `@/lib/command/preview` entry for approval and risk previews, sharing submission scope and target checks without loading execution or recovery |
+| `receipt.ts` | Public `@/lib/command/receipt` projection for REST, MCP and web chat, including current wait and completion flags |
 | `outcome-hooks.ts` | Public registration and handler contract for command outcomes. Both the web and worker entry points load `../composition/command-outcomes.ts` before handling work. |
 | `request-creation.ts` | Idempotent replay, approval decision, transactional guards, review digest verification and endpoint receipts |
 | `request-approval.ts`, `request-cancellation.ts` | Individual and batch review checks, locked approval, rejection, withdrawal and cancellation |
@@ -85,7 +86,7 @@ A deployment launched with a preview version rechecks the rendered commands, ord
     - Calling without a `session` means a trusted system caller (worker, playbook, schedule). That uses the stamped `teamId`, or reaches only quarantined null-customer servers.
     - Never call the service without a session from a request handler.
 12. **Idempotency and origin.** `idempotencyKey` is unique. Public keys are rewritten to `api:sha256([teamId, requesterId, rawKey])`. Every request records its origin (the column is required), and nobody infers one from the key: an internal producer names it when it files (`createCommandRequest` refuses one that does not), readers take it as stored. Public callers get only the `API` or `USER_UI` origin, so they cannot claim the playbook exemption. Replaying a key with a different command or target set raises a `ConflictError`. A manual scheduled-task run keys its request `scheduled-task:retry:<initiator>:` plus a random suffix, or plus `sha256([teamId, operation])` when the caller names the operation of one confirmation, so that confirmation sent again is the same request.
-    A replay carries `replayed: true` internally, including when another insert won a race. Only the first submission writes the audit entry and records the effect of a service stop on its watch.
+    A replay carries `replayed: true` in the REST and MCP receipt, including when another insert won a race. Only the first submission writes the audit entry and records the effect of a service stop on its watch.
 13. **Policy reads fail closed.** A database error yields `FAIL_CLOSED_APPROVAL_POLICIES`. Create and review read policy with `fresh: true`.
 14. **Audit.**
     - Command receipts and execution results store message codes and parameters in `ExecutionLog.summary`. Render the visible journal in the reader's locale before combining it with output. Never interpret a target's stdout or stderr as a system message. The executors add a few fixed sentences to `stderr` ("the connection was closed; the process may still be running"); `platform-notices.ts` lists them and translates exactly those lines on display. Nothing is decided by them.

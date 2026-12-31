@@ -82,16 +82,19 @@ async function prepareHostedProposal(input: HostedActionInput) {
   const required = (definition.parameters.required ?? []) as string[];
   // Many models fill every optional parameter they do not use with null ("serverQuery": null). An optional null
   // means "not given"; it used to refuse the whole call as invalid parameters.
-  const callArgs: Record<string, unknown> = Object.fromEntries(
+  const supplied: Record<string, unknown> = Object.fromEntries(
     Object.entries(input.args).filter(([key, value]) => value !== null || required.includes(key)),
   );
-  if (required.some((key) => !Object.hasOwn(callArgs, key)) || Object.entries(callArgs).some(([key, value]) => {
+  const parsed = definition.input?.safeParse(supplied);
+  if (parsed && !parsed.success) throw new HostedNonDisclosingError(t("backend.ai.invalidActionParameters"));
+  const callArgs = parsed?.data ?? supplied;
+  if (!parsed && (required.some((key) => !Object.hasOwn(callArgs, key)) || Object.entries(callArgs).some(([key, value]) => {
     if (!Object.hasOwn(properties, key)) return true;
     const field = properties[key]!;
     const type = Array.isArray(value) ? "array" : typeof value;
     if (field.type === "integer") return typeof value !== "number" || !Number.isSafeInteger(value) || value < (field.minimum ?? -Infinity) || value > (field.maximum ?? Infinity);
     return value === null || type !== field.type || (field.enum && !field.enum.includes(String(value)));
-  })) throw new HostedNonDisclosingError(t("backend.ai.invalidActionParameters"));
+  }))) throw new HostedNonDisclosingError(t("backend.ai.invalidActionParameters"));
   // `serverIds` (an ordered multi-target run) and `serverId` / `serverQuery` (one target) exclude each other.
   const multiTarget = tool.actionType === "execute_command" && Object.hasOwn(callArgs, "serverIds");
   if (multiTarget && (Object.hasOwn(callArgs, "serverId") || Object.hasOwn(callArgs, "serverQuery"))) {

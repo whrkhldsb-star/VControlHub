@@ -16,13 +16,14 @@ import { previewCommandSubmission } from "@/lib/command/preview";
 import { prisma } from "@/lib/db";
 import { AppError, ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import { apiCopy } from "@/lib/i18n/api-copy";
+import { commandReceipt } from "@/lib/command/receipt";
 import { mayBePlatformNeed, mayBePlatformOwn } from "./availability";
 import { buildServiceCommand, serviceSystemOf, type ServiceHost } from "./commands";
 import { listServerServices } from "./read";
 import type { ManagedService, ServiceAction, ServiceActionFiled } from "./types";
 import { restServiceWatch } from "./watch-store";
 
-type ServiceChange = { action: ServiceAction; name: string };
+type ServiceChange = { action: ServiceAction; name: string; reason?: string; idempotencyKey?: string };
 
 async function changedServer(session: SessionPayload, serverId: string): Promise<ServiceHost & { id: string }> {
   const server = await prisma.server.findFirst({
@@ -55,15 +56,18 @@ function refusePlatformOwn(service: ManagedService | undefined) {
   if (service?.platformOwn) throw new ValidationError(apiCopy("apiCopy.services.platform.own"));
 }
 
+function serviceReceipt(filed: Awaited<ReturnType<typeof submitPersonCommand>>): ServiceActionFiled {
+  return { ...commandReceipt(filed), commandId: filed.id, requiresApproval: Boolean(filed.requiresApproval), riskLevel: String(filed.riskLevel ?? "") };
+}
+
 export async function fileServiceAction(
   session: SessionPayload,
   serverId: string,
   input: ServiceChange & { acknowledgeRisk?: boolean },
 ): Promise<ServiceActionFiled> {
   if (verifiedBearerToken(session)) {
-    const filed = await fileAgentServiceAction(session, serverId, input, ({ title, command, serverId, mustWait }) =>
-      submitPersonCommand(session, { title, command, serverIds: [serverId], approvalRequired: mustWait }));
-    return { commandId: filed.id, status: filed.status, requiresApproval: filed.requiresApproval, riskLevel: String(filed.riskLevel ?? "") };
+    const filed = await fileAgentServiceAction(session, serverId, input);
+    return serviceReceipt(filed);
   }
   const server = await changedServer(session, serverId);
   const { command, title } = buildServiceCommand(server, input.action, input.name);
@@ -76,9 +80,11 @@ export async function fileServiceAction(
       throw new ConflictError(apiCopy("apiCopy.services.action.severe"), { requiresConfirmation: true, riskLevel, riskReasons });
     }
   }
-  const filed = await submitPersonCommand(session, { title, command, serverIds: [server.id], ...review });
-  await afterFiled(server.id, input, filed);
-  return { commandId: filed.id, status: filed.status, requiresApproval: Boolean(filed.requiresApproval), riskLevel: String(filed.riskLevel ?? "") };
+  const filed = await submitPersonCommand(session, {
+    title, command, serverIds: [server.id], reason: input.reason, idempotencyKey: input.idempotencyKey, ...review,
+  });
+  if (!filed.replayed) await afterFiled(server.id, input, filed);
+  return serviceReceipt(filed);
 }
 
 /**
@@ -102,21 +108,22 @@ async function lookUpForAgent(session: SessionPayload, server: ServiceHost & { i
 }
 
 /**
- * An outside agent's change: the page's command and title, filed by `file` (the agent's command path, with its budget,
- * audit entry and token policy); `mustWait` asks it to file the change for a person even in unattended mode.
+ * REST and MCP use the same token submission, including the idempotency key. A protected change must wait for a person.
  */
-export async function fileAgentServiceAction<Filed extends { id: string; status: string; replayed?: boolean }>(
+export async function fileAgentServiceAction(
   session: SessionPayload,
   serverId: string,
   change: ServiceChange,
-  file: (built: { serverId: string; command: string; title: string; mustWait: boolean }) => Promise<Filed>,
-): Promise<Filed> {
+) {
   const server = await changedServer(session, serverId);
   // A name no command may carry is refused before anything is read.
   buildServiceCommand(server, change.action, change.name);
   const { name, mustWait } = await lookUpForAgent(session, server, change);
   const { command, title } = buildServiceCommand(server, change.action, name);
-  const filed = await file({ serverId: server.id, command, title, mustWait });
+  const filed = await submitPersonCommand(session, {
+    serverIds: [server.id], command, title, reason: change.reason, idempotencyKey: change.idempotencyKey,
+    ...(mustWait && { approvalRequired: true }),
+  });
   if (!filed.replayed) await afterFiled(server.id, { action: change.action, name }, filed);
   return filed;
 }

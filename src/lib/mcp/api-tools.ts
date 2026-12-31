@@ -7,12 +7,13 @@ import { t } from "@/lib/i18n/service-translations";
 import { supportsJsonCall } from "@/lib/openapi/json-operations";
 import { listTokenOperations, pathParameters, tokenInputHint } from "@/lib/openapi/token-operations";
 import { mirrorConfirmation, purgeConfirmation } from "@/lib/operations/confirmation";
+import { routeAction } from "@/lib/operations/tool-groups";
 import { spendServiceReadBudget } from "./service-tools";
 import { defineTool } from "./tool-types";
 
 const methods = z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]);
 const listInput = z.strictObject({
-  search: z.string().trim().max(160).optional().describe("Part of a path or scope, e.g. tickets or cost."),
+  search: z.string().trim().max(160).optional().describe("Part of a path, scope or grouped action, e.g. tickets or commands.preview."),
   method: methods.optional(),
   details: z.boolean().optional().describe("Include path parameter names and available query and body type hints. A ? marks an optional field."),
   offset: z.number().int().min(0).optional(),
@@ -56,11 +57,14 @@ const listOperations = defineTool({
   annotations: { title: "List API operations", readOnlyHint: true, openWorldHint: false },
   async run({ search, method, details, offset = 0, limit = 40 }, session) {
     const filter = search?.toLowerCase();
-    const matches = visibleOperations(session).filter(op =>
-      (!method || method === op.method) &&
-      (!filter || op.path.toLowerCase().includes(filter) || op.scopeGroups.flat().some(scope => scope.includes(filter))));
+    const matches = visibleOperations(session).filter(op => {
+      if (method && method !== op.method) return false;
+      const action = routeAction(op);
+      return !filter || op.path.toLowerCase().includes(filter) || op.scopeGroups.flat().some(scope => scope.includes(filter))
+        || (action && (action.group + "." + action.action).includes(filter));
+    });
     const operations = matches.slice(offset, offset + limit).map(op => ({
-      ...op, callable: supportsJsonCall(op), ...(details && { inputHint: tokenInputHint(op) }),
+      ...op, callable: supportsJsonCall(op), ...(details && { inputHint: tokenInputHint(op), action: routeAction(op) }),
     }));
     const next = offset + operations.length;
     return { operations, total: matches.length, nextOffset: next < matches.length ? next : null };

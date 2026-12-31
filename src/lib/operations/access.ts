@@ -6,9 +6,11 @@ type Guard = ({ permission: Permission } | { permissions: Permission[] }) & { op
 /** Literal guard options are also read by the route catalog. Each route still enforces its resource scope. */
 export const serverRead = { permission: "server:read" } satisfies Guard;
 export const serverStatusRead = { permission: "server:read", optionalTokenPermissions: ["command:read"] } satisfies Guard;
-export const serviceLogRead = serverStatusRead;
+// The service domain also checks command:read before reading a log. Include it in discovery and dispatch.
+export const serviceLogGrants = ["command:read"] satisfies Permission[];
+export const serviceLogRead = { permission: "server:read", optionalTokenPermissions: serviceLogGrants } satisfies Guard;
 export const diagnosisRead = {
-  permission: "server:read", optionalTokenPermissions: ["deploy:read", "notification:manage", "command:read"],
+  permission: "server:read", optionalTokenPermissions: ["deploy:read", "notification:manage", "command:read", "docker:manage"],
 } satisfies Guard;
 export const commandSubmit = { permission: "command:create", optionalTokenPermissions: ["command:execute"] } satisfies Guard;
 export const commandPreview = {

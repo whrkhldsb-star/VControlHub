@@ -1,8 +1,9 @@
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { TeamSession } from "@/lib/auth/team-scope";
 import { t, type Locale } from "@/lib/i18n/service-translations";
+import { RECENT_TASK_STATUSES } from "@/lib/operations/inputs";
+import { commandReceipt } from "@/lib/command/receipt";
 import { loadServerDisclosureGrants } from "./hosted-disclosure";
-import { RECENT_TASK_STATUSES } from "./hosted-platform-tools";
 
 export async function readRecentTasks(params: Record<string, unknown>, session: TeamSession) {
   const status = RECENT_TASK_STATUSES.find((value) => value === params.status);
@@ -49,10 +50,9 @@ export async function readCommandResult(params: Record<string, unknown>, session
   return {
     success: true,
     data: {
-      id: request.id,
-      status: request.status,
-      waitingForApproval: request.status === "PENDING_APPROVAL",
-      riskLevel: request.riskLevel,
+      ...commandReceipt(request),
+      origin: request.origin,
+      approvalReason: request.approvalReason,
       commandHidden: request.commandHidden,
       targets: targets.slice(0, 20),
       targetsTruncated: targets.length > 20,

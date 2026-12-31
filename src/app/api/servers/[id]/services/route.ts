@@ -4,6 +4,7 @@
  */
 import { z } from "zod";
 import { withApiRoute } from "@/lib/auth/api-guard";
+import { createCommandSchema } from "@/lib/command/schema";
 import { GENERAL_WRITE_LIMIT, REMOTE_ACTION_LIMIT } from "@/lib/http/rate-limit-presets";
 import { jsonResponse } from "@/lib/http/json-response";
 import { commandSubmit, serverRead } from "@/lib/operations/access";
@@ -15,6 +16,8 @@ export const dynamic = "force-dynamic";
 const serviceActionSchema = z.object({
   action: z.enum(SERVICE_ACTIONS),
   name: z.string().trim().min(1).max(256),
+  reason: createCommandSchema.shape.reason,
+  idempotencyKey: createCommandSchema.shape.idempotencyKey,
   // The answer to a 409 with `requiresConfirmation`: the person saw that this change is severe.
   acknowledgeRisk: z.boolean().optional(),
 });

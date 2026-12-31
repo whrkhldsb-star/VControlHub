@@ -9,8 +9,10 @@ import type { SessionPayload } from "@/lib/auth/session";
 import { isAppError } from "@/lib/errors";
 import { zodIssueDetails } from "@/lib/http/parse-search-params";
 import { requestParseParams } from "@/lib/http/zod-locale";
+import { apiCopy } from "@/lib/i18n/api-copy";
 import { t } from "@/lib/i18n/service-translations";
 import { createLogger } from "@/lib/logging";
+import { toolInputSchema } from "@/lib/operations/inputs";
 import { groupTools, resolveToolCall } from "@/lib/operations/tool-groups";
 import { apiTools, visibleOperations } from "./api-tools";
 import { commandTools } from "./command-tools";
@@ -30,10 +32,11 @@ export const MCP_PERMISSIONS: Permission[] = [
 ];
 
 /** Published once: the argument schema of each tool, without the draft marker some clients refuse. */
-const INPUT_SCHEMAS = new Map(MCP_TOOLS.map((tool) => {
-  const { $schema: _draft, ...schema } = z.toJSONSchema(tool.input, { io: "input" });
-  return [tool.name, schema];
-}));
+const INPUT_SCHEMAS = new Map(MCP_TOOLS.map((tool) => [tool.name, toolInputSchema(tool.input)]));
+
+function hasDomainGrants(tool: McpTool, session: SessionPayload) {
+  return !tool.additionalGrants || tool.additionalGrants.every(grant => session.permissions?.includes(grant));
+}
 
 /** What `tools/list` shows this token: only the tools it may call. */
 export function listTools(session: SessionPayload) {
@@ -41,8 +44,7 @@ export function listTools(session: SessionPayload) {
   const available = MCP_TOOLS.flatMap((tool) => {
     const granted = bearerSessionForOperation(session, tool.access);
     if (apiTools.includes(tool) && !operations.length) return [];
-    if (tool.name === "read_service_log" && !granted?.permissions?.includes("command:read")) return [];
-    return granted ? [{
+    return granted && hasDomainGrants(tool, granted) ? [{
       name: tool.name,
       description: tool.grantNote ? `${tool.description} ${tool.grantNote(granted)}` : tool.description,
       parameters: INPUT_SCHEMAS.get(tool.name)!,
@@ -50,7 +52,7 @@ export function listTools(session: SessionPayload) {
         ? { ...tool.annotations, readOnlyHint: true, destructiveHint: false } : tool.annotations,
     }] : [];
   });
-  return groupTools(available).map(({ name, members, description, parameters }) => {
+  return groupTools(available, "mcp").map(({ name, members, description, parameters }) => {
     const tools = available.filter(tool => members.includes(tool.name));
     const title = name[0]!.toUpperCase() + name.slice(1);
     return {
@@ -83,15 +85,15 @@ export type ToolCallAnswer = { result: Record<string, unknown> } | { error: Json
 export async function callTool(params: unknown, context: McpCallContext): Promise<ToolCallAnswer> {
   const call = callParams.safeParse(params, requestParseParams());
   if (!call.success) return { error: invalidParams(call.error) };
-  const resolved = resolveToolCall(call.data.name, call.data.arguments ?? {});
+  const resolved = resolveToolCall(call.data.name, call.data.arguments ?? {}, "mcp");
   if (!resolved) return { error: { code: JSON_RPC_ERROR.invalidParams, message: t("backend.mcp.invalidParams", { issues: "action, input" }) } };
-  const name = call.data.name === "commands" && resolved.name === "execute_command" ? "run_command" : resolved.name;
-  const tool = MCP_TOOLS.find((candidate) => candidate.name === name);
+  const tool = MCP_TOOLS.find((candidate) => candidate.name === resolved.name);
   if (!tool) return { error: { code: JSON_RPC_ERROR.invalidParams, message: t("backend.mcp.unknownTool", { name: call.data.name }) } };
   const session = bearerSessionForOperation(context.tokenSession, tool.access);
   if (!session) {
     return { result: toolFailure(t("backend.mcp.toolNotAllowed", { tool: tool.name, scopes: tool.access.required.join(", ") })) };
   }
+  if (!hasDomainGrants(tool, session)) return { result: toolFailure(apiCopy("apiCopy.insufficient.permissions.37e6815b")) };
   const input = tool.input.safeParse(resolved.args, requestParseParams());
   if (!input.success) return { error: invalidParams(input.error) };
   try {

@@ -5,6 +5,7 @@ import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { commandRead } from "@/lib/operations/access";
+import { commandReceipt } from "@/lib/command/receipt";
 
 export const dynamic = "force-dynamic";
 
@@ -26,7 +27,7 @@ export async function GET(
       if (!command) {
         throw new NotFoundError(apiCopy("apiCopy.not.found.e3ebaa16"));
       }
-      return jsonResponse({ command });
+      return jsonResponse({ command: { ...command, ...commandReceipt(command) } });
     },
   );
 }

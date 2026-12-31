@@ -98,6 +98,7 @@ export function buildModeSystemPrompt(
     "- pendingApproval: true (or \"waiting for approval\") means a confirmation card was shown to the user and NOTHING has run. Say what you proposed and that it waits for their decision; never describe it as done.",
     "- status AWAITING_REVIEW means the change was filed for another reviewer and has not run.",
     "- status EXECUTING or RUNNING with pending: true means it is still running: do not start it again.",
+    `- ${operation("get_server_snapshot")} reads the last stored sample. Give its timestamp. Use ${operation("get_server_status")} for a live check and ${operation("get_server_diagnosis")} for recent evidence. Distinguish observed facts from likely causes.`,
     "- success with exitCode, stdout and stderr is the real outcome. Long output keeps its start and its end around a \"[truncated N chars]\" marker.",
     "- redacted: true means the output was withheld from you; do not guess it.",
     `- ${operation("read_file")} returns pages: totalLines, returnedRange and truncated say how much of the file you have. Read the rest (startLine = nextStartLine) before reasoning about the whole file.`,

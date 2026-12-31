@@ -94,6 +94,9 @@ describe("GET /api/docs/openapi", () => {
     expect(paths["/docker/containers"].post[scopes]).toEqual([["docker:manage"], ["command:execute"]]);
     expect(paths["/docker/containers"].post["x-vcontrolhub-token-approval-mode"]).toBe("never");
     const hint = "x-vcontrolhub-token-input-hint";
+    expect(paths["/commands/preview"].post["x-vcontrolhub-action"]).toEqual({ group: "commands", action: "preview" });
+    expect(paths["/servers/{id}"].get["x-vcontrolhub-action"]).toEqual({ group: "servers", action: "status", freshness: "stored" });
+    expect(paths["/servers/monitor"].get["x-vcontrolhub-action"]).toEqual({ group: "servers", action: "probe", freshness: "monitor" });
     expect(paths["/commands/preview"].post[hint].body).toContain("command: string");
     expect(paths["/quick-services/{slug}"].patch[hint].params).toEqual(["slug"]);
     expect(paths["/quick-services/{slug}"].patch[hint].body).toContain('"start"');

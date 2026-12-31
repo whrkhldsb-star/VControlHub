@@ -61,8 +61,12 @@ export type ServiceLogDto = {
 
 /** The command filed for an action, as the page follows it. */
 export type ServiceActionFiled = {
+  id: string;
   commandId: string;
   status: string;
+  waitingForApproval: boolean;
+  finished: boolean;
+  replayed?: boolean;
   requiresApproval: boolean;
   riskLevel: string;
 };

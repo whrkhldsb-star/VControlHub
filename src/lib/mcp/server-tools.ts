@@ -1,32 +1,11 @@
-/**
- * `list_servers` and `get_server_status`: the servers page's inventory query under the token's customer, plus the
- * newest stored metrics. Nothing here probes a host: a reading is what the hub last sampled, with its time.
- */
+/** Only an explicit probe asks the monitor for a current reading. Inventory, status and diagnosis use stored evidence. */
 import { z } from "zod";
-import type { TeamSession } from "@/lib/auth/team-scope";
-import { serverStatusSummary, serverSummaries } from "@/lib/operations/server-inventory";
-import { bearerAccess, serverRead, serverStatusRead } from "@/lib/operations/access";
-import { NotFoundError, ValidationError } from "@/lib/errors";
+import { ForbiddenError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
-import { getServerInventory } from "@/lib/server/inventory";
+import { bearerAccess, diagnosisRead, serverRead, serverStatusRead } from "@/lib/operations/access";
+import { diagnosisInput, serverInput } from "@/lib/operations/inputs";
+import { findServer, readInventory, serverStatusSummary, serverSummaries } from "@/lib/operations/server-inventory";
 import { defineTool } from "./tool-types";
-
-/** Inventory pages read per call (12 servers each): far above a fleet one person runs, and bounded. */
-const MAX_INVENTORY_PAGES = 25;
-
-type InventoryServer = Awaited<ReturnType<typeof getServerInventory>>["servers"][number];
-
-/** Every inventory page for this filter, as the servers page counts and orders them. */
-async function readInventory(session: TeamSession, filter: Record<string, unknown>) {
-  const servers: InventoryServer[] = [];
-  for (let page = 1; page <= MAX_INVENTORY_PAGES; page++) {
-    const result = await getServerInventory(session, { ...filter, page });
-    servers.push(...result.servers);
-    const pages = Math.ceil(result.stats.matching / result.pageSize);
-    if (page >= pages) return { servers, total: result.stats.matching, complete: true };
-  }
-  return { servers, total: servers.length, complete: false };
-}
 
 const listServersInput = z.object({
   query: z.string().trim().min(1).max(200).optional()
@@ -56,34 +35,13 @@ const listServers = defineTool({
   },
 });
 
-/** The one of `candidates` named `reference`: exactly, else regardless of case; refused when none or several fit. */
-export function pickNamedServer<T extends { id: string; name: string }>(candidates: readonly T[], reference: string): T {
-  const exact = candidates.filter((server) => server.name === reference);
-  const matches = exact.length ? exact : candidates.filter((server) => server.name.toLowerCase() === reference.toLowerCase());
-  if (matches.length > 1) {
-    throw new ValidationError(t("backend.mcp.serverAmbiguous", { count: matches.length, server: reference, ids: matches.map((server) => server.id).join(", ") }));
-  }
-  if (!matches[0]) throw new NotFoundError(t("backend.mcp.serverNotFound", { server: reference }));
-  return matches[0];
-}
-
-/** The one server `reference` names: an id, else an exact name (case-sensitive first), under the read scope. */
-export async function findServer(session: TeamSession, reference: string) {
-  const byId = await getServerInventory(session, { serverId: reference });
-  if (byId.servers[0]?.id === reference) return byId.servers[0];
-  const { servers } = await readInventory(session, { query: reference });
-  return pickNamedServer(servers, reference);
-}
-
 const getServerStatus = defineTool({
   name: "get_server_status",
   description: [
     "Read a server's last stored sample, timestamps, uptime, connectivity, watched services and up to three visible recent commands.",
     "Use services for live service state and commands with action result for command output.",
   ].join(" "),
-  input: z.object({
-    server: z.string().trim().min(1).max(200).describe("The server's id, or its exact name as servers (list) shows it."),
-  }).strict(),
+  input: serverInput,
   access: bearerAccess(serverStatusRead, true),
   annotations: { title: "Get server status", readOnlyHint: true, openWorldHint: false },
   async run(input, session, context) {
@@ -92,4 +50,30 @@ const getServerStatus = defineTool({
   },
 });
 
-export const serverTools = [listServers, getServerStatus];
+const probeServer = defineTool({
+  name: "probe_server",
+  description: "Request a current reading from the server monitor. The monitor may reuse the last 30 seconds of readings. Check the reported times.",
+  input: serverInput,
+  access: bearerAccess(serverRead, true),
+  annotations: { title: "Probe a server", readOnlyHint: true, openWorldHint: false },
+  async run(input, session, context) {
+    if (!context.callApi) throw new ForbiddenError(t("backend.mcp.operationUnavailable"));
+    const server = await findServer(session, input.server);
+    return context.callApi({ method: "GET", path: "/api/servers/monitor", query: { serverId: server.id } });
+  },
+});
+
+const diagnoseServer = defineTool({
+  name: "get_server_diagnosis",
+  description: "Review a server's recent evidence within a time window. Deployment, incident, command and container evidence depends on access. Time proximity alone does not establish a cause.",
+  input: diagnosisInput,
+  access: bearerAccess(diagnosisRead, true),
+  annotations: { title: "Diagnose a server", readOnlyHint: true, openWorldHint: false },
+  async run(input, session) {
+    const server = await findServer(session, input.server);
+    const { getServerDiagnosis } = await import("@/lib/server/diagnosis");
+    return getServerDiagnosis(session, server.id, input.hours);
+  },
+});
+
+export const serverTools = [listServers, getServerStatus, probeServer, diagnoseServer];

@@ -1804,7 +1804,7 @@ claude mcp add --transport http vcontrolhub https://<平台地址>/api/mcp --hea
 | --- | --- | --- |
 | `servers.list`、`servers.status` | `server:read` | 列出可见服务器或按 ID、准确名称读取单台状态。包括最近采样、管理通道、关注的服务和可见的最近命令 |
 | `servers.probe` | `server:read` | 用 `server` 指定目标，请求监控接口检查。30 秒内的请求可共享同一读数 |
-| `servers.diagnosis` | `server:read` | 指定 `server` 和可选的 `hours`（1 至 168，默认 24）。部署、事件、命令记录分别需要 `deploy:read`、`notification:manage`、`command:read` |
+| `servers.diagnosis` | `server:read` | 指定 `server` 和可选的 `hours`（1 至 168，默认 24）。部署、事件、命令记录分别需要 `deploy:read`、`notification:manage`、`command:read`。有 `docker:manage` 时还会显示已记录的托管容器状态，读取时无需实时 SSH 探测 |
 | `services.list`、`services.log` | `server:read`，日志另需 `command:read` | 查询最多 300 项服务，或读取一个服务的脱敏日志，每部分最多 200 行 |
 | `services.change` | `command:create`，可加 `command:execute` | 按服务页规则生成命令。把 `start`、`stop`、`restart`、`enable` 或 `disable` 放进 `input.action`，同时提供 `server` 和 `service` |
 | `commands.preview` | `command:create`，可加 `command:execute` | 指定 `servers` 和 `command`，预览目标、风险、审批策略和分批安排。仅返回预览 |
@@ -1840,7 +1840,7 @@ Linux 服务器用登录 shell 执行命令。Windows 服务器通过 Agent 执�
 {"name":"commands","arguments":{"action":"preview","input":{"servers":["web-1","web-2"],"command":"uptime","canaryFirst":true,"maxConcurrency":2,"stopOnFailure":true}}}
 ```
 
-提交命令或变更服务时可加唯一的 `idempotencyKey`。如果连接中断，按原参数和同一个键重试，可取回同一条申请的回执。收到 `waitingForApproval: true` 时，打开返回的 `url` 处理审批，然后用 `commands.result` 查询结果。
+提交命令或变更服务时可加唯一的 `idempotencyKey`。如果连接中断，按原参数和同一个键重试，可取回同一条申请的回执，返回的 `replayed: true` 表示复用了已有申请。收到 `waitingForApproval: true` 时，打开返回的 `url` 处理审批，然后用 `commands.result` 查询结果。`finished: true` 表示处理已经结束，具体结果见 `status`。
 
 命令在审批中心显示来源“API”、申请人及令牌名称和前后缀。命令详情和证据链保留提交时的标识，`command.submit`、`command.cancel` 审计还包含令牌 ID。已撤销、已过期或账号已停用的令牌仍被使用时，平台返回 401，并记录拒绝原因和来源地址，每个令牌每小时最多一条。令牌签发和撤销审计也记录审批方式。
 
