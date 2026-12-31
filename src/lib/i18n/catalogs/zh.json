@@ -6551,7 +6551,7 @@
   "serverOverviewDetails.diagnosis.atPeak": "CPU 峰值出现在 {at}，当时负载 {load}，进程数 {processes}，TCP 连接数 {connections}。",
   "serverOverviewDetails.diagnosis.noSamples": "近 24 小时没有监控样本。",
   "serverOverviewDetails.diagnosis.daily": "过去 7 天 CPU 均值与峰值",
-  "serverOverviewDetails.diagnosis.evidence": "同期部署、告警与命令（{count}）",
+  "serverOverviewDetails.diagnosis.evidence": "同期部署、告警与命令",
   "serverOverviewDetails.diagnosis.deploy": "部署",
   "serverOverviewDetails.diagnosis.beforePeak": "CPU 峰值前 {minutes} 分钟下发到本机的部署",
   "serverOverviewDetails.diagnosis.justBeforePeak": "CPU 峰值前不到 1 分钟下发到本机的部署",

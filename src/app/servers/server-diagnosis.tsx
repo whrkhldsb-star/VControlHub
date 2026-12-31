@@ -83,7 +83,7 @@ function DiagnosisEvidence({ data }: { data: ServerDiagnosis }) {
         </Disclosure>
       )}
       {evidence.length > 0 && (
-        <Disclosure title={t("serverOverviewDetails.diagnosis.evidence", { count: evidence.length })}>
+        <Disclosure title={t("serverOverviewDetails.diagnosis.evidence")} count={evidence.length}>
           <ul className="space-y-1">
             {evidence.map(item => (
               <li key={item.href} className="flex flex-wrap items-center justify-between gap-1 text-xs">

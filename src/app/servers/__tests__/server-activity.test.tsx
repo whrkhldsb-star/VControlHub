@@ -19,7 +19,7 @@ describe("ServerActivity", () => {
     expect(api.get).not.toHaveBeenCalled();
     await userEvent.click(screen.getByText("近 24 小时诊断"));
     expect(await screen.findByText("前 24 小时 22%")).toBeVisible();
-    await userEvent.click(screen.getByText("同期部署、告警与命令（1）"));
+    await userEvent.click(screen.getByRole("heading", { name: "同期部署、告警与命令 1" }));
     expect(screen.getByRole("link", { name: "部署" }).getAttribute("href")).toContain("dep");
     vi.mocked(api.get).mockClear();
   });
