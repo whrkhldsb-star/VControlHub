@@ -1136,7 +1136,7 @@ model PlaybookRun {
 }
 
 model MetricSnapshot {
-  id              String   @id @default(cuid())
+  id              String    @id @default(cuid())
   serverId        String
   /**
    * Denormalized from Server.teamId at write time for cheap team-scoped queries.
@@ -1148,11 +1148,13 @@ model MetricSnapshot {
   cpuUsage        Float?
   memUsage        Float?
   diskUsage       Float? // max disk usage percent across mounts
-  isOnline        Boolean  @default(true)
-  createdAt       DateTime @default(now())
+  isOnline        Boolean   @default(true)
+  createdAt       DateTime  @default(now())
   /// Sampler cadence this row was taken at: how long the sample speaks for its
   /// host in uptime coverage, the status board's history and failure runs.
   intervalSeconds Int
+  /// When the agent measurement or availability probe was made. Null for historical or undated readings.
+  observedAt      DateTime?
   /// Hub-to-node TCP probe for this sample: "ok", "failed", or null when no
   /// probe ran (a fresh Agent report skips it).
   probeStatus     String?
@@ -1589,27 +1591,27 @@ model OffsiteBackupPendingDeletion {
 // existing backup-job-worker picks up and runs locally via
 // runExistingBackupRecord. No serverIds — backups are host-local.
 model BackupSchedule {
-  id             String    @id @default(cuid())
-  name           String
-  cronExpression String
+  id               String    @id @default(cuid())
+  name             String
+  cronExpression   String
   // "DATABASE" | "FILES" | "FULL" — validated at the service layer via isBackupType
-  backupType     String
-  note           String?
+  backupType       String
+  note             String?
   // Optional: auto-prune backups of this type older than N days after each
   // successful run. null = no auto-retention (operator runs retention manually).
-  retentionDays  Int?
+  retentionDays    Int?
   // Queue a read-only verification or isolated import with each successful scheduled backup.
-  drillAfterBackup Boolean @default(false)
+  drillAfterBackup Boolean   @default(false)
   // "ACTIVE" | "PAUSED" | "DISABLED" — plain string (not enum) to mirror
   // BackupRecord.status convention and avoid enum migration churn.
-  status         String    @default("ACTIVE")
-  createdById    String?
-  lastRunAt      DateTime?
-  nextRunAt      DateTime?
-  lastResult     String?
-  runCount       Int       @default(0)
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  status           String    @default("ACTIVE")
+  createdById      String?
+  lastRunAt        DateTime?
+  nextRunAt        DateTime?
+  lastResult       String?
+  runCount         Int       @default(0)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
 
   creator User? @relation(fields: [createdById], references: [id], onDelete: SetNull)
 
@@ -1709,21 +1711,23 @@ model VpsBackupRecord {
 }
 
 model DeploymentRun {
-  id               String    @id @default(cuid())
-  idempotencyKey   String?   @unique
-  templateId       String
-  commandRequestId String?
-  snapshotId       String?   @unique
-  rollbackOfRunId  String?
-  status           String    @default("PENDING")
-  variables        Json
-  renderedCommand  String
-  serverIds        String[]
-  createdBy        String?
-  createdAt        DateTime  @default(now())
-  updatedAt        DateTime  @updatedAt
-  completedAt      DateTime?
-  errorMessage     String?
+  id                  String    @id @default(cuid())
+  idempotencyKey      String?   @unique
+  /// Immutable binding to the requested preview, dispatch order, rollout and self-approval before queueing.
+  dispatchFingerprint String?
+  templateId          String
+  commandRequestId    String?
+  snapshotId          String?   @unique
+  rollbackOfRunId     String?
+  status              String    @default("PENDING")
+  variables           Json
+  renderedCommand     String
+  serverIds           String[]
+  createdBy           String?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+  completedAt         DateTime?
+  errorMessage        String?
 
   template         CommandTemplate         @relation(fields: [templateId], references: [id], onDelete: Cascade)
   commandRequest   CommandRequest?         @relation(fields: [commandRequestId], references: [id], onDelete: SetNull)
