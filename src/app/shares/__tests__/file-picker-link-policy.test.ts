@@ -10,7 +10,7 @@ const tree = vi.hoisted(() => ({
 }));
 import {
   DEFAULT_SHARE_POLICY, SHARE_PICKER_DEFAULT_EXPIRY_HOURS, sharePolicyPayload,
-} from "@/app/shares/share-policy-fields";
+} from "@/components/storage/share-policy-fields";
 
 const source = (relative: string) => readFileSync(path.join(process.cwd(), relative), "utf8");
 

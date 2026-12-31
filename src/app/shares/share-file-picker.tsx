@@ -20,7 +20,7 @@ import { getErrorMessage } from "@/lib/http/error-message";
 import { KnownErrorNotice } from "@/components/known-error-notice";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
-import { DEFAULT_SHARE_POLICY, SharePolicyFields, sharePolicyPayload, type SharePolicyDraft } from "./share-policy-fields";
+import { DEFAULT_SHARE_POLICY, SharePolicyFields, sharePolicyPayload, type SharePolicyDraft } from "@/components/storage/share-policy-fields";
 interface StorageNode {
   id: string;
   name: string;

@@ -16,7 +16,7 @@ import { UI_INPUT } from "@/lib/ui/classes";
 import { announceShareChange } from "@/components/storage/use-share-results";
 import { shareDownloadLimitReached } from "@/lib/share-link/download-accounting";
 
-import { SHARE_EXPIRY_CHOICES, SHARE_MAX_EXPIRY_HOURS, ShareDownloadLimit, validDownloadLimit, type ShareExpiryChoice } from "./share-policy-fields";
+import { SHARE_EXPIRY_CHOICES, SHARE_MAX_EXPIRY_HOURS, ShareDownloadLimit, validDownloadLimit, type ShareExpiryChoice } from "@/components/storage/share-policy-fields";
 
 export type EditableShare = {
   id: string;

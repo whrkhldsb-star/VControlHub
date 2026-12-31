@@ -26,7 +26,7 @@ import { useI18n } from "@/lib/i18n/use-locale";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { useSessionGate } from "@/lib/auth/session-context";
 import { ApiError } from "@/lib/http/api-client-error";
-import { ShareDialog } from "./file-sharing-dialogs";
+import { ShareDialog } from "@/components/storage/file-sharing-dialogs";
 import { FilePreferencesDialog } from "./file-preferences-dialog";
 import { containingFolderPath } from "@/lib/files/file-links";
 import { FolderBrowser } from "./folder-destination-picker";

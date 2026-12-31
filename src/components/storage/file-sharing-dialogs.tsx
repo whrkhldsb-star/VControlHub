@@ -11,8 +11,8 @@ import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { useCopyFeedback } from "@/lib/hooks/use-copy-feedback";
 import { QUICK_SHARE_DEFAULT_EXPIRY_HOURS, SHARE_BATCH_MAX } from "@/lib/share-link/policy";
-import type { FileActionTarget } from "./file-actions";
 
+type ShareTarget = { id: string; name: string; entryType: "FILE" | "DIRECTORY" };
 type CreatedShare = { name: string; url: string };
 
 /**
@@ -20,7 +20,7 @@ type CreatedShare = { name: string; url: string };
  * files: asked for in one request, so nothing is created when one of them
  * cannot be shared.
  */
-export function ShareDialog({ targets, onClose }: { targets: FileActionTarget[]; onClose: () => void }) {
+export function ShareDialog({ targets, onClose }: { targets: ShareTarget[]; onClose: () => void }) {
   const { t } = useI18n();
   const { run, busyKey, error } = useAsyncAction();
   const busy = busyKey !== null;

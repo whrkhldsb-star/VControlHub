@@ -9,7 +9,7 @@ import { useCopyFeedback } from "@/lib/hooks/use-copy-feedback";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { ActionButton } from "@/components/action-button";
 import { useShareResults, type CreatedLink, type ShareValidity } from "@/components/storage/use-share-results";
-import { DEFAULT_SHARE_POLICY, SharePolicyFields, sharePolicyPayload } from "./share-policy-fields";
+import { DEFAULT_SHARE_POLICY, SharePolicyFields, sharePolicyPayload } from "@/components/storage/share-policy-fields";
 import { Notice } from "@/components/ui-primitives";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
