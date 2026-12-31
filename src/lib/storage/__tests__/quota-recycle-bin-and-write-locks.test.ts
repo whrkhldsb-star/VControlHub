@@ -107,22 +107,13 @@ describe("quota recycle bin and write locks", () => {
     expect(restoreDenied.allowed).toBe(false);
   });
 
-  it("S3-P2-1 + S3-P2-2 + S4-P2-1/2/3: single-connection write locks, terminal tick job metadata, and resilient PWA SW/offline page", async () => {
+  it("checks single-connection write locks and the bounded offline cache", async () => {
     const webdavHandler = await readFile(path.resolve("src/lib/webdav/handler.ts"), "utf8");
     expect(webdavHandler).toContain("await lockStorageWriteAccess(");
 
     const resumableUpload = await readFile(path.resolve("src/lib/storage/resumable-upload.ts"), "utf8");
     expect(resumableUpload).toContain("await lockStorageWriteAccess(");
     expect(resumableUpload).not.toContain("lockStorageFileOverwrite");
-
-    const backupWorker = await readFile(path.resolve("src/lib/backup/vps-backup-schedule-worker.ts"), "utf8");
-    expect(backupWorker).toContain("defineSweep({");
-    expect(backupWorker).toContain("const dispatched = await dispatchDueVpsBackupSchedules(signal)");
-    expect(backupWorker).toContain("return { dispatched }");
-    const runner = await readFile(path.resolve("src/lib/job/runner.ts"), "utf8");
-    expect(runner).toContain("attempts: 1, maxAttempts: 1");
-    expect(runner).toContain("startedAt, workerHeartbeatAt: startedAt");
-    expect(runner).toContain("completeJob(id, workerId, outcome.result, attempts)");
 
     const sw = await readFile(path.resolve("public/sw.js"), "utf8");
     expect(sw).toContain("key !== SHELL_CACHE");

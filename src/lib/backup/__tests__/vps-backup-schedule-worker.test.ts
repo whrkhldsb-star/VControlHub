@@ -60,14 +60,15 @@ it("keeps the advisory lock from the live tick check through fenced settlement a
     data: expect.objectContaining({ status: "FAILED", completedAt: now }),
   });
   const { workerId } = io.create.mock.calls[0]![0].data;
-  expect(io.create).toHaveBeenCalledWith({ data: expect.objectContaining({
+  expect(io.create).toHaveBeenCalledExactlyOnceWith({ data: expect.objectContaining({
     type, workerId, status: "RUNNING", attempts: 1, maxAttempts: 1, startedAt: now,
-    leaseExpiresAt: new Date(now.getTime() + 120_000),
+    workerHeartbeatAt: now, leaseExpiresAt: new Date(now.getTime() + 120_000),
   }) });
   expect(io.heartbeatJob).toHaveBeenCalledWith("tick", workerId, expect.objectContaining({ attempts: 1, leaseMs: 120_000 }));
   expect(io.dispatch).toHaveBeenCalledAfter(io.heartbeatJob);
-  expect(io.resume).toHaveBeenCalledWith(expect.any(AbortSignal));
-  expect(io.completeJob).toHaveBeenCalledWith("tick", workerId, { dispatched: 3 }, 1);
+  expect(io.dispatch).toHaveBeenCalledExactlyOnceWith(expect.any(AbortSignal));
+  expect(io.resume).toHaveBeenCalledWith(io.dispatch.mock.calls[0]![0]);
+  expect(io.completeJob).toHaveBeenCalledExactlyOnceWith("tick", workerId, { dispatched: 3 }, 1);
   expect(io.pruneCompletedJobsByType).toHaveBeenCalledWith({ type, keepLatest: 50 });
   expect(io.pruneCompletedJobsByType).toHaveBeenCalledAfter(io.completeJob);
   expect(io.release).toHaveBeenCalledAfter(io.pruneCompletedJobsByType);
