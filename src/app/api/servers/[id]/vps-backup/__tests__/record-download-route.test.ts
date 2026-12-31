@@ -96,7 +96,8 @@ describe("GET /api/servers/[id]/vps-backup/records/[recordId]/download", () => {
     const config = { enabled: true, provider: "s3", endpoint: "https://backup.example", region: "us-east-1", bucket: "backup",
       accessKeyId: "key", secretAccessKey: "secret", fetchImpl: vi.fn() };
     mocks.recordFindFirst.mockResolvedValue({
-      localPath: null, backupType: "FULL", status: "COMPLETED", checksumSha256, offsiteKey: "rec_1.tar.gz",
+      // The local path exists but its length no longer matches the backup.
+      localPath: "full.tar.gz", fileSize: "7", backupType: "FULL", status: "COMPLETED", checksumSha256, offsiteKey: "rec_1.tar.gz",
       offsiteDestination: JSON.stringify([config.provider, config.endpoint, config.region, config.bucket]),
       offsiteVersionId, offsiteSize: "7", offsiteUploadedAt: new Date("2026-01-01T00:00:01Z"),
     });
@@ -117,6 +118,7 @@ describe("GET /api/servers/[id]/vps-backup/records/[recordId]/download", () => {
     config.fetchImpl.mockResolvedValueOnce(new Response("archive", { headers: { ...original, "x-amz-version-id": "null" } }));
     const response = await get();
     expect(response.status).toBe(200);
+    expect(response.headers.get("x-vch-backup-source")).toBe("offsite");
     expect(await response.text()).toBe("archive");
   });
 

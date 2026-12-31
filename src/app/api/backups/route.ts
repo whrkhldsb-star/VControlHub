@@ -4,6 +4,8 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 import { z } from "zod";
 
 import { withApiRoute } from "@/lib/auth/api-guard";
+import { sessionHasPermission } from "@/lib/auth/authorization";
+import { listRecoveryPoints } from "@/lib/backup/recovery-points";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { listBackupRecords, listCompletedBackupOptions, runBackupRecord } from "@/lib/backup/service";
 import { enqueueBackupCreation } from "@/lib/backup/manual-jobs";
@@ -15,7 +17,7 @@ import { buildContentDisposition } from "@/lib/http/content-disposition";
 import { nodeStreamToWeb } from "@/lib/http/node-to-web-stream";
 import { deleteBackupRecord, openBackupArtifact } from "@/lib/backup/record-actions";
 
-import { BusinessError } from "@/lib/errors";
+import { BusinessError, ForbiddenError } from "@/lib/errors";
 import { serverT } from "@/lib/i18n/server-locale";
 import { publishOperationTasksUpdated } from "@/lib/notification/operation-task-events";
 import { auditUserAction } from "@/lib/auth/audit-log";
@@ -29,6 +31,15 @@ export async function GET(request: Request) {
   // `?download=<id>`: the artifact of one completed backup. A backup holds the database and the
   // files it was made of, so it is for those who may restore one, not for every reader of the list.
   if (new URL(request.url).searchParams.has("download")) return downloadBackup(request);
+  if (new URL(request.url).searchParams.get("view") === "recovery") {
+    return withApiRoute(request, {
+      permission: "backup:read", optionalTokenPermissions: ["server:read"], rateLimit: GENERAL_READ_LIMIT,
+    }, async ({ session }) => {
+      if (!sessionHasPermission(session, "server:read")) throw new ForbiddenError();
+      const { page } = parseSearchParams(request, z.object({ page: z.coerce.number().int().min(1).max(1_000_000).default(1) }));
+      return jsonResponse(await listRecoveryPoints(session, page, request.signal));
+    });
+  }
   return withApiRoute(request, { permission: "backup:read" }, async ({ session }) => {
     if (new URL(request.url).searchParams.get("view") === "completed") {
       const { after } = parseSearchParams(request, z.object({ after: z.string().trim().min(1).max(128).optional() }));

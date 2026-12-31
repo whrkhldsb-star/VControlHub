@@ -44,7 +44,7 @@ export async function openVpsBackupDownload(serverId: string, recordId: string) 
   const record = await prisma.vpsBackupRecord.findFirst({
     where: { id: recordId, serverId },
     select: {
-      localPath: true, backupType: true, status: true, checksumSha256: true,
+      localPath: true, fileSize: true, backupType: true, status: true, checksumSha256: true,
       offsiteKey: true, offsiteDestination: true, offsiteVersionId: true, offsiteSize: true, offsiteUploadedAt: true,
       offsiteEtag: true, offsiteModifiedAt: true,
     },
@@ -57,10 +57,13 @@ export async function openVpsBackupDownload(serverId: string, recordId: string) 
 
   const filename = `${record.backupType}-${recordId}.${vpsBackupArtifactExtension(record.backupType)}`;
   if (record.localPath) {
-    const absPath = resolveVpsBackupFilePath(record.localPath);
     try {
-      const file = await open(absPath, "r");
+      const file = await open(resolveVpsBackupFilePath(record.localPath), "r");
       const stat = await file.stat().catch(async error => { await file.close(); throw error; });
+      if (!stat.isFile() || (record.fileSize != null && record.fileSize !== String(stat.size))) {
+        await file.close();
+        throw new Error("Local VPS backup does not match its recorded size");
+      }
       // A cancelled download must release the file descriptor.
       return { body: nodeStreamToWeb(file.createReadStream()), filename, size: stat.size, offsite: false };
     } catch (error) {

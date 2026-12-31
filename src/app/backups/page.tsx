@@ -13,6 +13,7 @@ import { BackupsAutoRefresh } from "./backups-auto-refresh";
 import { isActiveBackupStatus } from "./backup-status";
 import { CreateBackupForm } from "./create-backup-form";
 import { ScheduleBackupForm } from "./schedule-backup-form";
+import { ServerRecoveryPoints } from "./server-recovery-points";
 import { RestoreBackupButton } from "./restore-backup-button";
 import { RetentionButton } from "./retention-button";
 import { RetryBackupRecordButton } from "./retry-backup-record-button";
@@ -290,6 +291,7 @@ export default async function BackupsPage({ searchParams }: { searchParams?: Pro
         </Disclosure>
       )}
 
+      {canReadServers && <ServerRecoveryPoints key={session.currentTeamId ?? ""} />}
       {canCreate && <OffsitePanel t={t} locale={locale} state={offsiteState} canManageSettings={canManageSettings} failures={offsiteFailures} />}
 
       {canCreate && (

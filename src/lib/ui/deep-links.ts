@@ -57,8 +57,9 @@ export function serverServicesHref(serverId: string): string {
 }
 
 /** The server inventory with this server's details open. */
-export function serverDetailsHref(serverId: string): string {
-  return `/servers?serverId=${encodeURIComponent(serverId)}`;
+export function serverDetailsHref(serverId: string, backupRecordId?: string): string {
+  const backup = backupRecordId ? "#vps-backup-record-" + encodeURIComponent(backupRecordId) : "";
+  return `/servers?serverId=${encodeURIComponent(serverId)}${backup}`;
 }
 
 /** A new assistant conversation pinned to this server, its first question already typed. */

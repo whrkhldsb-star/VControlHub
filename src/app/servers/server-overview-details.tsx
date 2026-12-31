@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 
 import { useI18n } from "@/lib/i18n/use-locale";
 import { folderHref } from "@/lib/ui/deep-links";
@@ -19,6 +19,7 @@ import type { ServerSyncTargetAuth } from "@/lib/sync/target-auth";
 import { ServerBillingRows } from "./server-billing-rows";
 import { ServerAgentReinstall } from "./server-agent-reinstall";
 import { ServerSetupStatus } from "./server-setup-status";
+import { ServerDiagnosisPanel } from "./server-diagnosis";
 import { ServerActivity } from "./server-activity";
 import { ServerLatestCommands, ServerStateSection } from "./server-state-section";
 import { formatDateTime } from "@/lib/datetime/format";
@@ -208,6 +209,17 @@ export function ServerOverviewDetails({
   const { t, locale } = useI18n();
   const backupPanel = useRef<HTMLDetailsElement>(null);
   const openRecord = useRef<(id: string) => void>(null);
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const prefix = "#vps-backup-record-";
+    if (url.searchParams.get("serverId") !== server.id || !url.hash.startsWith(prefix) || !backupPanel.current) return;
+    const record = url.hash.slice(prefix.length);
+    if (!record) return;
+    try {
+      openRecord.current?.(decodeURIComponent(record));
+      backupPanel.current.open = true;
+    } catch { /* An invalid fragment leaves the normal history in place. */ }
+  }, [server.id]);
   const directGatewayAdvice = getDirectGatewayRepairAdvice(t, {
     directGateway: server.directGateway ?? null,
     serverEnabled: server.enabled,
@@ -239,6 +251,7 @@ export function ServerOverviewDetails({
 
       <ServerStateSection server={server} diagnosticRun={diagnosticRun} onRunRealtimeDiagnostics={onRunRealtimeDiagnostics} />
 
+      <ServerDiagnosisPanel serverId={server.id} />
       <ServerActivity serverId={server.id} onOpenBackup={id => {
         if (backupPanel.current) backupPanel.current.open = true;
         openRecord.current?.(id);

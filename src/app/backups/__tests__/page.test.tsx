@@ -6,6 +6,7 @@ import { api } from "@/lib/http/api-client";
 import { APP_TIME_ZONE, zonedDateTimeToDate } from "@/lib/datetime/time-zone";
 import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { MigrationWizardPanel } from "../migration-wizard-panel";
+import { ServerRecoveryPoints } from "../server-recovery-points";
 
 const { loadOffsiteConfigMock, coverageMock, refresh } = vi.hoisted(() => ({
   refresh: vi.fn(),
@@ -129,6 +130,20 @@ describe("BackupsPage", () => {
     loadOffsiteConfigMock.mockResolvedValue(null);
     coverageMock.mockReset();
     coverageMock.mockResolvedValue({ uncovered: [], fullOnly: [] });
+  });
+
+  it("checks recovery points on expansion and links the selected server to the exact record", async () => {
+    const get = vi.spyOn(api, "get").mockResolvedValueOnce({ rows: [
+      { id: "s/1", name: "Order DB", point: { recordId: "b/2", source: "local", size: "4096", backupType: "mysql", finished: "2026-05-22T10:20:00Z" } },
+    ], hasMore: true }).mockResolvedValueOnce({ rows: [{ id: "s2", name: "Offline", incomplete: true }], hasMore: false });
+    render(<ServerRecoveryPoints />);
+    expect(get).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("服务器最近可用恢复点"));
+    expect(await screen.findByRole("link", { name: "Order DB" })).toHaveAttribute("href", "/servers?serverId=s%2F1#vps-backup-record-b%2F2");
+    fireEvent.click(screen.getByRole("button", { name: "下一页" }));
+    expect(await screen.findByText("部分副本未能核实，请稍后刷新。")).toBeInTheDocument();
+    expect(get).toHaveBeenLastCalledWith("/api/backups?view=recovery&page=2", expect.anything());
+    get.mockRestore();
   });
 
   it("requires a new export choice when a refresh drops the selected later page", async () => {

@@ -7,6 +7,7 @@ const { mocks } = vi.hoisted(() => ({
     createBackupRecord: vi.fn(),
     enqueueJob: vi.fn(),
     listBackupRecords: vi.fn(),
+    listRecoveryPoints: vi.fn(),
     auditUserAction: vi.fn(),
   },
 }));
@@ -14,6 +15,7 @@ const { mocks } = vi.hoisted(() => ({
 const tx = vi.hoisted(() => ({ $executeRaw: vi.fn(), backupRecord: { updateMany: vi.fn(async () => ({ count: 1 })), findFirst: vi.fn(async () => null) } }));
 vi.mock("@/lib/db", () => ({ prisma: { $transaction: (work: (db: unknown) => unknown) => work(tx) } }));
 vi.mock("@/lib/auth/require-api-permission", () => ({ requireApiPermission: mocks.requireApiPermission }));
+vi.mock("@/lib/backup/recovery-points", () => ({ listRecoveryPoints: mocks.listRecoveryPoints }));
 vi.mock("@/lib/backup/service", () => ({
   runBackupRecord: mocks.runBackupRecord,
   createBackupRecord: mocks.createBackupRecord,
@@ -41,6 +43,20 @@ describe("/api/backups", () => {
     const res = await route.GET(new Request("http://local/api/backups"));
     expect(res.status).toBe(403);
     expect(mocks.listBackupRecords).not.toHaveBeenCalled();
+  });
+
+  it("requires server read access as well for recovery points and validates the selected page", async () => {
+    const get = (page: number) => route.GET(new Request("http://local/api/backups?view=recovery&page=" + page));
+    const session = { userId: "u1", roles: ["admin"], permissions: ["backup:read"] };
+    mocks.requireApiPermission.mockResolvedValue({ session });
+    expect((await get(1)).status).toBe(403);
+    expect(mocks.requireApiPermission).toHaveBeenCalledWith("backup:read");
+    session.permissions.push("server:read");
+    expect((await get(0)).status).toBe(400);
+    expect(mocks.listRecoveryPoints).not.toHaveBeenCalled();
+    mocks.listRecoveryPoints.mockResolvedValue({ rows: [], hasMore: false });
+    expect((await get(2)).status).toBe(200);
+    expect(mocks.listRecoveryPoints).toHaveBeenCalledWith(session, 2, expect.anything());
   });
 
   it("queues backup creation as a durable background job by default", async () => {
