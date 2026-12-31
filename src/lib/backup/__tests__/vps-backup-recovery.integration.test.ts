@@ -66,7 +66,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("VPS archive
     const child = await prisma.vpsBackupRecord.findUniqueOrThrow({ where: { id: results[0]!.recordId } });
     const jobs = await prisma.job.findMany({ where: { targetServerId: serverId } });
     expect(jobs).toMatchObject([{ id: child.jobId, payload: { recordId: child.id, retryOf: failed.id, paths: ["/etc"] } }]);
-    const settle = async (status: string) => prisma.$transaction([
+    const settle = async (status: "RUNNING" | "FAILED") => prisma.$transaction([
       prisma.vpsBackupRecord.update({ where: { id: child.id }, data: { status } }),
       prisma.job.update({ where: { id: child.jobId! }, data: { status } }),
     ]);
