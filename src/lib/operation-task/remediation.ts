@@ -4,6 +4,7 @@ import { alertThresholdCrossed } from "@/lib/alert/operator";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { activeCustomerTeamWhere, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
+import { jobVisibilityWhere } from "@/lib/job/visibility";
 
 const triggerSchema = z.object({
   type: z.enum(["alert_rule", "capacity_forecast"]),
@@ -18,6 +19,41 @@ const triggerSchema = z.object({
 });
 
 type Trigger = z.infer<typeof triggerSchema>;
+
+function canTrace(session: TeamSession) {
+  return sessionHasPermission(session, "playbook:read") && sessionHasPermission(session, "notification:manage")
+    && sessionHasPermission(session, "server:read") && sessionHasPermission(session, "task:read");
+}
+
+/** The incident page has already scoped these openings. Link only to journals the same reader can open. */
+export async function remediationJobs(incidents: Array<{ id: string; createdAt: Date }>, session: TeamSession) {
+  const links = new Map<string, Array<{ jobId: string; name: string; status: string }>>();
+  if (!incidents.length || !canTrace(session)) return links;
+  const openings = new Map(incidents.map(row => [`alert:${row.id}:${row.createdAt.toISOString()}`, row.id]));
+  const runs = await prisma.playbookRun.findMany({
+    where: {
+      ...activeCustomerTeamWhere(session), dryRun: false, jobId: { not: null }, triggerKey: { in: [...openings.keys()] },
+      playbook: activeCustomerTeamWhere(session),
+    },
+    select: { triggerKey: true, jobId: true, status: true, playbook: { select: { name: true } } },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+  });
+  const ids = runs.flatMap(run => run.jobId ? [run.jobId] : []);
+  if (!ids.length) return links;
+  const jobs = await prisma.job.findMany({
+    where: { id: { in: ids }, type: "playbook.run", ...jobVisibilityWhere(session) },
+    select: { id: true },
+  });
+  const visible = new Set(jobs.map(job => job.id));
+  for (const run of runs) {
+    const id = run.triggerKey && openings.get(run.triggerKey);
+    if (!id || !run.jobId || !visible.has(run.jobId)) continue;
+    const rows = links.get(id) ?? [];
+    rows.push({ jobId: run.jobId, name: run.playbook.name, status: run.status });
+    links.set(id, rows);
+  }
+  return links;
+}
 
 /** Use the first sample after the run. A much later healthy reading cannot validate an old intervention. */
 async function followUp(tx: Prisma.TransactionClient, trigger: Trigger, teamId: string | null, completedAt: Date | null) {
@@ -69,8 +105,7 @@ async function commandReceipts(tx: Prisma.TransactionClient, session: TeamSessio
 
 /** Called after job visibility has been checked. Never expose a newer opening of the same incident. */
 export async function remediationEvidence(jobId: string, session: TeamSession) {
-  if (!sessionHasPermission(session, "playbook:read") || !sessionHasPermission(session, "notification:manage")
-      || !sessionHasPermission(session, "server:read")) return null;
+  if (!canTrace(session)) return null;
   return prisma.$transaction(async tx => {
     const run = await tx.playbookRun.findFirst({
       where: { jobId, dryRun: false, ...activeCustomerTeamWhere(session) },

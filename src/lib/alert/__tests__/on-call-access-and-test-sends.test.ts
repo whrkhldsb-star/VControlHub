@@ -15,6 +15,7 @@ const { db, outbox, guard, audit } = vi.hoisted(() => {
       $queryRaw: fn(), $executeRaw: fn(), $transaction: fn(),
       alertRule: { findFirst: fn(), findUnique: fn() },
       alertIncident: { findMany: fn() },
+      playbookRun: { findMany: fn() },
       itsmEvent: { findFirst: fn(), findMany: fn(), findUnique: fn(), update: fn() },
       team: { findFirst: fn(), findMany: fn() },
       user: { findMany: fn() },
@@ -93,6 +94,7 @@ beforeEach(() => {
   }
   db.$transaction.mockImplementation(async (work: (tx: unknown) => unknown) => work(db));
   db.$queryRaw.mockResolvedValue([]);
+  db.playbookRun.findMany.mockResolvedValue([]);
   outbox.eventsWithQueuedDelivery.mockResolvedValue(new Set());
   outbox.listOutboundBacklog.mockResolvedValue(new Map());
   guard.session = operator;

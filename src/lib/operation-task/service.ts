@@ -1,4 +1,4 @@
-export { remediationEvidence } from "./remediation";
+export { remediationEvidence, remediationJobs } from "./remediation";
 
 import { decodeStructuredMessage } from "@/lib/i18n/structured-message";
 import type { TeamSession } from "@/lib/auth/team-scope";

@@ -29,6 +29,7 @@ import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { jsonResponse } from "@/lib/http/json-response";
+import { remediationJobs } from "@/lib/operation-task/service";
 
 const listQuerySchema = z.object({
   status: z.enum(["OPEN", "ACKNOWLEDGED", "RESOLVED", "ACTIVE"]).optional(),
@@ -58,6 +59,7 @@ export async function GET(request: Request) {
     {
       requireAuth: true,
       tokenPermissions,
+      optionalTokenPermissions: ["server:read", "playbook:read", "task:read", "team:manage"],
       rateLimit: GENERAL_READ_LIMIT,
       errorMessage: apiCopy("apiCopy.failed.to.list.alert.incidents.ec5a7436"),
     },
@@ -80,7 +82,9 @@ export async function GET(request: Request) {
       const last = incidents.at(-1);
       // A pinned row outside the page must not move its cursor.
       if (linked && !incidents.some(row => row.id === linked.id)) incidents.unshift(linked);
-      const [causes, dataStops] = await Promise.all([incidentClosureCauses(incidents), incidentDataStops(incidents)]);
+      const [causes, dataStops, jobs] = await Promise.all([
+        incidentClosureCauses(incidents), incidentDataStops(incidents), remediationJobs(incidents, session),
+      ]);
       const now = new Date();
       return jsonResponse({
         nextCursor: rows.length > INCIDENT_PAGE_SIZE && last ? encodeAlertIncidentCursor(last) : null,
@@ -93,6 +97,7 @@ export async function GET(request: Request) {
           return {
             ...incidentOwnership(session, i.rule),
             id: i.id,
+            ...(jobs.has(i.id) && { remediationJobs: jobs.get(i.id) }),
             fingerprint: i.fingerprint,
             ruleId: i.ruleId,
             ruleName: i.rule?.name ?? null,

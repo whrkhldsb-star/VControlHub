@@ -41,6 +41,7 @@ vi.mock("@/lib/alert/incidents", () => ({
   hasAlertOnCallDuty: mocks.hasAlertOnCallDuty,
 }));
 vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
+vi.mock("@/lib/operation-task/service", () => ({ remediationJobs: async () => new Map() }));
 vi.mock("@/lib/alert/incident-access", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/alert/incident-access")>()),
   incidentDataStops: mocks.incidentDataStops,

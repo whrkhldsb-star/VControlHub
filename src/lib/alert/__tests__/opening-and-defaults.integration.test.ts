@@ -2,7 +2,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
-import { remediationEvidence } from "@/lib/operation-task/service";
+import { remediationEvidence, remediationJobs } from "@/lib/operation-task/service";
 import { openOrRefreshAlertIncident } from "../incidents";
 import { createAlertRule, ensureDefaultAlertRules, listAlertRuleOptions, toggleAlertRule, updateAlertRule } from "../service";
 import { verifiedRuleChannels } from "../channel-grants";
@@ -102,6 +102,11 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("alert trans
     const reopened = await Promise.all([fire(), fire()]);
     expect(reopened.filter((result) => result.fired)).toHaveLength(1);
     expect(await remediationEvidence(run.jobId!, admin)).toBeNull();
+    const opening = await prisma.alertIncident.findFirstOrThrow({ where: { ruleId } });
+    const jobs = (await remediationJobs([opening], admin)).get(opening.id);
+    expect(jobs).toHaveLength(1);
+    expect(jobs?.[0]?.jobId).not.toBe(run.jobId);
+    expect((await remediationJobs([opening], customer)).size).toBe(0);
     const runs = await prisma.playbookRun.findMany({ where: { playbookId } });
     expect(runs).toHaveLength(2);
     expect(new Set(runs.map((run) => run.triggerKey)).size).toBe(2);
@@ -145,7 +150,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("alert trans
     expect(await remediationEvidence(run.jobId!, { ...admin, currentTeamId: defaultsTeam })).toBeNull();
     expect(await remediationEvidence(run.jobId!, { ...customer, permissions: ["server:read"] })).toBeNull();
     expect(await remediationEvidence(run.jobId!, {
-      ...customer, permissions: ["playbook:read", "notification:manage", "server:read"],
+      ...customer, permissions: ["task:read", "playbook:read", "notification:manage", "server:read"],
     })).toMatchObject({ commands: [] });
     await prisma.metricSnapshot.update({ where: { id: sample.id }, data: { diskUsage: 90 } });
     expect((await remediationEvidence(run.jobId!, admin))?.verification?.stillTriggered).toBe(true);

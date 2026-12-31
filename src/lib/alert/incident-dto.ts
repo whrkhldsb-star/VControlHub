@@ -19,6 +19,7 @@ export type AlertIncident = {
   createdAt: string;
   resolvedAt?: string | null;
   closureCause?: "manual" | "sample";
+  remediationJobs?: Array<{ jobId: string; name: string; status: string }>;
   /** How often it opened within the last 24 hours. */
   openingsInDay?: number;
   /** This opening and its recovery push nothing to mail, Telegram, WeChat or QQ: it came back too often. */

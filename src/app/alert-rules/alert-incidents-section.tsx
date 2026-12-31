@@ -12,7 +12,7 @@ import { MenuItem } from "@/components/ui/menu";
 import { Badge, Notice } from "@/components/ui-primitives";
 import { formatDateTime } from "@/lib/datetime/format";
 import { useI18n } from "@/lib/i18n/use-locale";
-import { nodeStatusHref, serverDetailsHref, serverServicesHref } from "@/lib/ui/deep-links";
+import { nodeStatusHref, operationTaskHref, serverDetailsHref, serverServicesHref } from "@/lib/ui/deep-links";
 
 import type { AlertIncident } from "@/lib/alert/incident-dto";
 import { incidentDetail, incidentTitle } from "@/lib/alert/incident-labels";
@@ -295,6 +295,11 @@ function IncidentRow({ incident, focused, busyAction, ackIncident, resolveIncide
             ].filter(Boolean).join(" · ")}
           </p>
         )}
+        {incident.remediationJobs?.map(job => (
+          <ButtonLink key={job.jobId} href={operationTaskHref(job.jobId)} size="xs" variant="ghost">
+            {t("alertRulesPage.incidents.remediation", { name: job.name, status: t(`playbooksPage.status.${job.status}`) })}
+          </ButtonLink>
+        ))}
         {/* An acknowledged incident has been seen by a person: its unsent channels are no longer waited for. */}
         {incident.status !== "ACKNOWLEDGED" && incident.pendingNotifyChannels?.length ? (
           <p className="mt-1 text-xs text-[var(--warning)]" title={incident.lastNotifyError ?? undefined}>

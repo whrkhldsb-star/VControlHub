@@ -24,6 +24,13 @@ describe("AlertIncidentsSection", () => {
     Element.prototype.scrollIntoView = vi.fn();
   });
 
+  it("links the incident opening to its own playbook journal", () => {
+    render(<AlertIncidentsSection {...actions} incidents={[incident("disk", {
+      remediationJobs: [{ jobId: "job/a", name: "Free space", status: "completed" }],
+    })]} />);
+    expect(screen.getByRole("link", { name: "查看处置 · Free space · 已完成" })).toHaveAttribute("href", "/operation-tasks?task=job%2Fa");
+  });
+
   it("links a group to its exact server once, only on pages the viewer can read", () => {
     const service = { serverId: "db/a", metric: "service_down" };
     const incidents = [incident("one", service), incident("two", service), incident("fleet", { serverId: null })];
