@@ -130,6 +130,7 @@ export { freeBytesOn, readStorageUploadMaxBytes, UPLOAD_DISK_RESERVE_BYTES } fro
 export { MediaUploadError } from "./upload-types";
 
 export { indexedAncestors, normalizeIndexedPath } from "./indexed-path";
+export { MAX_STORAGE_PATH_BYTES } from "./path-limits";
 export { outsideDeleteBatchWhere, pathEquals, pathStartsWith } from "./path-filter";
 export {
   expandStorageBasePath,
@@ -138,7 +139,6 @@ export {
   isWindowsStorageBasePath,
   joinStoragePath,
   localBasePathBelongsToTenant,
-  MAX_STORAGE_PATH_BYTES,
   normalizeStorageEntryName,
   normalizeStorageRelativePath,
   normalizeStorageTargetDirectory,

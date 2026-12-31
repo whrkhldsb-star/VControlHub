@@ -1,4 +1,5 @@
 import { supportsLocalArchives, type FileProp } from "./file-entry-utils";
+import { ARCHIVE_NAME_MAX_LENGTH, MAX_ARCHIVE_ENTRIES } from "@/lib/files/operation-limits";
 
 export type FolderProp = {
   name: string;
@@ -166,6 +167,7 @@ export function getSelectionSummary({
   const allLocal = selectedFileEntries.every((entry) => supportsLocalArchives(entry.storageNodeDriver));
   const selectedEntriesCanCompress =
     selectedEntriesCanMove &&
+    selectedCount <= MAX_ARCHIVE_ENTRIES &&
     allLocal &&
     selectedFileEntries.every((entry) => entry.entryType === "FILE" || entry.entryType === "DIRECTORY");
   const selectedEntriesCompressLocalOnly = selectedEntriesCanMove && !allLocal;
@@ -187,9 +189,6 @@ export function getSelectionSummary({
     selectableFileIds,
   };
 }
-
-/** The longest archive name `/api/files/compress` accepts (before ".tar.gz" is added). */
-export const ARCHIVE_NAME_MAX_LENGTH = 120;
 
 /**
  * The name the archive dialog proposes: one entry gives its own name ("logs" → "logs.tar.gz"), several a

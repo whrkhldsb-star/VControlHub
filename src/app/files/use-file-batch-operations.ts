@@ -18,6 +18,7 @@ import { useCallback, useEffect, useRef, type TransitionStartFunction } from "re
 import type { useRouter } from "next/navigation";
 
 import { api } from "@/lib/http/api-client";
+import { MAX_ARCHIVE_ENTRIES } from "@/lib/files/operation-limits";
 import { isAbortError } from "@/lib/errors/adapters";
 import { supportsLocalArchives, type FileProp } from "./file-entry-utils";
 import { defaultArchiveName } from "./file-list-model";
@@ -79,9 +80,14 @@ export function useBatchCompress(input: UseBatchCompressInput) {
   useEffect(() => () => abortRef.current?.abort(), []);
 
   return useCallback((outputName?: string) => {
+    if (effectiveSelectedIds.length > MAX_ARCHIVE_ENTRIES) {
+      showToast("error", t("filesPage.batch.compressLimit", { max: MAX_ARCHIVE_ENTRIES }));
+      return;
+    }
     const ids = [...effectiveSelectedIds];
+    const filesById = new Map(files.map((file) => [file.id, file]));
     const selectedFiles = ids
-      .map((id) => files.find((file) => file.id === id))
+      .map((id) => filesById.get(id))
       .filter((file): file is FileProp => Boolean(file));
     if (selectedFiles.length === 0) return;
     // The name chosen in the archive dialog; the dialog's own proposal when none was given.

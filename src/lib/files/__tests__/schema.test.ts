@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { fileOperationSchema } from "../operation-schema";
 
 import {
   archiveListQuerySchema,
@@ -8,6 +9,13 @@ import {
 } from "@/lib/files/schema";
 
 describe("files schema", () => {
+  it("accepts nested destinations beyond 512 characters up to the storage path ceiling", () => {
+    const copy = { requestId: "89d25d27-5d36-4f9d-9350-c43fdd125114", action: "copy", fileEntryIds: ["f"] };
+    const path = Array(12).fill("x".repeat(60)).join("/");
+    expect(fileOperationSchema.parse({ ...copy, targetDir: path }).targetDir).toBe(path);
+    expect(fileOperationSchema.safeParse({ ...copy, targetDir: path.repeat(3) }).success).toBe(false);
+  });
+
   describe("archiveListQuerySchema", () => {
     it("defaults driver to LOCAL and name to 'archive' when nodeId is provided", () => {
       const parsed = archiveListQuerySchema.parse({ nodeId: "node_1" });

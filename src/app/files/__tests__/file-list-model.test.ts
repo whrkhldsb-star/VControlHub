@@ -151,6 +151,18 @@ describe("file-list-model", () => {
     expect(summary.someSelected).toBe(false);
   });
 
+  it.each([200, 201, 1000])("applies the archive cap to a selection of %i across pages", (count) => {
+    const all = Array.from({ length: count }, (_, index) => ({ ...baseFile, id: String(index) }));
+    const page = all.slice(0, 100);
+    const summary = getSelectionSummary({
+      visibleFiles: page, selectableFiles: page, knownFiles: all,
+      selectedIds: new Set(all.map((entry) => entry.id)), selectedScopeMatches: true,
+      fallbacks: { canEditLocalFiles: true, canDelete: true },
+    });
+    expect(summary.selectedEntriesCanMove).toBe(true);
+    expect(summary.selectedEntriesCanCompress).toBe(count === 200);
+  });
+
   it("allows compress only when every selected entry is writable LOCAL", () => {
     const localWritable: FileProp = {
       ...baseFile,

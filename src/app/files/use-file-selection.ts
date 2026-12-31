@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
+import { MAX_OPERATION_ENTRIES } from "@/lib/files/operation-limits";
 
 export type UseFileSelectionInput = {
   currentSelectionScopeKey: string;
@@ -50,7 +51,7 @@ export function useFileSelection({
       setCompressing(false);
       setSelectedIds((prev) => {
         const next = selectedScopeMatches ? new Set(prev) : new Set<string>();
-        for (const id of allFileIds) { if (allSelected) next.delete(id); else if (next.size < 1000) next.add(id); }
+        for (const id of allFileIds) { if (allSelected) next.delete(id); else if (next.size < MAX_OPERATION_ENTRIES) next.add(id); }
         return next;
       });
     },
@@ -67,7 +68,7 @@ export function useFileSelection({
         if (next.has(id)) {
           next.delete(id);
         } else {
-          if (next.size < 1000) next.add(id);
+          if (next.size < MAX_OPERATION_ENTRIES) next.add(id);
         }
         return next;
       });

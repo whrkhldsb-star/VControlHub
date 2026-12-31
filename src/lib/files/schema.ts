@@ -11,6 +11,7 @@
  * use *BodySchema, DELETE typically uses *QuerySchema).
  */
 import { z } from "zod";
+import { ARCHIVE_NAME_MAX_LENGTH, MAX_ARCHIVE_ENTRIES } from "./operation-limits";
 
 /**
  * GET /api/files/archive-list
@@ -76,12 +77,12 @@ export function readListFilesAddress(params: Record<string, string | string[] | 
  */
 export const compressFilesBodySchema = z.object({
   storageNodeId: z.string().trim().min(1),
-  relativePaths: z.array(z.string().trim().min(1)).min(1).max(200),
+  relativePaths: z.array(z.string().trim().min(1)).min(1).max(MAX_ARCHIVE_ENTRIES),
   outputName: z
     .string()
     .trim()
     .min(1)
-    .max(120)
+    .max(ARCHIVE_NAME_MAX_LENGTH)
     .regex(/^[^/\\\0]+$/, "Archive name must not contain path separators"),
   targetDir: z.string().trim().optional(),
 });

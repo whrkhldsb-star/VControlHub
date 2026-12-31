@@ -1,4 +1,5 @@
-import { isCaseInsensitiveStorageNode, MAX_STORAGE_PATH_BYTES } from "@/lib/storage/path-utils";
+import { isCaseInsensitiveStorageNode } from "@/lib/storage/path-utils";
+import { MAX_STORAGE_PATH_BYTES } from "./path-limits";
 import { storageDirectoryListing } from "./drivers/capabilities";
 import { assertNotRecycled } from "./archive-access";
 import { indexRowChange, keptIndexOfEmptyRoot, REVIVED_TOMBSTONE_DATA, removeMissingIndexRows, reviveTombstoneWhere, shouldReviveTombstone, type ReconcileRow } from "./sync-reconcile";

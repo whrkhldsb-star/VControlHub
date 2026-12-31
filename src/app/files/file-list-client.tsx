@@ -36,6 +36,7 @@ import {
   toStorageEntry,
 } from "./file-entry-utils";
 import { containingFolderPath } from "@/lib/files/file-links";
+import { MAX_ARCHIVE_ENTRIES } from "@/lib/files/operation-limits";
 import { getFileKind } from "./file-entry-icons";
 import { FileActionsProvider, useFileActions } from "./file-actions";
 import { EntryMenuItems, fileActionTarget, triggerDownload } from "./file-entry-menu";
@@ -164,6 +165,10 @@ function SelectionBar({ model, canDelete, canShare, isPending, setArchiveName }:
   const selectionReadable = selectedFileEntries.every((entry) => canReadEntry(entry));
   const singleFile = selectedFileEntries.length === 1 && selectedFileEntries[0]!.entryType !== "DIRECTORY" ? selectedFileEntries[0]! : null;
   const batchBusy = isPending || selection.compressing;
+  const tooManyToArchive = selectedCount > MAX_ARCHIVE_ENTRIES;
+  const archiveBlock = !singleNode ? t("fileOperations.sameNode")
+    : selectionSummary.selectedEntriesCompressLocalOnly ? t("filesPage.drive.compressLocalOnlyHint")
+    : tooManyToArchive ? t("filesPage.batch.compressLimit", { max: MAX_ARCHIVE_ENTRIES }) : undefined;
   return (
     <div role="region" aria-label={t("filesPage.batchToolbar.regionTitle")} className="flex min-w-0 flex-wrap items-center gap-1.5 py-1.5">
       <ActionButton size="sm" variant="ghost" square aria-label={t("filesPage.batchToolbar.clearSelection")} title={t("filesPage.batchToolbar.clearSelection")} onClick={clearSelection}>
@@ -190,14 +195,14 @@ function SelectionBar({ model, canDelete, canShare, isPending, setArchiveName }:
           {t("sharesPage.button.compact")}
         </ActionButton>
       ) : null}
-      {selectionSummary.selectedEntriesCanCompress || selectionSummary.selectedEntriesCompressLocalOnly ? (
+      {selectionSummary.selectedEntriesCanCompress || (selectionSummary.selectedEntriesCanMove && archiveBlock) ? (
         <ActionButton
           size="sm"
           variant="ghost"
           icon={<IconArchive size={16} aria-hidden />}
           loading={selection.compressing}
           disabled={batchBusy}
-          blockedReason={!singleNode ? t("fileOperations.sameNode") : !selectionSummary.selectedEntriesCanCompress ? t("filesPage.drive.compressLocalOnlyHint") : undefined}
+          blockedReason={archiveBlock}
           onClick={() => setArchiveName(defaultArchiveName(selectedFileEntries.map((entry) => entry.name)))}
         >
           {selection.compressing ? t("filesPage.batchToolbar.compressing") : t("filesPage.drive.compress")}

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { useI18n } from "@/lib/i18n/use-locale";
+import { MAX_OPERATION_ENTRIES } from "@/lib/files/operation-limits";
 import {
   getSelectableFiles,
   getSelectionSummary,
@@ -148,7 +149,7 @@ export function useFileListInteractions(
         const to = selectableOrder.indexOf(row.id);
         const range = selectableOrder.slice(Math.min(from, to), Math.max(from, to) + 1);
         setSelectedScopeKey(currentSelectionScopeKey);
-        setSelectedIds(new Set([...effectiveSelectedIds, ...range].slice(0, 1000)));
+        setSelectedIds(new Set([...effectiveSelectedIds, ...range].slice(0, MAX_OPERATION_ENTRIES)));
         return;
       }
       anchorId.current = row.id;

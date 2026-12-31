@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { MAX_STORAGE_PATH_BYTES } from "@/lib/storage/client";
+import { MAX_OPERATION_ENTRIES } from "./operation-limits";
 
 export const FILE_OPERATION_JOB_TYPE = "storage.file-operation";
 /** Nothing was changed: another operation holds the same paths. The item can be tried again. */
@@ -9,9 +11,10 @@ export const fileOperationSchema = z.object({
   fileEntryIds: z
     .array(z.string().min(1).max(128))
     .min(1)
-    .max(1000)
+    .max(MAX_OPERATION_ENTRIES)
     .transform((ids) => [...new Set(ids)]),
-  targetDir: z.string().max(512).default("."),
+  // Enqueue validates the actual UTF-8 path and segment limits with normalizeStorageTargetDirectory.
+  targetDir: z.string().max(MAX_STORAGE_PATH_BYTES).default("."),
   /** The node a copy or move goes to. Without it, or naming the entry's own node, it stays on that node. */
   targetNodeId: z.string().min(1).max(128).optional(),
   policy: z.enum(["skip", "rename", "overwrite"]).default("rename"),

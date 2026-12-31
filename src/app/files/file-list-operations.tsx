@@ -8,8 +8,8 @@ import { getErrorMessage } from "@/lib/http/error-message";
 import { Dialog } from "@/components/ui/dialog";
 import { FormField } from "@/components/ui-primitives";
 import { UI_INPUT } from "@/lib/ui/classes";
+import { ARCHIVE_NAME_MAX_LENGTH, MAX_OPERATION_ENTRIES } from "@/lib/files/operation-limits";
 import {
-  ARCHIVE_NAME_MAX_LENGTH,
   isValidArchiveName,
   entryCanWrite,
 } from "./file-list-model";
@@ -73,7 +73,7 @@ export function useFileListOperations(props: FileListClientProps, model: FileLis
     if (!folder || isPending) return;
     try {
       const payload = JSON.parse(event.dataTransfer.getData("application/x-vcontrolhub-files")) as { ids: string[]; nodeIds: string[] };
-      if (!Array.isArray(payload.ids) || !payload.ids.length || payload.ids.length > 1000 || payload.ids.some((id) => typeof id !== "string") || payload.nodeIds.length !== 1 || payload.nodeIds[0] !== folder.dataset.fileNodeId) throw new Error(t("fileOperations.sameNode"));
+      if (!Array.isArray(payload.ids) || !payload.ids.length || payload.ids.length > MAX_OPERATION_ENTRIES || payload.ids.some((id) => typeof id !== "string") || payload.nodeIds.length !== 1 || payload.nodeIds[0] !== folder.dataset.fileNodeId) throw new Error(t("fileOperations.sameNode"));
       if (payload.ids.includes(folder.dataset.fileEntryId ?? "")) return;
       setDropMove({ ids: payload.ids, path: folder.dataset.fileDropPath!, requestId: randomId() });
     } catch (error) {
