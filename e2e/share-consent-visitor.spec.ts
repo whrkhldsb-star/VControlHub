@@ -117,3 +117,27 @@ test("anonymous share bytes, expiry and revoke; dirty edit and revision-bound Al
   expect(await prisma.shareAccessLog.count({ where: { shareLinkId: { in: ids } } })).toBe(0);
   expect(await prisma.shareLink.count({ where: { id: active.share.id } })).toBe(1);
 });
+
+test("quick share publishes the uploaded file and keeps its link through the records refresh", async ({ lab }) => {
+  const team = await lab.team("quick");
+  const owner = await lab.context(await lab.actor(team, "admin"));
+  const node = await lab.storage(team);
+  const page = await lab.page(owner, "/shares");
+  const panel = page.getByRole("region", { name: "Quick share" });
+  const chooser = page.waitForEvent("filechooser");
+  await panel.getByRole("button", { name: "Choose or drop files to upload and share" }).click();
+  const name = `${lab.key}.txt`, buffer = Buffer.from("Quick share with an anonymous visitor");
+  await (await chooser).setFiles({ name, mimeType: "text/plain", buffer });
+  await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
+  const link = panel.getByRole("link");
+  await expect(link).toHaveAttribute("href", /\/share\/[\w-]+$/);
+  const url = new URL((await link.getAttribute("href"))!);
+  const visitor = await lab.context();
+  const response = await visitor.request.get(`/api${url.pathname}`);
+  expect(response.status()).toBe(200);
+  expect(await response.body()).toEqual(buffer);
+  const share = await prisma.shareLink.findFirstOrThrow({ where: { storageNodeId: node.id, name } });
+  expect(share.path).toMatch(/^QuickShare\//);
+  const lifetimeHours = (share.expiresAt!.getTime() - share.createdAt.getTime()) / 3_600_000;
+  expect(lifetimeHours).toBeCloseTo(24, 1);
+});

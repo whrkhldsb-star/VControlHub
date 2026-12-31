@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-28T03:38:54.579Z",
+  "generatedAt": "2026-12-31T09:50:44.058Z",
   "summary": {
     "sidebarMain": 28,
     "sidebarSystem": 11,
@@ -804,7 +804,8 @@
         "share:create",
         "share:manage",
         "share:read",
-        "storage:read"
+        "storage:read",
+        "storage:write"
       ],
       "navigationPermissions": [
         "share:read"

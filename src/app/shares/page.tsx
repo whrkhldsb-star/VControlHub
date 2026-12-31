@@ -3,13 +3,14 @@ import { firstSearchParams } from "@/lib/http/first-search-param";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { requirePagePermission } from "@/lib/auth/page-guard";
 import { listShareLinkPage, SHARE_LINK_STATUS_FILTERS, type ShareLinkStatusFilter } from "@/lib/share-link/service";
-import { listStorageNodes } from "@/lib/storage";
+import { getStorageAccessCapabilities, getStorageAccessCapabilityKey, listStorageNodes } from "@/lib/storage";
 import { PageShell, EmptyState, PageHeader, ListPanel, ListRow } from "@/components/page-shell";
 import { t as translate, type TFn } from "@/lib/i18n/translations";
 import { formatDateTime } from "@/lib/datetime/format";
 import { StatusBadge } from "@/components/status-badge";
 import { shareDownloadLimitReached } from "@/lib/share-link/download-accounting";
 import { CreateShareForm } from "./create-share-form";
+import { QuickShare } from "./quick-share";
 import { ShareFilePicker } from "./share-file-picker";
 import { ShareRowActions } from "./share-row-actions";
 import { SharePurgeButton } from "./share-purge-button";
@@ -24,6 +25,21 @@ import { cn } from "@/lib/ui/cn";
 export const dynamic = "force-dynamic";
 
 type SharesSearchParams = { page?: string; status?: string; q?: string };
+const QUICK_SHARE_DIR = "QuickShare";
+
+async function quickShareNodes(
+  session: Awaited<ReturnType<typeof requirePagePermission>>,
+  nodes: Awaited<ReturnType<typeof listStorageNodes>>,
+) {
+  const targets = nodes.map(node => ({ storageNodeId: node.id, relativePath: QUICK_SHARE_DIR }));
+  const permissions = await getStorageAccessCapabilities({ session, targets });
+  return nodes.flatMap((node, index) => {
+    const access = permissions.get(getStorageAccessCapabilityKey(targets[index]!) ?? "");
+    if (!access?.canRead || !access.canWrite || node.fileAgent?.writable === false) return [];
+    const name = node.teamName ? `${node.teamName} · ${node.name}` : node.name;
+    return [{ id: node.id, name, isDefault: node.isDefault, healthStatus: node.healthStatus }];
+  });
+}
 
 /** The address of the list of shares without its page. */
 function sharesHref(filters: { status?: string; q?: string }) {
@@ -42,11 +58,12 @@ export default async function SharesPage({ searchParams }: { searchParams?: Prom
   const status = SHARE_LINK_STATUS_FILTERS.includes(params.status as ShareLinkStatusFilter) ? (params.status as ShareLinkStatusFilter) : undefined;
   const q = params.q?.trim().slice(0, 200) || undefined;
   const requestedPage = /^\d+$/.test(params.page ?? "") ? Number(params.page) : 1;
+  const canCreate = sessionHasPermission(session, "share:create") && sessionHasPermission(session, "storage:read");
   const [{ shares, total, page, pageSize }, nodes] = await Promise.all([
     listShareLinkPage(session, { status, q, page: Number.isSafeInteger(requestedPage) ? requestedPage : 1 }),
-    sessionHasPermission(session, "storage:read") ? listStorageNodes(session) : Promise.resolve([]),
+    canCreate ? listStorageNodes(session) : Promise.resolve([]),
   ]);
-  const canCreate = sessionHasPermission(session, "share:create") && sessionHasPermission(session, "storage:read");
+  const uploadNodes = nodes.length && sessionHasPermission(session, "storage:write") ? await quickShareNodes(session, nodes) : [];
   const canManage = sessionHasPermission(session, "share:manage");
   const now = new Date();
 
@@ -59,7 +76,9 @@ export default async function SharesPage({ searchParams }: { searchParams?: Prom
         title={t("shares.title")}
         description={t(canManage ? (canCreate ? "shares.desc" : "shares.descManage") : canCreate ? "shares.descCreate" : "shares.descReadOnly")}
       />
-      {/* Manage what is already shared first; creating and auditing follow. */}
+      {uploadNodes.length > 0 ? (
+        <QuickShare key={JSON.stringify([session.userId, session.currentTeamId])} nodes={uploadNodes} directory={QUICK_SHARE_DIR} />
+      ) : null}
       <ListPanel
         className="mb-5"
         title={t("shares.records")}

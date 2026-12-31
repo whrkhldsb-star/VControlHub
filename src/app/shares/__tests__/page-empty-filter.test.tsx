@@ -11,7 +11,12 @@ vi.mock("@/lib/share-link/service", () => ({
   SHARE_LINK_STATUS_FILTERS: ["active", "expired", "revoked"],
   listShareLinkPage: vi.fn(async () => ({ shares: [], total: 0, page: 1, pageSize: 20 })),
 }));
-vi.mock("@/lib/storage", () => ({ listStorageNodes: vi.fn(async () => []) }));
+vi.mock("@/lib/storage", () => ({
+  listStorageNodes: vi.fn(async () => []),
+  getStorageAccessCapabilities: vi.fn(),
+  getStorageAccessCapabilityKey: ({ storageNodeId }: { storageNodeId: string }) => storageNodeId,
+}));
+vi.mock("../quick-share", () => ({ QuickShare: ({ nodes }: { nodes: { name: string }[] }) => <div>Upload to {nodes.map(node => node.name).join(", ")}</div> }));
 vi.mock("../create-share-form", () => ({ CreateShareForm: () => null }));
 vi.mock("../share-access-report", () => ({ ShareAccessReport: () => null }));
 vi.mock("../share-file-picker", () => ({ ShareFilePicker: () => null }));
@@ -21,8 +26,32 @@ vi.mock("@/components/page-header-icon", () => ({ PageHeaderIcon: () => null }))
 import SharesPage from "../page";
 import { listShareLinkPage } from "@/lib/share-link/service";
 import { sessionHasPermission } from "@/lib/auth/authorization";
+import { getStorageAccessCapabilities, listStorageNodes } from "@/lib/storage";
 
 vi.mock("../share-access-logs", () => ({ ShareAccessLogsButton: () => null }));
+
+it("only offers quick share on nodes where the upload folder is readable and writable", async () => {
+  const nodes = [
+    { id: "both", name: "Drive", teamName: "Customer" },
+    { id: "read", name: "Read only" },
+    { id: "write", name: "Write only" },
+    { id: "agent", name: "Read-only agent", fileAgent: { writable: false } },
+  ];
+  vi.mocked(listStorageNodes).mockResolvedValueOnce(nodes.map(node => ({ ...node, driver: "LOCAL" })) as never);
+  vi.mocked(getStorageAccessCapabilities).mockResolvedValueOnce(new Map(nodes.map(({ id }) => [
+    id, { canRead: id !== "write", canWrite: id !== "read", canDelete: false },
+  ])));
+  vi.mocked(sessionHasPermission).mockImplementation((_session, permission) => ["share:create", "storage:read", "storage:write"].includes(permission));
+  try {
+    render(await SharesPage({}));
+    expect(getStorageAccessCapabilities).toHaveBeenCalledWith(expect.objectContaining({
+      targets: nodes.map(node => ({ storageNodeId: node.id, relativePath: "QuickShare" })),
+    }));
+    expect(screen.getByText("Upload to Customer · Drive")).toBeVisible();
+  } finally {
+    vi.mocked(sessionHasPermission).mockImplementation(() => false);
+  }
+});
 
 it.each([
   { revokedAt: new Date(), expiresAt: null, status: "Revoked" },
