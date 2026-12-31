@@ -44,7 +44,7 @@ const runCommand = defineTool({
   annotations: { title: "Run a command", readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
   async run(input, session, context) {
     await spendAgentCommandBudget(context);
-    const serverIds = await resolveTargets(input.servers, context);
+    const serverIds = await resolveTargets(input.servers, context, input.idempotencyKey);
     const command = await fileAgentCommand({
       title: input.title ?? t("backend.mcp.defaultTitle"),
       command: input.command,

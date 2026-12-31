@@ -130,7 +130,7 @@ const changeService = defineTool({
   annotations: { title: "Change a service", readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
   async run(input, session, context) {
     await spendAgentCommandBudget(context);
-    const [serverId] = await resolveTargets([input.server], context);
+    const [serverId] = await resolveTargets([input.server], context, input.idempotencyKey);
     const command = await fileAgentServiceAction(session, serverId!, { action: input.action, name: input.service }, (built) => fileAgentCommand({
       title: built.title, command: built.command, reason: input.reason, idempotencyKey: input.idempotencyKey, serverIds: [built.serverId], mustWait: built.mustWait,
     }, session));

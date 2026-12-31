@@ -157,6 +157,28 @@ describe.runIf(runIntegration)("MCP command tools against PostgreSQL", () => {
     expect(audit.severity).toBe("INFO");
   });
 
+  it("replays a receipt after the target is disabled, still refusing new or mismatched commands", async () => {
+    const name = prefix + "-retry";
+    const server = await prisma.server.create({ data: {
+      name, teamId: teamA, host: "192.0.2.20", username: "fixture", onboardingStatus: "READY", tags: [],
+      connectionType: "PASSWORD", password: "fixture", hostKeySha256: "SHA256:fixture",
+    } });
+    const submit = (idempotencyKey: string, command = "uptime") => call(tokens.create.plaintext, "commands", {
+      action: "run", input: { servers: [name], command, waitSeconds: 0, idempotencyKey },
+    });
+    const first = await submit("receipt");
+    expect(first.value, first.failure).toMatchObject({ waitingForApproval: true });
+    await prisma.server.update({ where: { id: server.id }, data: { enabled: false } });
+    const retry = await submit("receipt");
+    expect(retry.value, retry.failure).toMatchObject({ id: first.value.id, waitingForApproval: true });
+    expect((await submit("new")).failure).toBe(t("backend.command.targetsDisabled", "en"));
+    expect((await submit("receipt", "date")).failure).toBe(t("backend.command.idempotencyKeyInUse", "en"));
+    expect(await prisma.commandTarget.count({ where: { serverId: server.id } })).toBe(1);
+    expect(await prisma.auditLog.count({
+      where: { action: "command.submit", detail: { path: ["commandRequestId"], equals: first.value.id } },
+    })).toBe(1);
+  });
+
   it("[MCP] refuses a server of another customer by name and by id, also when the id reaches the service unchecked", async () => {
     for (const servers of [[serverB.name], [serverB.id]]) {
       expect((await call(tokens.execute.plaintext, "run_command", { servers, command: "uptime" })).failure).toContain("No server this token may operate");

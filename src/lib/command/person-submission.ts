@@ -34,6 +34,7 @@ export async function submitPersonCommand(session: SessionPayload, input: Person
     );
   }
   const command = await createCommandRequest(parsed, session, "api");
+  if (command.replayed) return command;
   await auditUserAction(session.userId, "command.submit", {
     ...await commandSubmissionDetail(command, parsed.serverIds, parsed.submissionMode), ...tokenAuditDetail(session),
   }, commandRecordSeverity(command.riskLevel), command.teamId ?? session.currentTeamId);

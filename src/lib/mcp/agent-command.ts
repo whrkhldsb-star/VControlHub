@@ -38,16 +38,16 @@ export function executeGrantNote(session: SessionPayload): string {
 
 /**
  * Server ids for the references an agent gave: an id, else an exact name (case-sensitive first), among the targets
- * the website's command picker offers this token. An unreachable match is refused with its reason. Without
- * server:read the picker is closed to the token, and each reference goes to the service as an id, which checks it.
+ * the website's command picker offers this token. For keyed submissions, let the command domain look up the
+ * receipt before requiring an available target. Without server:read the service checks each reference as an id.
  */
-export async function resolveTargets(references: string[], context: McpCallContext): Promise<string[]> {
+export async function resolveTargets(references: string[], context: McpCallContext, idempotencyKey?: string): Promise<string[]> {
   const picker = bearerSessionForOperation(context.tokenSession, { required: ["server:read"], readOnly: true });
   if (!picker) return references;
   const options = await listCommandTargetOptions(picker);
   return references.map((reference) => {
     const match = options.find((option) => option.id === reference) ?? pickNamedServer(options, reference);
-    if (!match.available) {
+    if (!match.available && !idempotencyKey) {
       throw new ValidationError(t("backend.mcp.serverUnavailable", { server: match.name, reason: t(`backend.mcp.targetReason.${match.reason ?? "disabled"}`) }));
     }
     return match.id;

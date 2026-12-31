@@ -115,6 +115,7 @@ async function prepareSubmission(
     return {
       ...existing,
       targets,
+      replayed: true,
       requiresApproval: existing.status === "PENDING_APPROVAL",
     };
   }
@@ -440,6 +441,7 @@ export async function createCommandRequest(
 
   return {
     ...commandRequest,
+    replayed: false,
     origin,
     riskLevel: assessment.level,
     riskReasons: assessment.reasons,

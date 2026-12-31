@@ -133,6 +133,16 @@ describe("MCP command tools", () => {
     expect(mocks.createCommandRequest).not.toHaveBeenCalled();
   });
 
+  it("lets the command service recover a keyed receipt after a target goes offline, without auditing it twice", async () => {
+    mocks.listCommandTargetOptions.mockResolvedValue([target({ available: false, reason: "recently-offline" })]);
+    mocks.createCommandRequest.mockResolvedValueOnce({ id: "cmd1", replayed: true, status: "COMPLETED", riskLevel: "low" });
+    const input = { servers: ["web-1"], command: "uptime", idempotencyKey: "inspect", waitSeconds: 0 };
+    const result = await call("commands", { action: "run", input });
+    expect(mocks.createCommandRequest.mock.calls[0]![0]).toMatchObject({ serverIds: ["s1"], idempotencyKey: "inspect" });
+    expect(result.value).toMatchObject({ id: "cmd1", status: "COMPLETED" });
+    expect(mocks.auditUserAction).not.toHaveBeenCalled();
+  });
+
   it("gives a token that may not read results only the receipt", async () => {
     presentToken(["command:create"]);
     const result = await call("run_command", { servers: ["s1"], command: "uptime" });

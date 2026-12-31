@@ -105,7 +105,7 @@ async function lookUpForAgent(session: SessionPayload, server: ServiceHost & { i
  * An outside agent's change: the page's command and title, filed by `file` (the agent's command path, with its budget,
  * audit entry and token policy); `mustWait` asks it to file the change for a person even in unattended mode.
  */
-export async function fileAgentServiceAction<Filed extends { id: string; status: string }>(
+export async function fileAgentServiceAction<Filed extends { id: string; status: string; replayed?: boolean }>(
   session: SessionPayload,
   serverId: string,
   change: ServiceChange,
@@ -117,6 +117,6 @@ export async function fileAgentServiceAction<Filed extends { id: string; status:
   const { name, mustWait } = await lookUpForAgent(session, server, change);
   const { command, title } = buildServiceCommand(server, change.action, name);
   const filed = await file({ serverId: server.id, command, title, mustWait });
-  await afterFiled(server.id, { action: change.action, name }, filed);
+  if (!filed.replayed) await afterFiled(server.id, { action: change.action, name }, filed);
   return filed;
 }
