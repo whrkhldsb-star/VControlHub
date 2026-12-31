@@ -36,7 +36,7 @@ function getRefreshPath(
   }
   if (taskTypeFilter !== "all") params.set("taskType", taskTypeFilter);
   if (apiTokenId) params.set("apiTokenId", apiTokenId);
-  if (sourceFilter !== "all") params.set("source", sourceFilter, apiTokenId);
+  if (sourceFilter !== "all") params.set("source", sourceFilter);
   if (sort !== "recent") params.set("sort", sort);
   const trimmed = needle.trim();
   if (trimmed) params.set("q", trimmed);
