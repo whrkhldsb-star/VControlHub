@@ -35,6 +35,8 @@ describe("the answer's tool steps", () => {
   };
   const steps: StreamStep[] = [
     { toolCallId: "c1", actionType: "get_status", name: "View server status", state: "succeeded", riskLevel: "low" },
+    { toolCallId: "snapshot", actionType: "get_server_snapshot", name: "Read stored server status", state: "succeeded", riskLevel: "low" },
+    { toolCallId: "diagnosis", actionType: "get_server_diagnosis", name: "Diagnose a server", state: "succeeded", riskLevel: "low" },
     { toolCallId: "c2", actionType: "execute_command", name: "Execute command", state: "running", riskLevel: "medium" },
     { toolCallId: "c3", actionType: "restart_service", name: "Restart service", state: "awaiting", riskLevel: "high" },
     { toolCallId: "c4", name: null, state: "failed" },
@@ -47,7 +49,9 @@ describe("the answer's tool steps", () => {
     expect(screen.getByText("先看磁盘。")).toBeVisible();
     const list = screen.getByRole("list", { name: "这次回答执行的操作" });
     expect([...list.querySelectorAll("li")].map((item) => [item.dataset.streamStep, item.textContent])).toEqual([
-      ["succeeded", "已执行：查看服务器状态"],
+      ["succeeded", "已执行：实时探测服务器"],
+      ["succeeded", "已执行：查看服务器最近采样"],
+      ["succeeded", "已执行：诊断服务器"],
       ["running", "正在执行：执行命令…"],
       ["awaiting", "等待审批：重启服务（风险：高）"],
       ["failed", "有一个操作没有执行"],
@@ -58,7 +62,7 @@ describe("the answer's tool steps", () => {
 
   it("shows the steps before any text arrives, instead of the waiting hint", () => {
     render(<AiMessageList {...base} streaming streamContent="" streamReasoning="" streamSteps={steps.slice(0, 1)} />);
-    expect(screen.getByText("已执行：查看服务器状态")).toBeVisible();
+    expect(screen.getByText("已执行：实时探测服务器")).toBeVisible();
     expect(screen.queryByText(/思考|Thinking/)).not.toBeInTheDocument();
   });
 });

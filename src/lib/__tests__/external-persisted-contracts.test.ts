@@ -294,6 +294,8 @@ describe("external and persisted contracts", () => {
         "execute_command",
         "get_command_result",
         "get_docker_logs",
+        "get_server_diagnosis",
+        "get_server_snapshot",
         "get_server_status",
         "list_backups",
         "list_command_templates",
