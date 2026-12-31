@@ -93,6 +93,16 @@ describe("/api/share-links", () => {
     expect(listShareLinkPageMock).toHaveBeenCalledWith(session, { page: 3, pageSize: 50, status: "active", q: "report" });
   });
 
+  it("uses the same validated request UUID for submission and receipt lookup", async () => {
+    const requestId = "38937580-0071-4d26-8b12-b36948c86c67";
+    expect((await POST(postShare({ requestId, fileEntryId: "entry" }))).status).toBe(201);
+    expect(createShareLinkFromFileEntryMock).toHaveBeenCalledWith(expect.objectContaining({ session, requestId }));
+    await GET(new Request(`https://example.com/api/share-links?requestId=${requestId}`));
+    expect(listShareLinkPageMock).toHaveBeenCalledWith(session, { requestId, pageSize: 200 });
+    expect((await POST(postShare({ requestId: "invalid", fileEntryId: "entry" }))).status).toBe(400);
+    expect(createShareLinkFromFileEntryMock).toHaveBeenCalledOnce();
+  });
+
   it("creates file share links from storage payloads without requiring unrelated legacy resource fields", async () => {
     const response = await POST(
       postShare({

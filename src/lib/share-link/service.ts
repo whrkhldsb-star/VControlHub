@@ -7,7 +7,8 @@ import type { SessionPayload } from "@/lib/auth/session";
 import { lockLiveCustomer, activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import type { readDownloadForShare } from "@/lib/downloads/service";
-import { ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
+import { prismaErrorCode } from "@/lib/errors/adapters";
 import { serviceT } from "@/lib/i18n/service-locale";
 import { t } from "@/lib/i18n/service-translations";
 import {
@@ -26,6 +27,7 @@ import { withAccountTransaction } from "@/lib/user/admin-invariant";
 import { hashSharePassword, hashShareToken, withoutShareSecrets } from "./credentials";
 import { SHARE_BATCH_MAX } from "./policy";
 import { shareRoot } from "./storage-target";
+import { shareReceiptIds } from "./creation-receipt";
 
 export { getShareAccessReport, listShareAccessLogs, type ShareAccessReportAction } from "./access-logs";
 export { hashSharePassword, hashShareToken, verifySharePassword } from "./credentials";
@@ -74,6 +76,7 @@ function indexedSharePath(path: string) {
 }
 
 type SharePolicy = {
+  requestId?: string;
   expiresInHours?: number;
   maxDownloads?: number | null;
   password?: string;
@@ -126,7 +129,7 @@ type ShareEntryBinding = { id: string; storageNodeId: string; relativePath: stri
 type ShareNode = Prisma.StorageNodeGetPayload<{ select: typeof shareNodeSelect }>;
 
 /** Hold the authorized roots until insert commits. A concurrent rebind either revokes these links or wins first. */
-async function insertShareRows(session: SessionPayload, rows: ReturnType<typeof newShareRow>[], bindings: Map<string, ShareNode>, entries: ShareEntryBinding[] = []) {
+async function insertShareRows(session: SessionPayload, rows: ReturnType<typeof newShareRow>[], bindings: Map<string, ShareNode>, entries: ShareEntryBinding[], requestId?: string) {
   return withAccountTransaction(async (tx) => {
     // Membership exit locks customers, then the account. Serializable isolation
     // also fences a removal whose snapshot predates our committed inserts.
@@ -175,7 +178,18 @@ async function insertShareRows(session: SessionPayload, rows: ReturnType<typeof 
         IN (${Prisma.join(selected)}) ORDER BY id FOR SHARE`);
       if (locked.length !== entries.length) throw new NotFoundError(t("backend.shareLink.fileNotFound"));
     }
-    return Promise.all(rows.map(({ data }) => tx.shareLink.create({ data })));
+    if (!requestId) return Promise.all(rows.map(({ data }) => tx.shareLink.create({ data })));
+    const ids = shareReceiptIds(session, requestId);
+    const duplicate = () => new ConflictError(t("apiShareToken.alreadyCreated"), { shareRequestId: requestId });
+    // Even if part of a batch was purged, its remaining records still identify the request.
+    if (await tx.shareLink.findFirst({ where: { id: { in: ids } }, select: { id: true } })) throw duplicate();
+    try {
+      return await Promise.all(rows.map(({ data }, index) => tx.shareLink.create({ data: { ...data, id: ids[index]! } })));
+    } catch (error) {
+      // A concurrent retry can see the same empty snapshot. Its inserts must roll back together.
+      if (prismaErrorCode(error) === "P2002") throw duplicate();
+      throw error;
+    }
   });
 }
 
@@ -217,7 +231,7 @@ async function createShareForNode(input: CreateShareInput, node: ShareNode | nul
     policy: input,
     passwordHash: input.password ? await hashSharePassword(input.password) : null,
   });
-  const [share] = await insertShareRows(input.session, [{ token, data }], new Map([[input.storageNodeId, node]]), entry ? [entry] : []);
+  const [share] = await insertShareRows(input.session, [{ token, data }], new Map([[input.storageNodeId, node]]), entry ? [entry] : [], input.requestId);
   if (data.entryType !== "DIRECTORY") return { share: withoutShareSecrets(share!), token };
   // A shared folder lists the files the index has below it, and a visit only refreshes the folder itself:
   // subfolders nobody had opened were missing from the share. They are indexed now, while the person who
@@ -286,7 +300,7 @@ export async function createShareLinksFromFileEntries(input: SharePolicy & {
     policy: input,
     passwordHash,
   }));
-  const shares = await insertShareRows(input.session, rows, new Map(entries.map((entry) => [entry.storageNodeId, entry.storageNode])), entries);
+  const shares = await insertShareRows(input.session, rows, new Map(entries.map((entry) => [entry.storageNodeId, entry.storageNode])), entries, input.requestId);
   return shares.map((share, index) => ({ fileEntryId: ids[index]!, share: withoutShareSecrets(share), token: rows[index]!.token }));
 }
 
@@ -311,6 +325,7 @@ export async function createShareLinkFromFileEntry(input: SharePolicy & {
 
   return createShareForNode({
     session: input.session,
+    requestId: input.requestId,
     storageNodeId: entry.storageNodeId,
     path: indexedSharePath(entry.relativePath),
     entryType: entry.entryType === "DIRECTORY" ? "DIRECTORY" : "FILE",

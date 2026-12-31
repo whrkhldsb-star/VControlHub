@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { prisma } from "@/lib/db";
 
-import { createShareLinkFromFileEntry, hashShareToken, listShareLinkPage, recordShareDownload, resolveShareToken, revokeShareLink } from "../service";
+import { createShareLinkFromFileEntry, createShareLinksFromFileEntries, hashShareToken, listShareLinkPage, recordShareDownload, resolveShareToken, revokeShareLink } from "../service";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
 /**
@@ -36,6 +36,38 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("share list 
         revokedAt: index === 0 ? null : new Date(base + index * 60_000 + 1),
       })),
     });
+  });
+
+  it("commits one concurrent batch, never replays its tokens and finds its surviving records by request", async () => {
+    const owner = { ...session, username: prefix, mustChangePassword: false, permissions: ["storage:read", "share:create"] as const };
+    const requestId = randomUUID();
+    const files = await prisma.fileEntry.createManyAndReturn({
+      data: ["receipt-a", "receipt-b"].map(name => ({ name, relativePath: name, storageNodeId: prefix, entryType: "FILE" as const })),
+    });
+    try {
+      const create = () => createShareLinksFromFileEntries({
+        session: { ...owner, permissions: [...owner.permissions] }, requestId, fileEntryIds: files.map(file => file.id),
+      });
+      const attempts = await Promise.allSettled([create(), create()]);
+      expect(attempts.filter(result => result.status === "fulfilled")).toHaveLength(1);
+      const failure = attempts.find(result => result.status === "rejected");
+      expect(failure?.reason).toMatchObject({ status: 409, details: { shareRequestId: requestId } });
+      const receipt = await listShareLinkPage(session, { requestId });
+      expect(receipt.total).toBe(2);
+      expect(receipt.shares).toHaveLength(2);
+      expect(receipt.shares[0]).not.toHaveProperty("token");
+      expect(receipt.shares[0]).not.toHaveProperty("tokenHash");
+      expect((await listShareLinkPage({ ...session, userId: "another-user", roles: ["admin"] }, { requestId })).total).toBe(0);
+      expect((await listShareLinkPage({ ...session, currentTeamId: null, roles: ["admin"] }, { requestId })).total).toBe(0);
+      await prisma.shareLink.delete({ where: { id: receipt.shares.find(row => row.id.endsWith("-0"))!.id } });
+      await expect(createShareLinkFromFileEntry({
+        session: { ...owner, permissions: [...owner.permissions] }, requestId, fileEntryId: files[0]!.id,
+      })).rejects.toMatchObject({ status: 409, details: { shareRequestId: requestId } });
+      expect((await listShareLinkPage(session, { requestId })).total).toBe(1);
+    } finally {
+      await prisma.shareLink.deleteMany({ where: { storageNodeId: prefix, path: { in: files.map(file => file.relativePath) } } });
+      await prisma.fileEntry.deleteMany({ where: { id: { in: files.map(file => file.id) } } });
+    }
   });
 
   it("reports the real total and reaches the oldest share on the last page", async () => {

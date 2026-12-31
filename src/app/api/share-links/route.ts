@@ -29,6 +29,7 @@ import { purgeConfirmation, readConfirmation } from "@/lib/operations/confirmati
 const inRequestLanguage = (key: string, vars?: Record<string, string | number>) => () => t(key, currentApiRequestLocale() ?? "zh", vars);
 
 const shareLinkPostSchema = z.object({
+  requestId: z.uuid().optional(),
   fileEntryId: z.string().min(1).optional(),
   downloadTaskId: z.string().trim().min(1).optional(),
   // Several files selected in the drive: one link each, all or none.
@@ -88,6 +89,7 @@ const shareLinkDeleteQuerySchema = z.object({
 // Without parameters the response is the newest 200 shares, as before; `total`
 // tells the caller whether more pages exist.
 const shareLinkListQuerySchema = z.object({
+  requestId: z.uuid().optional(),
   page: z.coerce.number().int().min(1).max(1_000_000).optional(),
   pageSize: z.coerce.number().int().min(1).max(SHARE_LINK_MAX_PAGE_SIZE).default(SHARE_LINK_MAX_PAGE_SIZE),
   status: z.enum(SHARE_LINK_STATUS_FILTERS).optional(),
@@ -134,6 +136,7 @@ export async function POST(request: Request) {
       if (data.fileEntryIds) {
         const shares = await createShareLinksFromFileEntries({
           session,
+          requestId: data.requestId,
           fileEntryIds: data.fileEntryIds,
           expiresInHours,
           maxDownloads: data.maxDownloads,
@@ -146,7 +149,7 @@ export async function POST(request: Request) {
         return jsonResponse({ shares }, { status: 201 });
       }
       const options = {
-        session, name: data.name, expiresInHours, maxDownloads: data.maxDownloads,
+        session, requestId: data.requestId, name: data.name, expiresInHours, maxDownloads: data.maxDownloads,
         password: data.password, permissionLevel: data.permissionLevel,
       };
       let result;

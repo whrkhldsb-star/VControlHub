@@ -12,6 +12,7 @@ import { serviceT } from "@/lib/i18n/service-locale";
 import { t } from "@/lib/i18n/service-translations";
 import { getReadableStorageScope, pathEquals, pathStartsWith } from "@/lib/storage";
 import { hashSharePassword } from "./credentials";
+import { shareReceiptIds } from "./creation-receipt";
 import type { InactiveShareScope } from "./policy";
 
 /**
@@ -47,6 +48,7 @@ export const SHARE_LINK_PAGE_SIZE = 50;
 export const SHARE_LINK_MAX_PAGE_SIZE = 200;
 
 export type ShareLinkListOptions = {
+  requestId?: string;
   status?: ShareLinkStatusFilter;
   /** Matches name, path or creator. */
   q?: string;
@@ -90,6 +92,7 @@ export async function listShareLinkPage(session: ShareListSession, options: Shar
   const pageSize = Math.min(Math.max(Math.trunc(options.pageSize ?? SHARE_LINK_PAGE_SIZE), 1), SHARE_LINK_MAX_PAGE_SIZE);
   const page = Math.max(Math.trunc(options.page ?? 1), 1);
   const clauses: Record<string, unknown>[] = [activeCustomerTeamWhere(session), ...shareLinkFilterWhere(options, new Date())];
+  if (options.requestId) clauses.push({ createdBy: session.userId, id: { in: shareReceiptIds(session, options.requestId) } });
   if (!sessionHasPermission(session, "share:manage")) {
     const readable = await getReadableStorageScope(session as TeamSession);
     if (readable) {

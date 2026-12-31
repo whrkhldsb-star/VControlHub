@@ -2,6 +2,7 @@
  * i18n dictionary: `apiShareToken.*` — Public share-link download API errors.
  */
 export const zh: Record<string, string> = {
+  "apiShareToken.alreadyCreated": "本次分享已经创建。链接只在首次创建时显示，请核对分享记录。",
   "apiShareToken.invalidToken": "分享链接无效",
   "apiShareToken.directoryNeedsChild": "请选择目录中的具体文件或使用 archive=1 下载整个目录",
   "apiShareToken.invalidPath": "非法路径",
@@ -17,6 +18,7 @@ export const zh: Record<string, string> = {
 };
 
 export const en: Record<string, string> = {
+  "apiShareToken.alreadyCreated": "These shares were already created. Links are shown only once. Check the share records.",
   "apiShareToken.invalidToken": "Invalid share link",
   "apiShareToken.directoryNeedsChild": "Select a file in the directory or use archive=1 to download the whole directory.",
   "apiShareToken.invalidPath": "Invalid path",
