@@ -450,19 +450,22 @@ describe("VPS backup routes", () => {
         localPath: "vps-backups/gone.tar.gz",
         backupType: "mysql",
         status: "COMPLETED",
+        fileSize: "12",
+        offsiteSize: "12",
         offsiteKey: "offsite/rec_1.tar.gz",
         offsiteDestination: JSON.stringify(["s3", "https://backup.example", "us-east-1", "backup"]), offsiteVersionId: "v1",
       });
       mocks.backup.resolveVpsBackupFilePath.mockReturnValue("/nonexistent/vch-test/gone.tar.gz");
       mocks.offsite.loadOffsiteConfig.mockResolvedValue({ enabled: true, provider: "s3", endpoint: "https://backup.example", region: "us-east-1", bucket: "backup" });
       mocks.offsite.validateOffsiteConfigForUse.mockReturnValue([]);
-      mocks.offsite.getObject.mockResolvedValue({ body: "remote-bytes", size: 12 });
+      mocks.offsite.getObject.mockResolvedValue({ body: new Response("remote-bytes").body, size: 12, versionId: "v1" });
 
       const response = await recordDownload.GET(json("https://a.test/r", "GET"), recordParams);
 
       expect(response.status).toBe(200);
       expect(response.headers.get("x-vch-backup-source")).toBe("offsite");
       expect(response.headers.get("content-length")).toBe("12");
+      expect(await response.text()).toBe("remote-bytes");
       expect(mocks.offsite.getObject).toHaveBeenCalledWith("offsite/rec_1.tar.gz", "v1");
     });
 
