@@ -126,6 +126,18 @@ describe("evaluateAlerts", () => {
     durationSeconds: 0, matchState: {}, cooldownMinutes: 0, silenceWindows: [], serverIds: [], excludedServerIds: [], notifyChannels: ["in_app"], playbookIds: [],
   };
 
+  it.each([false, true])("breaks a pending CPU duration on a missing sample without closing an incident (open=%s)", async (open) => {
+    const matchState = { srv1: "2026-05-25T00:00:00.000Z" };
+    prismaMock.alertRule.findMany.mockResolvedValueOnce([{ ...rule, durationSeconds: 180, matchState }]);
+    if (open) prismaMock.alertIncident.findMany.mockResolvedValueOnce([{ fingerprint: "sustained::srv1::cpu_usage" }]);
+    tcpProbeMock.mockResolvedValueOnce({ ok: false, error: "offline" });
+    await evaluateAlerts();
+    expect(prismaMock.alertIncident.create).not.toHaveBeenCalled();
+    expect(prismaMock.alertIncident.update).not.toHaveBeenCalled();
+    if (open) expect(prismaMock.alertRule.updateMany).not.toHaveBeenCalled();
+    else expect(prismaMock.alertRule.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: { matchState: {} } }));
+  });
+
   it("scopes the manual probe query to readable targets and skips all probes for capacity-only rules", async () => {
     const session = { userId: "reader", roles: ["operator" as const], currentTeamId: "own" };
     const options = { ruleWhere: { teamId: "own" }, session };

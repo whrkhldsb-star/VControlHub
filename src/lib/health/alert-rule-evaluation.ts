@@ -213,7 +213,15 @@ async function evaluateServer(pass: RulePass, server: HealthServer) {
   const { rule } = pass;
   const evaluation = { version: rule.version, sampledAt: new Date(server.lastCheck), claim: pass.claim, [sampledEndpoint]: server[sampledEndpoint] };
   const value = alertMetricValue(rule.metric, server);
-  if (value === undefined || !Number.isFinite(value)) return;
+  if (value === undefined || !Number.isFinite(value)) {
+    // Missing evidence interrupts a pending duration. Only a measured recovery can close an incident.
+    const fingerprint = buildAlertFingerprint(rule.id, server.serverId, rule.metric);
+    if (pass.matchState[server.serverId] && !pass.openFingerprints.has(fingerprint)) {
+      delete pass.matchState[server.serverId];
+      pass.dirty = true;
+    }
+    return;
+  }
   if (alertThresholdCrossed(rule.operator, value, rule.threshold)) await fireServer(pass, server, evaluation, value);
   else await recoverServer(pass, server, evaluation);
 }
