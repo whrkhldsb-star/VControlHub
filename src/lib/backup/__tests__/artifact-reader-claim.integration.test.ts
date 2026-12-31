@@ -9,7 +9,7 @@ import { prisma } from "@/lib/db";
 import { POST } from "@/app/api/backups/[id]/drill/route";
 import { deleteBackupRecord } from "../record-actions";
 import { drillBackupRecord, pruneOldBackupRecordsNow } from "../service-runtime";
-import { lockBackupReaderAdmission } from "../artifact-reader-claim";
+import { lockBackupArtifactReader, lockBackupReaderAdmission, tryLockBackupUpload } from "../artifact-reader-claim";
 import type { SessionPayload } from "@/lib/auth/session";
 import * as payload from "../../../../scripts/lib/backup-verify.mjs";
 import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
@@ -45,6 +45,27 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("backup read
     await deleteBackupRecord({ id: record.id, session });
     expect((await drill(record.id)).status).toBe(404);
     expect(await prisma.job.count({ where: { payload: { path: ["backupId"], equals: record.id } } })).toBe(0);
+  });
+  it("shares an archive between one upload and a running drill without blocking duplicate requests or allowing pruning", async () => {
+    const record = await archive();
+    const releaseUpload = await tryLockBackupUpload(record.id);
+    expect(releaseUpload).not.toBeNull();
+    try {
+      await expect(deleteBackupRecord({ id: record.id, session })).rejects.toMatchObject({ status: 409 });
+      const queued = await Promise.all([drill(record.id), drill(record.id)]);
+      const results = await Promise.all(queued.map(response => response.json()));
+      expect(results.map(item => item.deduped).sort()).toEqual([false, true]);
+      const { jobId } = results[0];
+      expect(results[1].jobId).toBe(jobId);
+      await prisma.job.update({ where: { id: jobId }, data: { status: "RUNNING" } });
+      const releaseReader = await lockBackupArtifactReader(record.id);
+      try {
+        expect(await tryLockBackupUpload(record.id)).toBeNull();
+        expect(await (await drill(record.id)).json()).toMatchObject({ jobId, deduped: true });
+      } finally { await releaseReader(); }
+      await prisma.job.update({ where: { id: jobId }, data: { status: "COMPLETED" } });
+    } finally { await releaseUpload?.(); }
+    await deleteBackupRecord({ id: record.id, session });
   });
   it("shows the latest platform drill in customer view without opening other jobs or customer reports", async () => {
     const record = await archive();

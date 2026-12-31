@@ -24,7 +24,6 @@ import { config as appConfig } from "@/lib/config/env";
 import { runtimeTempRoot } from "@/lib/runtime/platform-paths";
 import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
-import { tryAcquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { getSetting } from "@/lib/settings/service";
 import { sendEmail } from "@/lib/notification/email";
 
@@ -32,6 +31,7 @@ import { readUploadedObject, receiptVersionId, S3Client, type S3ClientConfig, S3
 import { loadOffsiteConfig } from "@/lib/settings/offsite";
 
 import { compressBuffer, compressFileToGz } from "./compress";
+import { tryLockBackupUpload } from "./artifact-reader-claim";
 import { offsiteFailure } from "./offsite-status";
 import { catchUpOffsiteUploads, offsiteSkipReason } from "./offsite-catch-up";
 import { resolveBackupPath, platformOffsiteDestination } from "./service-types";
@@ -110,7 +110,7 @@ export async function uploadBackupToOffsite(input: PlatformUpload): Promise<Offs
   }
   let release;
   try {
-    release = await tryAcquireAdvisoryLock("platform-backup-artifact", input.backupId);
+    release = await tryLockBackupUpload(input.backupId);
     if (!release) return { ok: true, skipped: true, reason: "backup_busy" };
     input.signal?.throwIfAborted();
     return await uploadLocked(input);
