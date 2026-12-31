@@ -2,24 +2,23 @@ import { fireEvent, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
+import type { QueuedUpload, UploadState } from "../storage-upload-queue";
 
-const state = vi.hoisted(() => ({ items: [] as Array<Record<string, unknown>>, clearFinished: vi.fn() }));
-vi.mock("../storage-upload-queue", () => ({
-  StorageUploadQueue: class {
-    subscribe = () => () => undefined;
-    getSnapshot = () => state.items;
-    dispose() {}
-    clearFinished = state.clearFinished;
-    pause = vi.fn();
-    resume = vi.fn();
-    cancel = vi.fn();
-    isSettling = () => false;
-  },
-}));
+const state = vi.hoisted(() => ({ items: [] as QueuedUpload[], clearFinished: vi.fn() }));
+vi.mock("../interrupted-uploads", () => ({ useInterruptedUploads: () => ({ rows: [] }) }));
+vi.mock("../storage-upload-queue", async (importOriginal) => {
+  const { StorageUploadQueue } = await importOriginal<typeof import("../storage-upload-queue")>();
+  return {
+    StorageUploadQueue: class extends StorageUploadQueue {
+      getSnapshot = () => state.items;
+      clearFinished = state.clearFinished;
+    },
+  };
+});
 
 import { StorageUploadStatus } from "../storage-upload-provider";
 
-const item = (id: string, uploadState: string, percent = 0) => ({ id, name: `${id}.png`, nodeId: "n", path: `pics/${id}.png`, size: 1, state: uploadState, percent });
+const item = (id: string, uploadState: UploadState, percent = 0) => ({ id, name: `${id}.png`, nodeId: "n", path: `pics/${id}.png`, size: 1, state: uploadState, percent });
 
 describe("StorageUploadStatus", () => {
   beforeEach(() => {
@@ -61,7 +60,21 @@ describe("StorageUploadStatus", () => {
     expect(screen.getByRole("button", { name: "展开上传列表" })).toHaveAttribute("aria-expanded", "false");
   });
 
-  it("reports failures and clears itself once nothing runs", () => {
+  it.each([false, true])("hides clear for retryable failures (other uploads running: %s)", (running) => {
+    state.items = [item("a", "error"), item("b", "cancel-error")];
+    if (running) state.items.push(item("c", "uploading"));
+    renderWithI18n(<StorageUploadStatus />);
+    expect(screen.queryByRole("button", { name: "清除已结束任务" })).not.toBeInTheDocument();
+  });
+
+  it("allows clearing an upload whose outcome is unknown", () => {
+    state.items = [item("a", "unknown")];
+    renderWithI18n(<StorageUploadStatus />);
+    fireEvent.click(screen.getByRole("button", { name: "清除已结束任务" }));
+    expect(state.clearFinished).toHaveBeenCalledOnce();
+  });
+
+  it("reports failures and lets the user clear a successful upload", () => {
     state.items = [item("a", "error"), item("b", "success", 100)];
     renderWithI18n(<StorageUploadStatus />);
     expect(screen.getByRole("region")).toHaveTextContent("1 个文件上传失败");

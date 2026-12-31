@@ -66,6 +66,7 @@ export function StorageUploadStatus() {
   const { rows: interrupted, remove } = useInterruptedUploads(queue, items, visible);
   if (!items.length && !interrupted.length) return null;
   const active = items.filter((item) => ACTIVE_STATES.has(item.state));
+  const canClear = items.some((item) => queue.canClear(item));
   const failed = items.filter((item) => FAILED_STATES.has(item.state)).length;
   const done = items.filter((item) => item.state === "success").length;
   const counted = items.filter((item) => item.state !== "cancelled");
@@ -109,17 +110,17 @@ export function StorageUploadStatus() {
         <IconButton label={t(collapsed ? "storageUpload.expand" : "storageUpload.collapse")} aria-expanded={!collapsed} onClick={() => setCollapsed((value) => !value)} className="h-8 w-8 shrink-0">
           <ChevronRight size={16} className={cn("transition-transform", collapsed ? "-rotate-90" : "rotate-90")} aria-hidden />
         </IconButton>
-        {active.length || !items.length ? null : (
+        {canClear && !active.length ? (
           <IconButton label={t("storageUpload.clear")} onClick={() => queue.clearFinished()} className="h-8 w-8 shrink-0">
             <X size={16} aria-hidden />
           </IconButton>
-        )}
+        ) : null}
       </div>
       {collapsed ? null : (
         <div className="border-t border-[var(--border-subtle)] px-3">
           {interrupted.length ? <InterruptedUploadRows queue={queue} rows={interrupted} onRemove={remove} /> : null}
           {items.length ? <UploadQueueItems queue={queue} /> : null}
-          {active.length && items.length > active.length ? (
+          {canClear && active.length > 0 ? (
             <div className="flex justify-end border-t border-[var(--border-subtle)] py-1.5">
               <button type="button" onClick={() => queue.clearFinished()} className="inline-flex items-center gap-1.5 rounded-[var(--radius-control)] px-2 py-1 text-xs text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]">
                 <Trash2 size={13} aria-hidden />

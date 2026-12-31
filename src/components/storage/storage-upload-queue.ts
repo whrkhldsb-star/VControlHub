@@ -216,12 +216,11 @@ export class StorageUploadQueue {
       this.pump();
     }
   }
+  canClear(item: QueuedUpload) {
+    return ["success", "cancelled", "unknown"].includes(item.state) && !this.isSettling(item.id);
+  }
   clearFinished() {
-    const finished = this.snapshot.filter(
-      (item) =>
-        ["success", "cancelled", "unknown"].includes(item.state) &&
-        !this.active.has(item.id),
-    );
+    const finished = this.snapshot.filter((item) => this.canClear(item));
     for (const item of finished) this.records.delete(item.id);
     const ids = new Set(finished.map((item) => item.id));
     this.snapshot = this.snapshot.filter((item) => !ids.has(item.id));
