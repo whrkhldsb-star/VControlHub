@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { formatDateTime } from "@/lib/datetime/format";
+import { formatBytes } from "@/lib/format/bytes";
 import { api } from "@/lib/http/api-client";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { ActionButton } from "@/components/action-button";
@@ -15,6 +16,7 @@ interface AccessLog {
   ip: string | null;
   userAgent: string | null;
   accessedAt: string;
+  bytesSent: string | null;
 }
 
 export function ShareAccessLogsButton({ shareId }: { shareId: string }) {
@@ -83,6 +85,7 @@ export function ShareAccessLogsButton({ shareId }: { shareId: string }) {
                         }`}>
                           {t(`sharesPage.accessLogs.action.${log.action}`) !== `sharesPage.accessLogs.action.${log.action}` ? t(`sharesPage.accessLogs.action.${log.action}`) : log.action}
                         </span>
+                        {log.bytesSent != null && <span className="ml-2 tabular-nums">{formatBytes(log.bytesSent)}</span>}
                       </td>
                       <td className="py-1.5 pr-3 text-[var(--text-muted)]">{log.ip || "-"}</td>
                       <td className="py-1.5 pr-3 text-[var(--text-muted)] max-sm:hidden" title={log.userAgent || undefined}>{clientName(log.userAgent) ?? "-"}</td>

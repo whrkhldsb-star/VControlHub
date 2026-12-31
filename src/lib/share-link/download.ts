@@ -10,6 +10,7 @@ import { lockStorageFileOverwrite } from "@/lib/storage";
 import { isDocumentNavigation, resolveShareDownloadAccess, type ResolvedShare, type ShareDownloadRequest } from "./download-access";
 import { shareDownloadLimitReached } from "./download-accounting";
 import { openShareResponse } from "./download-stream";
+import { measureShareResponse } from "./download-response";
 export { canArchiveShare } from "./download-stream";
 import {
   createShareDownloadTicket,
@@ -100,6 +101,7 @@ export async function serveShareDownload(input: ShareDownloadRequest, head: bool
         const pass = extendShareViewPass(viewPass, { shareId: share.id, tokenHash, path: target.targetPath });
         response.headers.append("set-cookie", ticketCookie(request, getShareViewPassCookieName(), pass.value, pass.maxAgeSeconds));
       }
+      if (!head) return measureShareResponse(response, { shareLinkId: share.id, receipt, ip: clientIp, userAgent });
     }
     return response;
   } catch (error) {

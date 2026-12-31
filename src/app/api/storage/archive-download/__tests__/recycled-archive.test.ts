@@ -26,7 +26,7 @@ vi.mock("@/lib/db", () => {
       findUnique: mocks.shareUnique,
       updateMany: async () => ({ count: 1 }),
     },
-    shareAccessLog: { create: mocks.accessLog },
+    shareAccessLog: { create: mocks.accessLog, updateMany: async () => ({ count: 1 }) },
     // The share's customer is live.
     team: { count: async () => 0, findUnique: async () => ({ deletedAt: null }) },
     user: { findUnique: async () => ({ id: "u", username: "owner", roles: [{ role: { key: "admin" } }] }) },

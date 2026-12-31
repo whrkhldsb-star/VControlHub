@@ -8,6 +8,10 @@ const mocks = vi.hoisted(() => ({
   assertShareStillAt: vi.fn(), recordShareDownload: vi.fn(), assertShareTargetNotDeleted: vi.fn(), streamStorageFile: vi.fn(),
 }));
 vi.mock("@/lib/storage/file-overwrite-lock", () => ({ lockStorageFileOverwrite: async () => async () => {} }));
+vi.mock("@/lib/share-link/access-logs", async original => ({
+  ...await original<typeof import("@/lib/share-link/access-logs")>(),
+  recordShareTraffic: vi.fn(),
+}));
 vi.mock("@/lib/http/rate-limit-presets", async (original) => ({ ...((await original()) as Record<string, unknown>), withRateLimit: mocks.withRateLimit }));
 vi.mock("@/lib/share-link/service", async (original) => ({
   ...((await original()) as Record<string, unknown>),

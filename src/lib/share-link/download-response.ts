@@ -5,6 +5,46 @@ import { guessContentType } from "@/lib/http/mime-types";
 import { nodeStreamToWeb } from "@/lib/http/node-to-web-stream";
 import type { ByteRange } from "./byte-range";
 import { sharePreviewContentType } from "./preview";
+import { recordShareTraffic } from "./access-logs";
+
+/** Measure bytes handed to the HTTP consumer, including an interrupted archive
+ * of unknown length. Do not prefetch or buffer the file just for accounting. */
+export function measureShareResponse(response: Response, access: {
+  shareLinkId: string; receipt?: string; ip: string | null; userAgent?: string;
+}) {
+  if (!response.body) return response;
+  const reader = response.body.getReader();
+  let bytesSent = BigInt(0);
+  let finished = false;
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    void recordShareTraffic({ ...access, bytesSent });
+  };
+  const body = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const part = await reader.read();
+        if (finished) return;
+        if (part.done) {
+          finish();
+          controller.close();
+        } else {
+          controller.enqueue(part.value);
+          bytesSent += BigInt(part.value.byteLength);
+        }
+      } catch (error) {
+        finish();
+        controller.error(error);
+      }
+    },
+    cancel(reason) {
+      finish();
+      return reader.cancel(reason);
+    },
+  }, { highWaterMark: 0 });
+  return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
+}
 
 type FileHeaderInput = {
   size?: number;

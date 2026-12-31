@@ -11,6 +11,9 @@ import { tmpdir } from "node:os";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getRateLimitStore } from "@/lib/rate-limit/store";
 
+const traffic = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/share-link/access-logs", () => ({ recordShareTraffic: traffic }));
+
 vi.mock("@/lib/share-link/service", async (importOriginal) => ({
   hashShareToken: (await importOriginal<typeof import("@/lib/share-link/service")>()).hashShareToken,
   authorizeShareDownload: vi.fn(),
@@ -394,6 +397,7 @@ describe("share token file route", () => {
     const get = (headers: Record<string, string>) => route.GET(
       new Request(`https://local/api/share/${token}?inline=1`, { headers }), { params: Promise.resolve({ token }) });
     vi.mocked(recordShareDownload).mockClear();
+    traffic.mockClear();
     try {
       vi.mocked(resolveShareToken).mockResolvedValue(share as never);
       // The player's first request: the start of the file. It is the download that is counted.
@@ -426,6 +430,9 @@ describe("share token file route", () => {
       expect(beyond.status).toBe(416);
       expect(beyond.headers.get("content-range")).toBe("bytes */10");
       expect(recordShareDownload).toHaveBeenCalledTimes(1);
+      expect(traffic.mock.calls.map(([entry]) => entry.bytesSent)).toEqual([4, 6, 2, 10].map(BigInt));
+      expect(traffic.mock.calls[0]![0].receipt).toBe(vi.mocked(recordShareDownload).mock.calls[0]![1]);
+      expect(traffic.mock.calls.slice(1).every(([entry]) => !entry.receipt)).toBe(true);
 
       // Anyone else finds the limit reached, also when asking for a range in the middle.
       const navigation = await get({ "sec-fetch-dest": "document" });
