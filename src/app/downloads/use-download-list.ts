@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { useUrlQueryState } from "@/lib/hooks/use-url-query-state";
@@ -34,27 +34,35 @@ function useDownloadFilters() {
 }
 
 type DownloadPage = { tasks: DownloadTask[]; globalStat: GlobalStat; nextCursor: string | null };
-type DownloadSnapshot = DownloadPage & { query: string; pages: number };
+type DownloadSnapshot = { key: string; pages: DownloadPage[] };
 type ListFailure = { query: string; message: string; more: boolean; fromStart: boolean };
 
-async function readPages(query: string, signal: AbortSignal, pageCount: number, previous: DownloadSnapshot | null) {
-  const params = new URLSearchParams(query);
-  const tasks = new Map(previous?.tasks.map((task) => [task.id, task]));
-  let pages = previous?.pages ?? 0;
-  let nextCursor = previous?.nextCursor ?? null;
-  let globalStat: GlobalStat = null;
-  while (pages < pageCount) {
+function isActive(task: DownloadTask) {
+  return task.status === "RUNNING" || task.status === "PENDING";
+}
+
+async function readPages(query: string, signal: AbortSignal, current: DownloadPage[], more: boolean, rebuild: boolean) {
+  const pages: DownloadPage[] = more && !rebuild ? [...current] : [];
+  const pageCount = Math.max(1, current.length) + Number(more);
+  while (pages.length < pageCount) {
+    const nextCursor = pages.at(-1)?.nextCursor;
+    if (pages.length && !nextCursor) break;
+    // Always discover new tasks at the head. A changed boundary invalidates the
+    // entire tail, even a historical page without active tasks.
+    const cached = current[pages.length];
+    if (!rebuild && pages.length && cached && !cached.tasks.some(isActive)) {
+      pages.push(cached);
+      continue;
+    }
+    const params = new URLSearchParams(query);
     if (nextCursor) params.set("cursor", nextCursor);
     const url = params.size ? `/api/downloads?${params}` : "/api/downloads";
     const page = await api.get<DownloadPage>(url, { signal });
     signal.throwIfAborted();
-    for (const task of page.tasks) tasks.set(task.id, task);
-    globalStat = page.globalStat ?? null;
-    nextCursor = page.nextCursor ?? null;
-    pages++;
-    if (!nextCursor) break;
+    if (page.nextCursor !== cached?.nextCursor) rebuild = true;
+    pages.push(page);
   }
-  return { query, pages, tasks: [...tasks.values()], globalStat, nextCursor };
+  return pages;
 }
 
 export function useDownloadList() {
@@ -66,11 +74,12 @@ export function useDownloadList() {
   if (filter !== "ALL") params.set("status", filter);
   if (categoryFilter !== null) params.set("category", categoryFilter || UNCATEGORIZED_FILTER);
   const query = params.toString();
+  const key = `${locale}:${query}`;
 
   const [failure, setFailure] = useState<ListFailure | null>(null);
   const failed = failure?.query === query ? failure : null;
   const [loadingMore, setLoadingMore] = useState(false);
-  const request = useRef<{ controller?: AbortController; moreFor?: string; fromStart?: boolean }>({});
+  const request = useRef<{ controller?: AbortController; moreFor?: string; fromStart?: boolean; rebuild?: boolean }>({});
 
   function finish() {
     const more = request.current.moreFor === query;
@@ -82,22 +91,22 @@ export function useDownloadList() {
   // The poller alone queues reads and publishes a snapshot. When a refresh supersedes
   // a page request, read the extra page from the new chain of cursors as well.
   const list = useResourcePolling<DownloadSnapshot>({
-    key: `${locale}:${query}`,
+    key,
     intervalSeconds: 5,
-    fetcher(signal) {
+    async fetcher(signal) {
       const pending = request.current;
       if (pending.moreFor !== query) pending.moreFor = undefined;
       const more = pending.moreFor === query;
       // A failed rebuild may have followed deletion of the old cursor itself.
-      pending.fromStart = !more || Boolean(pending.controller || failed?.fromStart);
+      pending.fromStart = Boolean(pending.rebuild || pending.controller || failed?.fromStart);
       pending.controller = new AbortController();
       const combined = AbortSignal.any([signal, pending.controller.signal]);
-      return readPages(query, combined, (current?.pages ?? 1) + Number(more), pending.fromStart ? null : current);
+      return { key, pages: await readPages(query, combined, current?.pages ?? [], more, pending.fromStart) };
     },
     onSuccess(snapshot) {
       const more = finish();
       // Refreshing already-loaded pages does not answer a failed "load more".
-      setFailure(!more && snapshot.nextCursor && failed?.more ? { ...failed, fromStart: false } : null);
+      setFailure(!more && snapshot.pages.at(-1)?.nextCursor && failed?.more ? { ...failed, fromStart: false } : null);
     },
     onError(error) {
       const fromStart = Boolean(request.current.fromStart);
@@ -105,9 +114,11 @@ export function useDownloadList() {
       setFailure({ query, more, fromStart, message: getErrorMessage(error, t("downloadsPage.error.loadList")) });
     },
   });
-  const current: DownloadSnapshot | null = list.data?.query === query ? list.data : null;
+  const current: DownloadSnapshot | null = list.data?.key === key ? list.data : null;
+  const nextCursor = current?.pages.at(-1)?.nextCursor ?? null;
 
   function refresh() {
+    request.current.rebuild = true;
     request.current.controller?.abort();
     return list.refresh();
   }
@@ -118,10 +129,11 @@ export function useDownloadList() {
   }
 
   function loadMore() {
-    if (!current?.nextCursor || request.current.moreFor === query) return;
+    if (!nextCursor || request.current.moreFor === query) return;
     request.current.moreFor = query;
     setLoadingMore(true);
-    void refresh();
+    request.current.controller?.abort();
+    void list.refresh();
   }
 
   function updateTask(taskId: string, change: Partial<DownloadTask> | null, { reload = true } = {}) {
@@ -131,21 +143,31 @@ export function useDownloadList() {
     }
     list.setData((snapshot) => snapshot && ({
       ...snapshot,
-      tasks: change
-        ? snapshot.tasks.map((task) => task.id === taskId ? { ...task, ...change } : task)
-        : snapshot.tasks.filter((task) => task.id !== taskId),
+      pages: snapshot.pages.map((page) => ({
+        ...page,
+        tasks: change
+          ? page.tasks.map((task) => task.id === taskId ? { ...task, ...change } : task)
+          : page.tasks.filter((task) => task.id !== taskId),
+      })),
     }));
     // A row refresh supplies the new fields itself. Any older list read still
     // needs replacing so it cannot restore a removed row or a withdrawn link.
     if (reload || request.current.controller) void refresh();
   }
 
-  const tasks = current?.tasks ?? [];
+  const tasks = useMemo(() => {
+    const rows = new Map<string, DownloadTask>();
+    for (const page of current?.pages ?? []) {
+      for (const task of page.tasks) rows.set(task.id, task);
+    }
+    return [...rows.values()];
+  }, [current]);
   const filteredTasks = tasks
     .filter((t) => filter === "ALL" || t.status === filter)
     .filter((t) => categoryFilter === null || (t.category ?? "") === categoryFilter);
   return {
-    filters, tasks, filteredTasks, globalStat: current?.globalStat ?? null, nextCursor: current?.nextCursor ?? null,
+    filters, tasks, filteredTasks, nextCursor,
+    globalStat: current?.pages.find((page) => page.globalStat && page.tasks.some(isActive))?.globalStat ?? null,
     loading: !current && !failed, loadFailed: failed?.message ?? "", loadingMore,
     refresh, showCreated, loadMore, retry: failed?.more ? loadMore : refresh, updateTask,
   };

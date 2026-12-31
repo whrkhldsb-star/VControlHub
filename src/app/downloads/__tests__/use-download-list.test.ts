@@ -26,6 +26,30 @@ async function renderList() {
   return result;
 }
 
+it("polls the head and active pages only, then rebuilds history when the head cursor changes", async () => {
+  const head = { tasks: [first], nextCursor: first.id };
+  const history = { tasks: [second], nextCursor: second.id };
+  const running = { tasks: [{ ...third, status: "RUNNING" }] };
+  const get = vi.mocked(api.get)
+    .mockResolvedValueOnce(head).mockResolvedValueOnce(history).mockResolvedValueOnce(running)
+    .mockResolvedValueOnce(head).mockResolvedValueOnce({ tasks: [third] })
+    .mockResolvedValueOnce(head)
+    .mockResolvedValueOnce({ tasks: [second], nextCursor: second.id }).mockResolvedValueOnce({ tasks: [third] });
+  const result = await renderList();
+  await act(async () => result.current.list.loadMore());
+  await act(async () => result.current.list.loadMore());
+  const poll = () => act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+  await poll();
+  expect(result.current.list.tasks).toEqual([first, second, third]);
+  expect(get.mock.calls.slice(3).map(([url]) => url)).toEqual(["/api/downloads", "/api/downloads?cursor=second"]);
+  await poll();
+  expect(get).toHaveBeenCalledTimes(6);
+  expect(result.current.list.tasks).toEqual([first, second, third]);
+  await poll();
+  expect(get).toHaveBeenCalledTimes(8);
+  expect(result.current.list.tasks).toEqual([second, third]);
+});
+
 it("locates an older task by id and leaves the focused view when changing filters", async () => {
   window.history.replaceState({}, "", "/downloads?taskId=old%26task");
   const get = vi.mocked(api.get)
