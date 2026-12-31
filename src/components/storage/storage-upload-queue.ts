@@ -1,6 +1,6 @@
 "use client";
 
-import { api, ApiError } from "@/lib/http/api-client";
+import { api, ApiError, type DraftIdentity } from "@/lib/http/api-client";
 import { isRecord } from "@/lib/type-guards";
 import {
   cancelStorageFileUpload,
@@ -15,6 +15,7 @@ export type UploadState =
   | "uploading"
   | "finalizing"
   | "paused"
+  | "cancelling"
   | "cancelled"
   | "success"
   | "error"
@@ -54,7 +55,7 @@ export type UploadResult = { relativePath: string; size: number };
 /** Browser-owned transfer queue. File objects survive SPA route/dialog changes;
  * transport sessions persist acknowledged chunks across an explicit re-selection. */
 export class StorageUploadQueue {
-  constructor(readonly scope = "") {}
+  constructor(readonly scope = "", readonly identity?: DraftIdentity) {}
   private snapshot: QueuedUpload[] = [];
   private listeners = new Set<() => void>();
   private records = new Map<string, UploadRecord>();
@@ -151,7 +152,8 @@ export class StorageUploadQueue {
     // Sending again after "already exists" replaces the file: the person asked for it by pressing the button.
     if (item.conflict) record.refuseExisting = false;
     if (item.state === "cancel-error") {
-      void this.cleanup(item, this.records.get(id)!);
+      this.update(id, { state: "cancelling", error: undefined });
+      void this.cleanup(item, record);
       return;
     }
     this.update(id, { state: "pending", error: undefined, conflict: undefined, recycleBinEntryId: undefined });
@@ -186,11 +188,11 @@ export class StorageUploadQueue {
     if (
       !item ||
       !record ||
-      ["finalizing", "success", "cancelled", "unknown"].includes(item.state)
+      ["finalizing", "success", "cancelling", "cancelled", "unknown"].includes(item.state)
     )
       return;
     record.cancelRequested = true;
-    this.update(id, { state: "cancelled" });
+    this.update(id, { state: "cancelling", notice: undefined, error: undefined });
     record.controller?.abort();
     if (!this.active.has(id)) void this.cleanup(item, record);
   }
@@ -203,6 +205,7 @@ export class StorageUploadQueue {
           item.nodeId,
           item.path,
           this.scope,
+          this.identity,
         );
       this.records.delete(item.id);
       this.update(item.id, { state: "cancelled", error: undefined });
@@ -273,6 +276,7 @@ export class StorageUploadQueue {
           retryUnknown,
           signal: controller.signal,
           scope: this.scope,
+          identity: this.identity,
           onProgress: (progress) =>
             this.update(item.id, { percent: progress.percent }),
           onFinalizing: () => this.update(item.id, { state: "finalizing" }),
@@ -292,7 +296,7 @@ export class StorageUploadQueue {
             body.set("relativePath", item.path);
             body.set("file", record.file);
             if (record.refuseExisting) body.set("ifExists", "fail");
-            return api.post<UploadResult>("/api/storage/local", body);
+            return api.post<UploadResult>("/api/storage/local", body, this.identity);
           },
           {
             signal: controller.signal,
@@ -300,6 +304,7 @@ export class StorageUploadQueue {
           },
         );
       }
+      if (record.cancelRequested) return;
       this.update(item.id, {
         state: "success",
         notice: undefined,

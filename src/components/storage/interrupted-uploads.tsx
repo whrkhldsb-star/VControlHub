@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { ActionButton } from "@/components/action-button";
-import { discardInterruptedUpload, listInterruptedUploads, matchInterruptedUpload, type InterruptedUpload } from "@/components/upload/interrupted-uploads";
+import { discardInterruptedUpload, INTERRUPTED_PAGE_SIZE, listInterruptedUploads, matchInterruptedUpload, type InterruptedUpload } from "@/components/upload/interrupted-uploads";
 import { formatBytes } from "@/lib/format/bytes";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -13,20 +13,39 @@ import type { QueuedUpload, StorageUploadQueue, UploadRequest } from "./storage-
  * Uploads that a reload or a closed tab cut off. The page lost the files, so each one is chosen again; what had
  * arrived stays and only the rest is sent. An upload of the same place that is in the queue by now replaces its row.
  */
-export function useInterruptedUploads(queue: StorageUploadQueue, items: readonly QueuedUpload[], visible: boolean, quickOnly = false) {
+export function useInterruptedUploads(queue: StorageUploadQueue, items: readonly QueuedUpload[], visible: boolean, quickNodes?: { id: string }[]) {
   const [uploads, setUploads] = useState<InterruptedUpload[]>([]);
+  const [page, setPage] = useState(0);
+  const [more, setMore] = useState(false);
+  const scanned = useRef(new Set<string>());
+  const nodeIds = quickNodes && JSON.stringify(quickNodes.map(node => node.id));
   useEffect(() => {
     if (!visible) return;
     const controller = new AbortController();
-    listInterruptedUploads(queue.scope, controller.signal, quickOnly)
+    const allowed = nodeIds && new Set<string>(JSON.parse(nodeIds));
+    if (page === 0) scanned.current.clear();
+    listInterruptedUploads(queue.scope, controller.signal, Boolean(allowed), entry =>
+      (!allowed || allowed.has(entry.storageNodeId!)) && !scanned.current.has(entry.sessionId) &&
+      !queue.getSnapshot().some(item => item.nodeId === entry.storageNodeId && item.path === entry.relativePath))
       .then((found) => {
-        if (!controller.signal.aborted) setUploads((previous) => previous.length || found.length ? found : previous);
+        if (controller.signal.aborted) return;
+        for (const row of found) scanned.current.add(row.sessionId);
+        setUploads(previous => page === 0 ? found : [...previous, ...found]);
+        setMore(found.length === INTERRUPTED_PAGE_SIZE);
       })
       .catch(() => undefined);
     return () => controller.abort();
-  }, [queue, visible, quickOnly]);
+  }, [queue, visible, nodeIds, page]);
   const rows = visible ? uploads.filter((upload) => !items.some((item) => item.nodeId === upload.nodeId && item.path === upload.path)) : [];
-  return { rows, remove: (upload: InterruptedUpload) => setUploads((current) => current.filter((row) => row.key !== upload.key)) };
+  function loadMore() {
+    setMore(false);
+    setPage(current => current + 1);
+  }
+  function remove(upload: InterruptedUpload) {
+    setUploads(current => current.filter(row => row.key !== upload.key));
+    if (more && rows.length <= 1) loadMore();
+  }
+  return { rows, remove, loadMore: more ? loadMore : undefined };
 }
 
 type ResumeShare = (files: UploadRequest[], nodeId: string) => void;
@@ -37,17 +56,18 @@ export function InterruptedQuickShares({ queue, nodes, onShare }: {
   onShare: ResumeShare;
 }) {
   const items = useSyncExternalStore(queue.subscribe, queue.getSnapshot, queue.getSnapshot);
-  const { rows, remove } = useInterruptedUploads(queue, items, true, true);
+  const { rows, remove, loadMore } = useInterruptedUploads(queue, items, true, nodes);
   const available = rows.filter(row => row.quickShare && nodes.some(node => node.id === row.nodeId));
   if (!available.length) return null;
-  return <InterruptedUploadRows queue={queue} rows={available} onShare={onShare} onRemove={remove} />;
+  return <InterruptedUploadRows queue={queue} rows={available} onShare={onShare} onRemove={remove} loadMore={loadMore} />;
 }
 
-export function InterruptedUploadRows({ queue, rows, onRemove, onShare }: {
+export function InterruptedUploadRows({ queue, rows, onRemove, onShare, loadMore }: {
   queue: StorageUploadQueue;
   rows: InterruptedUpload[];
   onRemove: (upload: InterruptedUpload) => void;
   onShare?: ResumeShare;
+  loadMore?: () => void;
 }) {
   const { t } = useI18n();
   const input = useRef<HTMLInputElement>(null);
@@ -105,13 +125,14 @@ export function InterruptedUploadRows({ queue, rows, onRemove, onShare }: {
               <ActionButton size="sm" variant="secondary" loading={busyKey === upload.key} disabled={busyKey !== null} onClick={() => choose(upload)}>
                 {t(onShare ? "sharesPage.quick.resume" : "storageUpload.interruptedChoose")}
               </ActionButton>
-              <ActionButton size="sm" variant="ghost" disabled={busyKey !== null} onClick={() => void run(upload, async () => { await discardInterruptedUpload(upload); return null; })}>
+              <ActionButton size="sm" variant="ghost" disabled={busyKey !== null} onClick={() => void run(upload, async () => { await discardInterruptedUpload(upload, queue.identity); return null; })}>
                 {t("storageUpload.interruptedDiscard")}
               </ActionButton>
             </div>
           </li>
         ))}
       </ul>
+      {loadMore && <ActionButton size="sm" variant="ghost" onClick={loadMore}>{t("storageUpload.interruptedMore")}</ActionButton>}
     </>
   );
 }

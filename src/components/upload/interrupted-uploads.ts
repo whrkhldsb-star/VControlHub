@@ -1,6 +1,6 @@
 "use client";
 
-import { api, ApiError } from "@/lib/http/api-client";
+import { api, ApiError, type DraftIdentity } from "@/lib/http/api-client";
 import type { MediaUploadSessionView } from "@/lib/storage/client";
 import { uploadContentFingerprint } from "@/lib/upload/content-fingerprint";
 import { uploadSessionUrl, STORAGE_UPLOAD_KEY, type SavedUploadSession } from "./chunked-upload-transport";
@@ -20,7 +20,8 @@ export type InterruptedUpload = {
   percent: number;
 };
 
-const LIMIT = 20;
+const LOOKUP_CONCURRENCY = 5;
+export const INTERRUPTED_PAGE_SIZE = 20;
 const lockName = (sessionId: string) => `vch-upload:${sessionId}`;
 
 /**
@@ -37,11 +38,16 @@ function savedUploads(scope: string, quickOnly: boolean) {
   const prefix = STORAGE_UPLOAD_KEY + JSON.stringify([scope]).slice(0, -1) + ",";
   const found: Array<{ key: string; saved: SavedUploadSession }> = [];
   try {
-    for (let index = 0; index < window.localStorage.length && found.length < LIMIT; index++) {
+    for (let index = 0; index < window.localStorage.length; index++) {
       const key = window.localStorage.key(index);
       if (!key?.startsWith(prefix)) continue;
-      const saved = JSON.parse(window.localStorage.getItem(key) ?? "null") as SavedUploadSession | null;
-      if (saved?.sessionId && saved.storageNodeId && saved.relativePath && (!quickOnly || saved.quickShare === true)) found.push({ key, saved });
+      try {
+        const saved = JSON.parse(window.localStorage.getItem(key) ?? "null") as SavedUploadSession | null;
+        if (typeof saved?.sessionId === "string" && saved.sessionId && saved.storageNodeId && saved.relativePath &&
+            (!quickOnly || saved.quickShare === true)) found.push({ key, saved });
+      } catch {
+        // A broken entry must not hide the next file in the same account.
+      }
     }
   } catch {
     // No storage, or another program's value under our prefix: there is nothing to offer.
@@ -49,8 +55,11 @@ function savedUploads(scope: string, quickOnly: boolean) {
   return found;
 }
 
-function forget(key: string) {
+function forget(key: string, sessionId: string) {
   try {
+    // Another tab may already have replaced this session under the same fingerprint.
+    const current = JSON.parse(window.localStorage.getItem(key) ?? "null") as SavedUploadSession | null;
+    if (current?.sessionId !== sessionId) return;
     window.localStorage.removeItem(key);
   } catch {
     // The next look reconciles with the server again.
@@ -58,12 +67,15 @@ function forget(key: string) {
 }
 
 /** The uploads this account began here for this customer that stopped half-way, as the server still holds them. */
-export async function listInterruptedUploads(scope: string, signal?: AbortSignal, quickOnly = false): Promise<InterruptedUpload[]> {
+export async function listInterruptedUploads(
+  scope: string, signal?: AbortSignal, quickOnly = false,
+  include: (upload: SavedUploadSession) => boolean = () => true,
+): Promise<InterruptedUpload[]> {
   const saved = savedUploads(scope, quickOnly);
   if (!saved.length) return [];
   const sending = new Set((await navigator.locks?.query())?.held?.map((lock) => lock.name) ?? []);
-  const rows = await Promise.all(saved.map(async ({ key, saved: entry }): Promise<InterruptedUpload | null> => {
-    if (sending.has(lockName(entry.sessionId))) return null;
+  const candidates = saved.filter(({ saved: entry }) => !sending.has(lockName(entry.sessionId)) && include(entry));
+  async function read({ key, saved: entry }: typeof candidates[number]): Promise<InterruptedUpload | null> {
     try {
       const { session } = await api.get<{ session: MediaUploadSessionView }>(uploadSessionUrl(entry.sessionId), { signal });
       const waiting = (session.status === "PENDING" || session.status === "UPLOADING") && !session.recoveryRequired;
@@ -77,21 +89,29 @@ export async function listInterruptedUploads(scope: string, signal?: AbortSignal
         percent: Math.floor(100 * session.receivedChunks.length / Math.max(1, session.totalChunks)),
       };
     } catch (error) {
-      if (error instanceof ApiError && error.status === 404) forget(key);
+      if (error instanceof ApiError && error.status === 404) forget(key, entry.sessionId);
       return null;
     }
-  }));
-  return rows.filter((row): row is InterruptedUpload => row !== null);
+  }
+  // The display limit counts resumable files. Completed or expired markers are still
+  // useful when the original file is picked again and must not crowd out a later upload.
+  const rows: InterruptedUpload[] = [];
+  for (let offset = 0; offset < candidates.length && rows.length < INTERRUPTED_PAGE_SIZE; offset += LOOKUP_CONCURRENCY) {
+    signal?.throwIfAborted();
+    const next = await Promise.all(candidates.slice(offset, offset + LOOKUP_CONCURRENCY).map(read));
+    for (const row of next) if (row) rows.push(row);
+  }
+  return rows.slice(0, INTERRUPTED_PAGE_SIZE);
 }
 
 /** Frees the chunks that arrived at once instead of when the session expires. */
-export async function discardInterruptedUpload(upload: InterruptedUpload): Promise<void> {
+export async function discardInterruptedUpload(upload: InterruptedUpload, identity?: DraftIdentity): Promise<void> {
   try {
-    await api.delete(uploadSessionUrl(upload.sessionId));
+    await api.delete(uploadSessionUrl(upload.sessionId), identity);
   } catch (error) {
     if (!(error instanceof ApiError && error.status === 404)) throw error;
   }
-  forget(upload.key);
+  forget(upload.key, upload.sessionId);
 }
 
 /**

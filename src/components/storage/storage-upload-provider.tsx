@@ -27,13 +27,18 @@ import { useI18n } from "@/lib/i18n/use-locale";
 import { IconButton } from "@/components/ui-primitives";
 import { ButtonLink } from "@/components/action-button";
 import { cn } from "@/lib/ui/cn";
+import type { DraftIdentity } from "@/lib/http/api-client";
 
 const Context = createContext<StorageUploadQueue | null>(null);
 const EMPTY: ReturnType<StorageUploadQueue["getSnapshot"]> = [];
 const serverSnapshot = () => EMPTY;
 
-const ACTIVE_STATES = new Set<QueuedUpload["state"]>(["pending", "uploading", "finalizing", "paused"]);
+const ACTIVE_STATES = new Set<QueuedUpload["state"]>(["pending", "uploading", "finalizing", "paused", "cancelling"]);
 const FAILED_STATES = new Set<QueuedUpload["state"]>(["error", "cancel-error", "unknown"]);
+
+export function useStorageIdentity() {
+  return useContext(Context)?.identity;
+}
 
 export function useStorageUploads() {
   const shared = useContext(Context);
@@ -63,7 +68,7 @@ export function StorageUploadStatus() {
   // Cut-off uploads wait where files are; the panel does not follow the person to every page for them alone.
   const path = usePathname();
   const visible = path === "/files" || path?.startsWith("/files/") || (path !== "/shares" && items.length > 0);
-  const { rows: interrupted, remove } = useInterruptedUploads(queue, items, visible);
+  const { rows: interrupted, remove, loadMore } = useInterruptedUploads(queue, items, visible);
   if (!items.length && !interrupted.length) return null;
   const active = items.filter((item) => ACTIVE_STATES.has(item.state));
   const canClear = items.some((item) => queue.canClear(item));
@@ -118,7 +123,7 @@ export function StorageUploadStatus() {
       </div>
       {collapsed ? null : (
         <div className="border-t border-[var(--border-subtle)] px-3">
-          {interrupted.length ? <InterruptedUploadRows queue={queue} rows={interrupted} onRemove={remove} /> : null}
+          {interrupted.length ? <InterruptedUploadRows queue={queue} rows={interrupted} onRemove={remove} loadMore={loadMore} /> : null}
           {items.length ? <UploadQueueItems queue={queue} /> : null}
           {canClear && active.length > 0 ? (
             <div className="flex justify-end border-t border-[var(--border-subtle)] py-1.5">
@@ -229,11 +234,13 @@ export function UploadQueueItems({
 export function StorageUploadProvider({
   children,
   scope,
+  identity,
 }: {
   children: ReactNode;
   scope: string;
+  identity?: DraftIdentity;
 }) {
-  const [queue] = useState(() => new StorageUploadQueue(scope));
+  const [queue] = useState(() => new StorageUploadQueue(scope, identity));
   const disposal = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => {
     clearTimeout(disposal.current);

@@ -11,6 +11,7 @@ vi.mock("next/navigation", async (importOriginal) => ({
 }));
 
 import { listInterruptedUploads } from "@/components/upload/interrupted-uploads";
+import { STORAGE_UPLOAD_KEY } from "@/components/upload/chunked-upload-transport";
 import { StorageUploadProvider, StorageUploadStatus } from "../storage-upload-provider";
 import { StorageUploadQueue } from "../storage-upload-queue";
 import { InterruptedQuickShares } from "../interrupted-uploads";
@@ -82,6 +83,32 @@ afterEach(() => {
 });
 
 describe("uploads cut off by a reload", () => {
+  it("ignores malformed and finished markers and reaches the next page of resumable files", async () => {
+    const key = (id: string) => STORAGE_UPLOAD_KEY + JSON.stringify([SCOPE, id]);
+    localStorage.setItem(key("malformed"), "{");
+    const saved = (id: string) => ({
+      sessionId: id, relativePath: id, storageNodeId: "node", filename: id, lastModified: 1, size: 1,
+    });
+    for (let index = 0; index < 41; index++) {
+      const id = index < 20 ? `finished-${index}` : `ready-${index}`;
+      localStorage.setItem(key(id), JSON.stringify(saved(id)));
+    }
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const id = String(input).split("/").at(-1)!;
+      return Response.json({ session: {
+        ...saved(id), id, totalSize: 1, totalChunks: 1, receivedChunks: [], expiresAt: new Date(Date.now() + 300_000).toISOString(),
+        status: id.startsWith("finished-") ? "COMPLETED" : "UPLOADING",
+      } });
+    }));
+    panel();
+    const more = await screen.findByRole("button", { name: "查看更多中断的上传" });
+    expect(screen.getAllByText(/^ready-/)).toHaveLength(20);
+    await userEvent.setup().click(more);
+    await waitFor(() => expect(screen.getAllByText(/^ready-/)).toHaveLength(21));
+    expect(screen.queryByText(/^finished-/)).toBeNull();
+    expect(localStorage).toHaveLength(42);
+  });
+
   it("resumes with a public link only after an explicit choice on the share page", async () => {
     const { calls } = await interruptedUpload(true);
     render(<StorageUploadProvider scope={SCOPE}>

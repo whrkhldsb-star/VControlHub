@@ -33,7 +33,7 @@ export default function WorkspaceShell({
   // Keep uploads and terminal tabs across page navigation, but release both when the account or customer changes.
   const scope = `${userId}:${gate.currentTeamId ?? "personal"}`;
   return (
-    <StorageUploadProvider key={scope} scope={scope}>
+    <StorageUploadProvider key={scope} scope={scope} identity={{ expectedUserId: userId, expectedTeamId: gate.currentTeamId ?? null }}>
       <SshTerminalProvider>
         <SkipLink />
         <SessionGateProvider value={gate}>

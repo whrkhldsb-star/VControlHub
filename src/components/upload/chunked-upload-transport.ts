@@ -1,7 +1,7 @@
 "use client";
 
 import { abortableDelay, RATE_LIMIT_MAX_RETRIES } from "@/components/storage/rate-limit-retry";
-import { api, ApiError } from "@/lib/http/api-client";
+import { api, ApiError, type DraftIdentity } from "@/lib/http/api-client";
 import { readRefusal } from "@/lib/http/error-message";
 import { mediaUploadResumeKey, uploadContentFingerprint } from "@/lib/upload/content-fingerprint";
 import type { MediaUploadSessionView } from "@/lib/storage/client";
@@ -25,6 +25,7 @@ export type StorageUploadTarget = {
   relativePath: string;
   signal?: AbortSignal;
   scope?: string;
+  identity?: DraftIdentity;
   refuseExisting?: boolean;
   quickShare?: boolean;
   retryUnknown?: boolean;
@@ -118,7 +119,7 @@ export async function cancelSavedUpload(target: StorageUploadTarget) {
   const saved = readSession(key, destination);
   if (!saved) return;
   try {
-    await api.delete(uploadSessionUrl(saved.sessionId));
+    await api.delete(uploadSessionUrl(saved.sessionId), target.identity);
   } catch (error) {
     if (!(error instanceof ApiError && error.status === 404)) throw error;
   }
@@ -178,7 +179,7 @@ export async function openChunkedUpload(target: UploadTarget): Promise<Upload> {
       relativePath: storage ? relativePath : relativePath || undefined,
       refuseExisting: storage ? target.refuseExisting ?? false : undefined,
     },
-    storage ? undefined : { signal },
+    storage ? target.identity : { signal },
   );
   if (!storage) signal?.throwIfAborted();
   const upload = { key, target, session, resumed: false };
@@ -217,6 +218,7 @@ async function putChunk(upload: Upload, index: number, buffer: ArrayBuffer, retr
   for (let attempt = 0; ; attempt++) {
     retrySignal.throwIfAborted();
     const response = await api.put<Response>(url, buffer, {
+      ...(upload.target.kind === "storage" ? upload.target.identity : undefined),
       raw: true,
       headers: { "Content-Type": "application/octet-stream" },
       signal: upload.target.signal,
