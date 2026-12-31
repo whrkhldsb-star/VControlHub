@@ -22,7 +22,7 @@ import {
 import { usePathname } from "next/navigation";
 import { InterruptedUploadRows, useInterruptedUploads } from "./interrupted-uploads";
 import { StorageUploadQueue, type QueuedUpload } from "./storage-upload-queue";
-import { endScopeSwitchRelease, isScopeSwitchReleasing, registerActiveWork } from "@/lib/forms/active-work-guard";
+import { endScopeSwitchRelease, getActiveWorkSnapshot, isScopeSwitchReleasing, registerActiveWork } from "@/lib/forms/active-work-guard";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { IconButton } from "@/components/ui-primitives";
 import { ButtonLink } from "@/components/action-button";
@@ -252,7 +252,8 @@ export function StorageUploadProvider({
     let unregisterWork = registerActiveWork("upload", countIncomplete());
     const beforeUnload = (event: BeforeUnloadEvent) => {
       if (isScopeSwitchReleasing()) return;
-      if (countIncomplete() > 0) {
+      // A quick share may still be publishing its link after the last byte was written.
+      if (getActiveWorkSnapshot().activeUploads > 0) {
         event.preventDefault();
         event.returnValue = "";
       }

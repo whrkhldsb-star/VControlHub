@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { QuickShareProvider } from "@/components/storage/quick-share-provider";
 import { StorageUploadProvider, useStorageUploads } from "@/components/storage/storage-upload-provider";
 import { api, ApiError } from "@/lib/http/api-client";
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
@@ -14,7 +15,17 @@ const nodes = [
   { id: "home", name: "Home drive", isDefault: true },
 ];
 const uploadLabel = "选择文件或拖到这里，上传并分享";
-const panel = () => render(<QuickShare nodes={nodes} directory="QuickShare" />);
+function Workspace({ show = true, team = "team" }: { show?: boolean; team?: string }) {
+  return (
+    <StorageUploadProvider key={team} scope={`user:${team}`}>
+      <QuickShareProvider userId="user" teamId={team}>
+        <DriveUpload />
+        {show && <QuickShare nodes={nodes} directory="QuickShare" />}
+      </QuickShareProvider>
+    </StorageUploadProvider>
+  );
+}
+const panel = () => render(<Workspace />);
 
 function DriveUpload() {
   const queue = useStorageUploads();
@@ -47,7 +58,7 @@ describe("quick share", () => {
     expect(post).toHaveBeenCalledTimes(2);
     expect(post).toHaveBeenLastCalledWith("/api/share-links", {
       storageNodeId: "home", path: "QuickShare/confirmed/report.txt", entryType: "FILE", quick: true,
-    });
+    }, { signal: expect.any(AbortSignal), expectedUserId: "user", expectedTeamId: "team" });
     expect(link).toHaveAttribute("href", `${location.origin}/share/first-link`);
     await user.click(screen.getByRole("button", { name: "复制链接" }));
     expect(await navigator.clipboard.readText()).toBe(link.textContent);
@@ -74,7 +85,67 @@ describe("quick share", () => {
       "/api/storage/local", "/api/share-links", "/api/storage/local", "/api/share-links", "/api/share-links",
     ]);
     expect(post.mock.calls[1]![1]).not.toEqual(post.mock.calls[3]![1]);
-    expect(post.mock.calls[4]).toEqual(post.mock.calls[3]);
+    expect(post.mock.calls[4]![1]).toEqual(post.mock.calls[3]![1]);
+  });
+
+  it("finishes work away from the page, restores the link once and can hide it", async () => {
+    const upload = Promise.withResolvers<{ relativePath: string; size: number }>();
+    const post = vi.spyOn(api, "post").mockReturnValueOnce(upload.promise).mockResolvedValueOnce({ token: "away" });
+    const view = panel();
+    fireEvent.change(screen.getByLabelText(uploadLabel), { target: { files: [new File(["x"], "song.wav")] } });
+    view.rerender(<Workspace show={false} />);
+    await act(async () => upload.resolve({ relativePath: "QuickShare/confirmed/song.wav", size: 1 }));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+    view.rerender(<Workspace />);
+    expect(await screen.findByText(/\/share\/away/)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "隐藏已生成的链接" }));
+    view.rerender(<Workspace show={false} />);
+    view.rerender(<Workspace />);
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(post).toHaveBeenCalledTimes(2);
+  });
+
+  it("preserves both namesakes from a single drop and forgets their links when the customer changes", async () => {
+    const paths: string[] = [];
+    vi.spyOn(api, "post").mockImplementation(async (url, body) => {
+      if (url === "/api/storage/local") return { relativePath: (body as FormData).get("relativePath"), size: 1 };
+      paths.push((body as { path: string }).path);
+      return { token: `result-${paths.length}` };
+    });
+    const view = panel();
+    const files = [new File(["a"], "same.txt"), new File(["b"], "same.txt")];
+    fireEvent.drop(screen.getByRole("button", { name: uploadLabel }), { dataTransfer: { files } });
+    await waitFor(() => expect(screen.getAllByRole("link")).toHaveLength(2));
+    expect(new Set(paths).size).toBe(2);
+    for (const path of paths) expect(path).toMatch(/^QuickShare\/[^/]+\/same\.txt$/);
+    view.rerender(<Workspace team="other" />);
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
+  it.each([false, true])("waits out a publishing limit only in the same customer scope (switch: %s)", async (switchTeam) => {
+    const post = vi.spyOn(api, "post")
+      .mockResolvedValueOnce({ relativePath: "QuickShare/item.txt", size: 1 })
+      .mockRejectedValueOnce(new ApiError(429, { retryAfterMs: 60_000 }))
+      .mockResolvedValueOnce({ token: "after-limit" });
+    const view = panel();
+    vi.useFakeTimers();
+    try {
+      await act(async () => {
+        fireEvent.change(screen.getByLabelText(uploadLabel), { target: { files: [new File(["a"], "item.txt")] } });
+      });
+      expect(screen.getByText(/稍后会自动重试/)).toBeVisible();
+      if (switchTeam) view.rerender(<Workspace team="other" />);
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+      if (switchTeam) {
+        expect(post).toHaveBeenCalledTimes(2);
+        expect(screen.queryByRole("link")).toBeNull();
+      } else {
+        expect(screen.getByText(/\/share\/after-limit/)).toBeVisible();
+        expect(post.mock.calls.map(([url]) => url)).toEqual(["/api/storage/local", "/api/share-links", "/api/share-links"]);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("does not publish a failed upload or a dropped directory", async () => {
@@ -95,12 +166,7 @@ describe("quick share", () => {
       if (url === "/api/storage/local") return { relativePath: (body as FormData).get("relativePath"), size: 1 };
       return { token: (body as { path: string }).path.split("/").pop() };
     });
-    render(
-      <StorageUploadProvider scope="user:team">
-        <DriveUpload />
-        <QuickShare nodes={nodes} directory="QuickShare" />
-      </StorageUploadProvider>,
-    );
+    panel();
     fireEvent.click(screen.getByText("Drive upload"));
     fireEvent.change(screen.getByLabelText(uploadLabel), { target: { files: [new File(["a"], "one.txt"), new File(["b"], "two.txt")] } });
     expect(await screen.findByText(/\/share\/one.txt/)).toBeVisible();

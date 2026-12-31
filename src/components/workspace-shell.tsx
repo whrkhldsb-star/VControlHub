@@ -12,6 +12,7 @@ import { MobileNav } from "./mobile-nav";
 import { NavigationVisibilityProvider } from "./navigation-visibility";
 import { SkipLink } from "./skip-link";
 import { SshTerminalProvider } from "./ssh-terminal-context";
+import { QuickShareProvider } from "./storage/quick-share-provider";
 import { StorageUploadProvider, StorageUploadStatus } from "./storage/storage-upload-provider";
 import { UrgentAnnouncements } from "./announcements/urgent-announcements";
 
@@ -44,7 +45,9 @@ export default function WorkspaceShell({
                 <main id="main-content" tabIndex={-1} className="min-w-0 flex-1 overflow-x-clip pb-[calc(4.25rem+env(safe-area-inset-bottom))] outline-none lg:pb-0">
                   <UrgentAnnouncements userId={userId} />
                   <StorageUploadStatus />
-                  {children}
+                  <QuickShareProvider userId={userId} teamId={gate.currentTeamId ?? null}>
+                    {children}
+                  </QuickShareProvider>
                 </main>
               </div>
             </div>
