@@ -1499,7 +1499,8 @@ model ShareLink {
 model ShareAccessLog {
   id          String   @id @default(cuid())
   shareLinkId String
-  action      String // "view" | "download" | "password_attempt"
+  action      String // "view" | "download" | "stream" | "password_attempt" | "delivery_failed"
+  bytesSent   BigInt? // Body bytes read from this response. Null on non-transfers and older rows.
   ip          String?
   userAgent   String?
   accessedAt  DateTime @default(now())
