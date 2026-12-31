@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { withSamplingClaim, type SamplingClaim } from "@/lib/monitoring/sampling-claim";
 /**
  * Daily server uptime rollup (status-page heatmap source).
@@ -10,7 +11,7 @@ import { withSamplingClaim, type SamplingClaim } from "@/lib/monitoring/sampling
  */
 import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
-import { dayCoverageMinutes, sampleCoverageSql } from "./coverage";
+import { dayCoverageMinutes, sampleCoverageSql, type CoverageWindow } from "./coverage";
 import { appTimeZoneDateKey, shiftAppTimeZoneDay, startOfDayInAppTimeZone } from "@/lib/datetime/time-zone";
 
 export { SAMPLE_SPAN_CAP_INTERVALS } from "./coverage";
@@ -19,6 +20,7 @@ const logger = createLogger("uptime-rollup");
 const ROLLUP_BATCH_SIZE = 500;
 
 type DayRow = {
+  dayStart: Date;
   serverId: string;
   online: bigint | number;
   offline: bigint | number;
@@ -39,7 +41,8 @@ function dailySummary(row: DayRow, dayMinutes: number) {
   const offlineMinutes = Math.min(dayMinutes - onlineMinutes, Math.round(offlineSeconds / 60));
   const coveredSeconds = onlineSeconds + offlineSeconds;
   // A sample from yesterday may cover time today even when today's check count is zero.
-  const share = coveredSeconds > 0 ? onlineSeconds / coveredSeconds : online / checkCount;
+  // A late resource reading alone contributes no uptime. The status page treats zero coverage and checks as unknown.
+  const share = coveredSeconds > 0 ? onlineSeconds / coveredSeconds : online / Math.max(1, checkCount);
   const { serverId, cpuAverage, cpuPeak, memoryPeak, diskPeak } = row;
   return { serverId, uptimePercent: Math.round(share * 10000) / 100, onlineMinutes, offlineMinutes, checkCount,
     cpuAverage, cpuPeak, memoryPeak, diskPeak };
@@ -62,26 +65,47 @@ export async function rollupServerUptimeForDay(
   claim?: SamplingClaim,
 ): Promise<{ upserted: number }> {
   const dayStart = startOfDayInAppTimeZone(day);
-  const dayEnd = shiftAppTimeZoneDay(dayStart, 1);
   const now = new Date();
-  const coverEnd = now < dayEnd ? now : dayEnd;
+  return { upserted: await rollupWindows([dayStart], now, claim) };
+}
+
+async function rollupWindows(starts: Date[], now: Date, claim?: SamplingClaim, fillMissing = false) {
   claim?.signal.throwIfAborted();
-  if (coverEnd <= dayStart) return { upserted: 0 };
-  const dayMinutes = dayCoverageMinutes(dayStart, now);
+  const windows: CoverageWindow[] = starts.filter(start => start < now).map(start => {
+    const midnight = shiftAppTimeZoneDay(start, 1);
+    return { start, end: midnight < now ? midnight : now };
+  });
+  if (!windows.length) return 0;
+  // A reading observed before midnight can be stored the next day. Today and yesterday share
+  // this scan, so the normal worker still reads only those two days plus one carry per host.
+  const following = shiftAppTimeZoneDay(windows.at(-1)!.start, 2);
+  const through = following < now ? following : now;
   const rows = await prisma.$queryRaw<DayRow[]>`
-    SELECT "serverId",
+    SELECT "dayStart", "serverId",
       count(*) FILTER (WHERE in_window AND "isOnline") AS online,
       count(*) FILTER (WHERE in_window AND NOT "isOnline") AS offline,
       sum(span) FILTER (WHERE "isOnline") AS online_s,
       sum(span) FILTER (WHERE NOT "isOnline") AS offline_s,
-      avg("cpuUsage") FILTER (WHERE in_window AND "isOnline") AS "cpuAverage",
-      max("cpuUsage") FILTER (WHERE in_window AND "isOnline") AS "cpuPeak",
-      max("memUsage") FILTER (WHERE in_window AND "isOnline") AS "memoryPeak",
-      max("diskUsage") FILTER (WHERE in_window AND "isOnline") AS "diskPeak"
-    FROM (${sampleCoverageSql(dayStart, coverEnd)}) samples
-    WHERE in_window OR span > 0
-    GROUP BY "serverId"`;
+      avg("cpuUsage") FILTER (WHERE measured AND "isOnline") AS "cpuAverage",
+      max("cpuUsage") FILTER (WHERE measured AND "isOnline") AS "cpuPeak",
+      max("memUsage") FILTER (WHERE measured AND "isOnline") AS "memoryPeak",
+      max("diskUsage") FILTER (WHERE measured AND "isOnline") AS "diskPeak"
+    FROM (${sampleCoverageSql(windows[0]!.start, through, undefined, windows)}) samples
+    WHERE in_window OR span > 0 OR (measured AND "isOnline" AND coalesce("cpuUsage", "memUsage", "diskUsage") IS NOT NULL)
+    GROUP BY "dayStart", "serverId"`;
 
+  let upserted = 0;
+  for (const [timestamp, summaries] of Map.groupBy(rows, row => row.dayStart.getTime())) {
+    const batch = fillMissing
+      ? summaries.filter(row => row.cpuPeak !== null || row.memoryPeak !== null || row.diskPeak !== null)
+      : summaries;
+    upserted += await writeDay(new Date(timestamp), batch, now, fillMissing, claim);
+  }
+  return upserted;
+}
+
+async function writeDay(dayStart: Date, rows: DayRow[], now: Date, fillMissing: boolean, claim?: SamplingClaim) {
+  const dayMinutes = dayCoverageMinutes(dayStart, now);
   let upserted = 0;
   let sampleTotal = 0;
 
@@ -102,11 +126,13 @@ export async function rollupServerUptimeForDay(
       JOIN servers s ON s.id = summary."serverId" AND s.enabled
       ORDER BY s.id FOR SHARE OF s
       ON CONFLICT ("serverId", date) DO UPDATE SET
-        "uptimePercent" = EXCLUDED."uptimePercent", "onlineMinutes" = EXCLUDED."onlineMinutes",
-        "offlineMinutes" = EXCLUDED."offlineMinutes", "checkCount" = EXCLUDED."checkCount",
+        ${fillMissing ? Prisma.empty : Prisma.sql`
+          "uptimePercent" = EXCLUDED."uptimePercent", "onlineMinutes" = EXCLUDED."onlineMinutes",
+          "offlineMinutes" = EXCLUDED."offlineMinutes", "checkCount" = EXCLUDED."checkCount",`}
         "cpuAverage" = EXCLUDED."cpuAverage", "cpuPeak" = EXCLUDED."cpuPeak",
         "memoryPeak" = EXCLUDED."memoryPeak", "diskPeak" = EXCLUDED."diskPeak"
-      WHERE (stored."checkCount", stored."onlineMinutes" + stored."offlineMinutes")
+      WHERE (${!fillMissing} OR coalesce(stored."cpuAverage", stored."cpuPeak", stored."memoryPeak", stored."diskPeak") IS NULL)
+        AND (stored."checkCount", stored."onlineMinutes" + stored."offlineMinutes")
          <= (EXCLUDED."checkCount", EXCLUDED."onlineMinutes" + EXCLUDED."offlineMinutes")
         AND (stored."checkCount", stored."uptimePercent", stored."onlineMinutes", stored."offlineMinutes",
              stored."cpuAverage", stored."cpuPeak", stored."memoryPeak", stored."diskPeak")
@@ -122,15 +148,25 @@ export async function rollupServerUptimeForDay(
       samples: sampleTotal,
     });
   }
-  return { upserted };
+  return upserted;
 }
 
-/** Roll up today + yesterday (covers late-night boundary samples). */
+// A worker only needs to look for pre-upgrade gaps once. The database decides whether each
+// write is still needed, including when two workers start together or retry a partial batch.
+let checkedHistory = false;
+
+/** Roll up today + yesterday and, on startup, fill retained history for the seven-day diagnosis. */
 export async function rollupRecentServerUptime(claim?: SamplingClaim): Promise<{
   upserted: number;
 }> {
   const now = new Date();
-  const today = await rollupServerUptimeForDay(now, claim);
-  const y = await rollupServerUptimeForDay(shiftAppTimeZoneDay(now, -1), claim);
-  return { upserted: today.upserted + y.upserted };
+  const today = startOfDayInAppTimeZone(now);
+  const yesterday = shiftAppTimeZoneDay(today, -1);
+  let upserted = await rollupWindows([yesterday, today], now, claim);
+  if (!checkedHistory) {
+    const history = Array.from({ length: 6 }, (_, index) => shiftAppTimeZoneDay(today, index - 7));
+    upserted += await rollupWindows(history, now, claim, true);
+    checkedHistory = true;
+  }
+  return { upserted };
 }

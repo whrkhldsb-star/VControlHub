@@ -23,7 +23,7 @@ The ten migrations are additive. Rolling back the application leaves them in pla
 | `20261228025700_api_token_command_approval` | Adds `ApiTokenApprovalMode` and `api_tokens.approvalMode`. Existing tokens default to `high_risk`. |
 | `20261231131000_share_transfer_bytes` | Adds `share_access_logs.bytesSent`. Older receipts have an unknown byte count. |
 | `20261231131500_scheduled_backup_drills` | Adds `backup_schedules.drillAfterBackup`, disabled by default. |
-| `20261231133200_daily_resource_summary` | Stores daily CPU averages and peaks, memory peaks and disk peaks alongside uptime. Older rows have no resource readings. |
+| `20261231133200_daily_resource_summary` | Stores daily CPU averages and peaks, memory peaks and disk peaks alongside uptime. On its first successful cycle, the sampler fills missing resource summaries for the previous seven days where complete raw samples remain. |
 | `20261231140000_deployment_dispatch_fingerprint` | Adds `deployment_runs.dispatchFingerprint` to match retried dispatches to the original deployment parameters. |
 | `20261231140100_metric_observation_time` | Adds `metric_snapshots.observedAt` to distinguish the observation time from the time the snapshot was stored. |
 

@@ -1,11 +1,52 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
-import { startOfDayInAppTimeZone } from "@/lib/datetime/time-zone";
+import { shiftAppTimeZoneDay, startOfDayInAppTimeZone } from "@/lib/datetime/time-zone";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
-import { rollupServerUptimeForDay } from "../rollup";
+import { rollupRecentServerUptime, rollupServerUptimeForDay } from "../rollup";
+
+it.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("assigns late resources by observation and fills only missing retained days", async ({ onTestFinished }) => {
+  assertDisposableTestDatabase();
+  const today = startOfDayInAppTimeZone(new Date("2026-09-12T12:00:00Z"));
+  const at = (day: number, minute = 0) => new Date(shiftAppTimeZoneDay(today, day).getTime() + minute * 60_000);
+  vi.useFakeTimers({ toFake: ["Date"] }).setSystemTime(at(0, 60));
+  onTestFinished(() => { vi.useRealTimers(); });
+  const serverId = randomUUID();
+  const delayed = randomUUID();
+  await prisma.server.createMany({ data: [serverId, delayed].map(id => ({ id, name: id, host: "localhost", username: "user" })) });
+  const stored = { serverId, uptimePercent: 70, onlineMinutes: 7, offlineMinutes: 3, checkCount: 1 };
+  await prisma.serverUptimeSnapshot.createMany({ data: [
+    { ...stored, date: at(-8) }, { ...stored, date: at(-7) },
+    { ...stored, date: at(-6), checkCount: 2 }, { ...stored, date: at(-5) },
+    { ...stored, date: at(-3), cpuAverage: 45, cpuPeak: 45 },
+  ] });
+  const sample = { serverId, intervalSeconds: 300, isOnline: true };
+  await prisma.metricSnapshot.createMany({ data: [
+    ...[-8, -7, -6, -4, -3].map(day => ({ ...sample, createdAt: at(day, 3), cpuUsage: 32, memUsage: 74, diskUsage: 88 })),
+    { ...sample, createdAt: at(-2, 3), isOnline: false, cpuUsage: 0, memUsage: 0, diskUsage: 0 },
+    { ...sample, createdAt: at(0, -6), cpuUsage: 10, memUsage: 4 },
+    { ...sample, createdAt: at(0, 1), observedAt: at(0, -1), cpuUsage: 50, memUsage: 80, diskUsage: 68 },
+    { ...sample, createdAt: at(0, 2), observedAt: today, cpuUsage: 30, memUsage: 5 },
+    { ...sample, serverId: delayed, createdAt: at(0, 1), observedAt: at(0, -1), cpuUsage: 60 },
+  ] });
+  const summary = (day: number, id = serverId) => prisma.serverUptimeSnapshot.findUniqueOrThrow({
+    where: { serverId_date: { serverId: id, date: at(day) } },
+  });
+  await rollupRecentServerUptime();
+  expect(await summary(-1)).toMatchObject({ cpuAverage: 30, cpuPeak: 50, memoryPeak: 80, diskPeak: 68, onlineMinutes: 6, checkCount: 1 });
+  expect(await summary(0)).toMatchObject({ cpuAverage: 30, cpuPeak: 30, memoryPeak: 5, diskPeak: null, onlineMinutes: 12, checkCount: 2 });
+  expect(await summary(-1, delayed)).toMatchObject({ cpuPeak: 60, onlineMinutes: 0, offlineMinutes: 0, checkCount: 0 });
+  expect(await summary(-7)).toMatchObject({ ...stored, cpuAverage: 32, cpuPeak: 32, memoryPeak: 74, diskPeak: 88 });
+  expect(await summary(-4)).toMatchObject({ cpuPeak: 32, uptimePercent: 100, checkCount: 1 });
+  for (const day of [-8, -6, -5]) expect((await summary(day)).cpuPeak).toBeNull();
+  expect(await summary(-3)).toMatchObject({ ...stored, cpuPeak: 45, cpuAverage: 45 });
+  expect(await prisma.serverUptimeSnapshot.count({ where: { serverId, date: at(-2) } })).toBe(0);
+  await prisma.metricSnapshot.deleteMany({ where: { serverId, createdAt: { lt: today } } });
+  expect(await rollupRecentServerUptime()).toEqual({ upserted: 0 });
+  expect((await summary(-1)).cpuAverage).toBe(30);
+});
 
 it.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("fences stale rollups and counts each changed summary once across concurrent retries", async () => {
   assertDisposableTestDatabase();

@@ -256,7 +256,7 @@ Git 安装在菜单和 `deploy/upgrade.sh` 中使用同一套版本选择。下�
 | `20261228025700_api_token_command_approval` | 新增 `ApiTokenApprovalMode` 和 `api_tokens.approvalMode`。已有令牌默认采用高风险审批 `high_risk`。 |
 | `20261231131000_share_transfer_bytes` | 新增 `share_access_logs.bytesSent`。历史记录的传输字节数为空。 |
 | `20261231131500_scheduled_backup_drills` | 新增 `backup_schedules.drillAfterBackup`，已有计划默认关闭备份后演练。 |
-| `20261231133200_daily_resource_summary` | 为 `server_uptime_snapshots` 增加 CPU 日均值与峰值、内存和磁盘峰值。历史日期的新增指标为空。 |
+| `20261231133200_daily_resource_summary` | 为 `server_uptime_snapshots` 增加 CPU 日均值与峰值、内存和磁盘峰值。采样进程启动后，首轮成功采样会用保留的原始样本补齐过去七天缺失的资源统计。原始样本已清理或少于当天检查次数的日期保留原记录。 |
 | `20261231140000_deployment_dispatch_fingerprint` | 新增可空的 `deployment_runs.dispatchFingerprint`，用于在重试时核对原始部署参数。 |
 | `20261231140100_metric_observation_time` | 新增可空的 `metric_snapshots.observedAt`，区分指标的实际观测时间和入库时间。 |
 

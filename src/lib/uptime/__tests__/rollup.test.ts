@@ -16,7 +16,9 @@ vi.mock("@/lib/logging", () => ({
   }),
 }));
 
-import { rollupServerUptimeForDay } from "../rollup";
+import { rollupRecentServerUptime, rollupServerUptimeForDay } from "../rollup";
+
+const dayStart = startOfDayInAppTimeZone(new Date("2026-07-19T12:00:00Z"));
 
 function writtenBatch() {
   const [, date, data] = prismaMock.$executeRaw.mock.lastCall!;
@@ -31,8 +33,8 @@ describe("rollupServerUptimeForDay", () => {
   it("turns covered sample time into daily uptime rows", async () => {
     prismaMock.$queryRaw.mockResolvedValueOnce([
       // 2 online samples covering 10 minutes, 1 offline sample covering 5.
-      { serverId: "s1", online: BigInt(2), offline: BigInt(1), online_s: 600, offline_s: 300 },
-      { serverId: "s2", online: BigInt(0), offline: BigInt(1), online_s: null, offline_s: 300 },
+      { dayStart, serverId: "s1", online: BigInt(2), offline: BigInt(1), online_s: 600, offline_s: 300 },
+      { dayStart, serverId: "s2", online: BigInt(0), offline: BigInt(1), online_s: null, offline_s: 300 },
     ]);
 
     const result = await rollupServerUptimeForDay(new Date("2026-07-19T12:00:00Z"));
@@ -49,15 +51,15 @@ describe("rollupServerUptimeForDay", () => {
 
   it("weights by time, not by sample count, when the interval changed during the day", async () => {
     // 12 one-minute online samples (12 min) and one 30-minute offline sample.
-    prismaMock.$queryRaw.mockResolvedValueOnce([{ serverId: "s1", online: 12, offline: 1, online_s: 720, offline_s: 1800 }]);
+    prismaMock.$queryRaw.mockResolvedValueOnce([{ dayStart, serverId: "s1", online: 12, offline: 1, online_s: 720, offline_s: 1800 }]);
     await rollupServerUptimeForDay(new Date("2026-07-19T12:00:00Z"));
     expect(writtenBatch().rows).toEqual([{ serverId: "s1", uptimePercent: 28.57, onlineMinutes: 12, offlineMinutes: 30, checkCount: 13 }]);
   });
 
   it("handles time covered by a previous day and zero-duration samples", async () => {
     prismaMock.$queryRaw.mockResolvedValueOnce([
-      { serverId: "carry", online: 0, offline: 0, online_s: 240, offline_s: null },
-      { serverId: "instant", online: 1, offline: 1, online_s: 0, offline_s: 0 },
+      { dayStart, serverId: "carry", online: 0, offline: 0, online_s: 240, offline_s: null },
+      { dayStart, serverId: "instant", online: 1, offline: 1, online_s: 0, offline_s: 0 },
     ]);
     await rollupServerUptimeForDay(new Date("2026-07-19T12:00:00Z"));
     expect(writtenBatch().rows).toEqual([
@@ -68,7 +70,7 @@ describe("rollupServerUptimeForDay", () => {
 
   it("bounds each write and counts only rows the database changed", async () => {
     prismaMock.$queryRaw.mockResolvedValueOnce(Array.from({ length: 501 }, (_, index) => ({
-      serverId: String(index), online: 1, offline: 0, online_s: 60, offline_s: null,
+      dayStart, serverId: String(index), online: 1, offline: 0, online_s: 60, offline_s: null,
     })));
     prismaMock.$executeRaw.mockResolvedValueOnce(2);
     expect(await rollupServerUptimeForDay(new Date("2026-07-19T12:00:00Z"))).toEqual({ upserted: 3 });
@@ -84,7 +86,7 @@ describe("rollupServerUptimeForDay", () => {
       const { rollupServerUptimeForDay: rollup } = await import("../rollup");
       const midnight = new Date(start);
       expect(dayCoverageMinutes(midnight, new Date("2026-01-01"))).toBe(minutes);
-      prismaMock.$queryRaw.mockResolvedValueOnce([{ serverId: "s", online: 1, offline: 0, online_s: minutes * 60, offline_s: 0 }]);
+      prismaMock.$queryRaw.mockResolvedValueOnce([{ dayStart: midnight, serverId: "s", online: 1, offline: 0, online_s: minutes * 60, offline_s: 0 }]);
       await rollup(midnight);
       expect(writtenBatch()).toMatchObject({ date: midnight, rows: [{ onlineMinutes: minutes, uptimePercent: 100 }] });
     } finally {
@@ -103,5 +105,16 @@ describe("rollupServerUptimeForDay", () => {
   it("skips future days before reading any samples", async () => {
     expect(await rollupServerUptimeForDay(new Date(Date.now() + 3 * 86_400_000))).toEqual({ upserted: 0 });
     expect(prismaMock.$queryRaw).not.toHaveBeenCalled();
+  });
+
+  it("retries interrupted history, then reads only the normal two-day window on later ticks", async () => {
+    prismaMock.$queryRaw.mockResolvedValueOnce([]).mockRejectedValueOnce(new Error("interrupted"));
+    await expect(rollupRecentServerUptime()).rejects.toThrow("interrupted");
+    prismaMock.$queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+    await rollupRecentServerUptime();
+    expect(prismaMock.$queryRaw).toHaveBeenCalledTimes(4);
+    prismaMock.$queryRaw.mockResolvedValueOnce([]);
+    await rollupRecentServerUptime();
+    expect(prismaMock.$queryRaw).toHaveBeenCalledTimes(5);
   });
 });
