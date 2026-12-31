@@ -36,8 +36,11 @@ describe("release workflow", () => {
 
   it("publishes what the changelog says about the version, and stops early when it says nothing", async () => {
     const release = await readFile(path.resolve(process.cwd(), ".github/workflows/release.yml"), "utf8");
+    const checked = release.indexOf('npm run version:check -- "$GITHUB_REF_NAME" --check-migrations');
     const written = release.indexOf('node scripts/release-notes.mjs "${GITHUB_REF_NAME#v}" > "$RUNNER_TEMP/release-notes.md"');
-    expect(written).toBeGreaterThan(0);
+    expect(release).toContain("fetch-depth: 0");
+    expect(checked).toBeGreaterThan(0);
+    expect(written).toBeGreaterThan(checked);
     expect(written).toBeLessThan(release.indexOf("npm run release:package"));
     expect(release).toContain('--notes-file "$RUNNER_TEMP/release-notes.md"');
   });

@@ -166,7 +166,7 @@ python3 scripts/webdav-http-smoke.py http://127.0.0.1:3000
 
 提交 Issue 时请提供复现步骤、部署方式、预期行为和脱敏日志。提交代码前运行相关测试及类型、lint 检查；涉及路由、权限或翻译时，同时运行对应审计。
 
-版本变更记录见 [CHANGELOG.md](CHANGELOG.md)。发布前可运行 `npm run version:check`；版本包生成见部署文档。
+版本变更记录见 [CHANGELOG.md](CHANGELOG.md)。在包含上一正式版标签的 Git 检出中运行 `npm run version:check -- --check-migrations`，可核对版本号及中英文升级说明中的新增迁移清单。源码包可运行 `npm run version:check` 核对版本号。版本包生成见部署文档。
 
 ## 许可证
 

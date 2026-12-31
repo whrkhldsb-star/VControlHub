@@ -80,9 +80,9 @@ jobs:
           rm -f drift-report.txt
           echo 'No drift between schema and migrations.'
 
-      - name: Verify tag and changelog
+      - name: Verify tag, changelog and upgrade migration lists
         run: |
-          npm run version:check -- "$GITHUB_REF_NAME"
+          npm run version:check -- "$GITHUB_REF_NAME" --check-migrations
           node scripts/release-notes.mjs "${GITHUB_REF_NAME#v}" > "$RUNNER_TEMP/release-notes.md"
 
       # A commit whose version is not released yet gets the full CI run before main takes it, every check of `verify`
