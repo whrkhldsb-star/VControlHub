@@ -26,11 +26,11 @@ export function sampleCoverageSql(from: Date, to: Date, serverId?: string) {
     WITH samples AS (
       SELECT s.id AS "serverId", m.* FROM servers s
       CROSS JOIN LATERAL (
-        (SELECT id, "createdAt", "isOnline", "intervalSeconds" FROM metric_snapshots
+        (SELECT id, "createdAt", "isOnline", "intervalSeconds", "cpuUsage", "memUsage", "diskUsage" FROM metric_snapshots
          WHERE "serverId" = s.id AND "createdAt" < ${from}::timestamp
          ORDER BY "createdAt" DESC, id DESC LIMIT 1)
         UNION ALL
-        SELECT id, "createdAt", "isOnline", "intervalSeconds" FROM metric_snapshots
+        SELECT id, "createdAt", "isOnline", "intervalSeconds", "cpuUsage", "memUsage", "diskUsage" FROM metric_snapshots
         WHERE "serverId" = s.id AND "createdAt" >= ${from}::timestamp AND "createdAt" < ${to}::timestamp
       ) m WHERE ${hosts}
     ), intervals AS (
@@ -38,7 +38,7 @@ export function sampleCoverageSql(from: Date, to: Date, serverId?: string) {
         lead("createdAt", 1, ${to}::timestamp) OVER (PARTITION BY "serverId" ORDER BY "createdAt", id) AS next_at
       FROM samples
     )
-    SELECT "serverId", "isOnline", iv, "createdAt" >= ${from}::timestamp AS in_window,
+    SELECT "serverId", "isOnline", "cpuUsage", "memUsage", "diskUsage", iv, "createdAt" >= ${from}::timestamp AS in_window,
       GREATEST(0, EXTRACT(EPOCH FROM (
         LEAST(next_at, "createdAt" + make_interval(secs => iv::float8 * ${SAMPLE_SPAN_CAP_INTERVALS})) - GREATEST("createdAt", ${from}::timestamp)
       )))::float8 AS span

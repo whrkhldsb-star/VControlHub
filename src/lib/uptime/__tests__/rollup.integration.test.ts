@@ -20,7 +20,7 @@ it.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("fences stale roll
   const carry = randomUUID();
   await prisma.server.createMany({ data: [partial, fresh, carry].map(id => ({ id, name: id, host: "localhost", username: "user", tags: [] })) });
   await prisma.metricSnapshot.createMany({ data: [partial, fresh, carry].map(serverId => ({
-    serverId, createdAt: new Date(date.getTime() - (serverId === carry ? 60_000 : 0)), intervalSeconds: 300, isOnline: true,
+    serverId, cpuUsage: 42, memUsage: 65, diskUsage: 43, createdAt: new Date(date.getTime() - (serverId === carry ? 60_000 : 0)), intervalSeconds: 300, isOnline: true,
   })) });
   const original = { date, uptimePercent: 50, onlineMinutes: 5, offlineMinutes: 5 };
   await prisma.serverUptimeSnapshot.createMany({ data: [
@@ -35,10 +35,10 @@ it.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("fences stale roll
   const results = await Promise.all([rollupServerUptimeForDay(date, claim), rollupServerUptimeForDay(date, claim)]);
   expect(results.reduce((sum, result) => sum + result.upserted, 0)).toBe(2);
   expect(await prisma.serverUptimeSnapshot.findUniqueOrThrow({ where })).toMatchObject({
-    id: before.id, checkCount: 1, onlineMinutes: 10, offlineMinutes: 0, uptimePercent: 100,
+    id: before.id, cpuAverage: 42, cpuPeak: 42, memoryPeak: 65, diskPeak: 43, checkCount: 1, onlineMinutes: 10, offlineMinutes: 0, uptimePercent: 100,
   });
   expect(await prisma.serverUptimeSnapshot.findUniqueOrThrow({ where: { serverId_date: { serverId: partial, date } } }))
     .toMatchObject({ ...original, checkCount: 2 });
   expect(await prisma.serverUptimeSnapshot.findUniqueOrThrow({ where: { serverId_date: { serverId: carry, date } } }))
-    .toMatchObject({ onlineMinutes: 9, offlineMinutes: 0, checkCount: 0, uptimePercent: 100 });
+    .toMatchObject({ onlineMinutes: 9, offlineMinutes: 0, checkCount: 0, uptimePercent: 100, cpuPeak: null });
 });

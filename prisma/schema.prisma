@@ -2499,6 +2499,11 @@ model ServerUptimeSnapshot {
   onlineMinutes  Int // 当天在线分钟数 (0-1440)
   offlineMinutes Int // 当天离线分钟数 (0-1440)
   checkCount     Int // 当天检查次数
+  /// Resource statistics of measured, online samples in this calendar day.
+  cpuAverage     Float?
+  cpuPeak        Float?
+  memoryPeak     Float?
+  diskPeak       Float?
   createdAt      DateTime @default(now())
 
   server Server @relation(fields: [serverId], references: [id], onDelete: Cascade)

@@ -24,6 +24,10 @@ type DayRow = {
   offline: bigint | number;
   online_s: number | null;
   offline_s: number | null;
+  cpuAverage: number | null;
+  cpuPeak: number | null;
+  memoryPeak: number | null;
+  diskPeak: number | null;
 };
 
 function dailySummary(row: DayRow, dayMinutes: number) {
@@ -36,7 +40,9 @@ function dailySummary(row: DayRow, dayMinutes: number) {
   const coveredSeconds = onlineSeconds + offlineSeconds;
   // A sample from yesterday may cover time today even when today's check count is zero.
   const share = coveredSeconds > 0 ? onlineSeconds / coveredSeconds : online / checkCount;
-  return { serverId: row.serverId, uptimePercent: Math.round(share * 10000) / 100, onlineMinutes, offlineMinutes, checkCount };
+  const { serverId, cpuAverage, cpuPeak, memoryPeak, diskPeak } = row;
+  return { serverId, uptimePercent: Math.round(share * 10000) / 100, onlineMinutes, offlineMinutes, checkCount,
+    cpuAverage, cpuPeak, memoryPeak, diskPeak };
 }
 
 /**
@@ -67,7 +73,11 @@ export async function rollupServerUptimeForDay(
       count(*) FILTER (WHERE in_window AND "isOnline") AS online,
       count(*) FILTER (WHERE in_window AND NOT "isOnline") AS offline,
       sum(span) FILTER (WHERE "isOnline") AS online_s,
-      sum(span) FILTER (WHERE NOT "isOnline") AS offline_s
+      sum(span) FILTER (WHERE NOT "isOnline") AS offline_s,
+      avg("cpuUsage") FILTER (WHERE in_window AND "isOnline") AS "cpuAverage",
+      max("cpuUsage") FILTER (WHERE in_window AND "isOnline") AS "cpuPeak",
+      max("memUsage") FILTER (WHERE in_window AND "isOnline") AS "memoryPeak",
+      max("diskUsage") FILTER (WHERE in_window AND "isOnline") AS "diskPeak"
     FROM (${sampleCoverageSql(dayStart, coverEnd)}) samples
     WHERE in_window OR span > 0
     GROUP BY "serverId"`;
@@ -83,19 +93,25 @@ export async function rollupServerUptimeForDay(
     // today's coverage without changing today's check count. A later reading may still extend it.
     upserted += await withSamplingClaim(claim, tx => tx.$executeRaw`
       INSERT INTO server_uptime_snapshots AS stored
-        (id, date, "serverId", "uptimePercent", "onlineMinutes", "offlineMinutes", "checkCount")
+        (id, date, "serverId", "uptimePercent", "onlineMinutes", "offlineMinutes", "checkCount",
+         "cpuAverage", "cpuPeak", "memoryPeak", "diskPeak")
       SELECT gen_random_uuid()::text, ${dayStart}::timestamp, summary.*
       FROM jsonb_to_recordset(${JSON.stringify(batch)}::jsonb) AS summary(
-        "serverId" text, "uptimePercent" float8, "onlineMinutes" int, "offlineMinutes" int, "checkCount" int)
+        "serverId" text, "uptimePercent" float8, "onlineMinutes" int, "offlineMinutes" int, "checkCount" int,
+        "cpuAverage" float8, "cpuPeak" float8, "memoryPeak" float8, "diskPeak" float8)
       JOIN servers s ON s.id = summary."serverId" AND s.enabled
       ORDER BY s.id FOR SHARE OF s
       ON CONFLICT ("serverId", date) DO UPDATE SET
         "uptimePercent" = EXCLUDED."uptimePercent", "onlineMinutes" = EXCLUDED."onlineMinutes",
-        "offlineMinutes" = EXCLUDED."offlineMinutes", "checkCount" = EXCLUDED."checkCount"
+        "offlineMinutes" = EXCLUDED."offlineMinutes", "checkCount" = EXCLUDED."checkCount",
+        "cpuAverage" = EXCLUDED."cpuAverage", "cpuPeak" = EXCLUDED."cpuPeak",
+        "memoryPeak" = EXCLUDED."memoryPeak", "diskPeak" = EXCLUDED."diskPeak"
       WHERE (stored."checkCount", stored."onlineMinutes" + stored."offlineMinutes")
          <= (EXCLUDED."checkCount", EXCLUDED."onlineMinutes" + EXCLUDED."offlineMinutes")
-        AND (stored."checkCount", stored."uptimePercent", stored."onlineMinutes", stored."offlineMinutes")
-        IS DISTINCT FROM (EXCLUDED."checkCount", EXCLUDED."uptimePercent", EXCLUDED."onlineMinutes", EXCLUDED."offlineMinutes")
+        AND (stored."checkCount", stored."uptimePercent", stored."onlineMinutes", stored."offlineMinutes",
+             stored."cpuAverage", stored."cpuPeak", stored."memoryPeak", stored."diskPeak")
+        IS DISTINCT FROM (EXCLUDED."checkCount", EXCLUDED."uptimePercent", EXCLUDED."onlineMinutes", EXCLUDED."offlineMinutes",
+                          EXCLUDED."cpuAverage", EXCLUDED."cpuPeak", EXCLUDED."memoryPeak", EXCLUDED."diskPeak")
     `);
   }
 
