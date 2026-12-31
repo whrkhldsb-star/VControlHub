@@ -13,6 +13,7 @@ const { db, audit, guard } = vi.hoisted(() => {
       shareAccessLog: { findMany: fn() }, team: { findFirst: fn() },
       alertRule: { findFirst: fn(), findUnique: fn() },
       alertIncident: { findMany: fn() },
+      playbookRun: { findMany: vi.fn(async () => []) },
       mediaItem: { findMany: fn(), createMany: fn(), updateMany: fn(), deleteMany: fn() },
       fileEntry: { findMany: fn() },
       ticket: { findFirst: fn() },
@@ -122,6 +123,7 @@ describe("S4-4: an acknowledged incident is not waiting for its channels", () =>
     db.$queryRaw.mockResolvedValueOnce([{ id: "i_OPEN" }, { id: "i_ACKNOWLEDGED" }]);
     db.alertIncident.findMany.mockResolvedValueOnce([row("OPEN"), row("ACKNOWLEDGED")]);
     const response = await incidentsRoute.GET(new Request("https://hub.test/api/alert-incidents"));
+    expect(response.status).toBe(200);
     const body = await response.json() as { incidents: Array<{ status: string; pendingNotifyChannels: string[] }>; nextCursor: string | null };
     expect(body.incidents.map((incident) => [incident.status, incident.pendingNotifyChannels])).toEqual([["OPEN", ["email"]], ["ACKNOWLEDGED", []]]);
     expect(body.nextCursor).toBeNull();

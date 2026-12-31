@@ -20,7 +20,7 @@ export function RemediationTimeline({ evidence }: { evidence: RemediationEvidenc
     : t(evidence.incidentStatus === "ACKNOWLEDGED" ? "alertRulesPage.incidents.acked" : "alertRulesPage.incidents.open");
   return (
     <section data-inset className="mb-3 space-y-2 break-words p-3 text-sm">
-      <h3 className="font-medium">{t("remediation.title", { server: evidence.serverName })}</h3>
+      <h3 className="ui-title-group">{t("remediation.title", { server: evidence.serverName })}</h3>
       <div className="flex flex-wrap items-center gap-2">
         <ButtonLink variant="ghost" size="xs" href={`/alert-rules?incident=${encodeURIComponent(trigger.incidentId)}`}>
           {evidence.ruleName}
