@@ -25,7 +25,7 @@ vi.mock("@/lib/http/rate-limit-presets", () => ({
 
 const mocks = vi.hoisted(() => ({
   assertServerTeamAccess: vi.fn(), recordFindFirst: vi.fn(), serverFindUnique: vi.fn(), scheduleFindFirst: vi.fn(),
-  transaction: vi.fn(),
+  transaction: vi.fn(), queryRaw: vi.fn(), jobFindFirst: vi.fn(), recordUpdate: vi.fn(),
   deleteVpsBackupRecord: vi.fn(), createVpsBackupRecord: vi.fn(), enqueueJob: vi.fn(),
   updateVpsBackupSchedule: vi.fn(), deleteVpsBackupSchedule: vi.fn(), auditUserAction: vi.fn(),
 }));
@@ -57,12 +57,16 @@ describe("VPS backup record and schedule routes", () => {
     vi.clearAllMocks();
     mocks.transaction.mockImplementation(async (fn: (tx: unknown) => Promise<unknown>) =>
       fn({
-        vpsBackupRecord: { findFirst: mocks.recordFindFirst, update: vi.fn() },
+        $queryRaw: mocks.queryRaw,
+        job: { findFirst: mocks.jobFindFirst },
+        vpsBackupRecord: { findFirst: mocks.recordFindFirst, update: mocks.recordUpdate },
         server: { findUnique: mocks.serverFindUnique },
         vpsBackupSchedule: { findFirst: mocks.scheduleFindFirst },
       }),
     );
     routeSession.current = customerSession(["server:write"]);
+    mocks.queryRaw.mockResolvedValue([{ id: "rec_1" }]);
+    mocks.jobFindFirst.mockResolvedValue(null);
     mocks.assertServerTeamAccess.mockResolvedValue({ ok: true });
     mocks.recordFindFirst.mockResolvedValue({ id: "rec_1", status: "FAILED", backupType: "FULL", paths: ["/srv"] });
     mocks.serverFindUnique.mockResolvedValue({ id: "srv_1", name: "web", enabled: true, teamId: "team_1" });
@@ -96,13 +100,35 @@ describe("VPS backup record and schedule routes", () => {
 
   it("retries a failed record as a fresh record that inherits type and paths", async () => {
     const res = await retry.POST(req("POST", "http://local/x"), { params: recordParams });
-    expect(res.status).toBeLessThan(300);
+    expect(res.status).toBe(202);
+    expect(await res.json()).toEqual({ recordId: "rec_2", status: "PENDING" });
+    expect(mocks.queryRaw).toHaveBeenCalledWith(expect.anything(), "rec_1", "srv_1");
+    expect(mocks.queryRaw).toHaveBeenCalledBefore(mocks.recordFindFirst);
     expect(mocks.createVpsBackupRecord).toHaveBeenCalledWith({ serverId: "srv_1", backupType: "FULL", createdBy: "u_cust", paths: ["/srv"] }, expect.anything());
-    expect(mocks.enqueueJob).toHaveBeenCalledWith(expect.objectContaining({ payload: expect.objectContaining({ recordId: "rec_2", serverId: "srv_1", paths: ["/srv"] }), teamId: "team_1", maxAttempts: 1 }), expect.anything());
+    expect(mocks.enqueueJob).toHaveBeenCalledWith(expect.objectContaining({
+      type: "vps-backup.create", targetServerId: "srv_1", teamId: "team_1", maxAttempts: 1,
+      payload: { recordId: "rec_2", serverId: "srv_1", teamId: "team_1", paths: ["/srv"], retryOf: "rec_1" },
+    }), mocks.createVpsBackupRecord.mock.calls[0]![1]);
+    expect(mocks.recordUpdate).toHaveBeenCalledWith({ where: { id: "rec_2" }, data: { jobId: "job_1" } });
     mocks.recordFindFirst.mockResolvedValue({ id: "rec_1", status: "COMPLETED", backupType: "FULL", paths: [] });
     expect((await retry.POST(req("POST", "http://local/x"), { params: recordParams })).status).toBe(409);
     mocks.serverFindUnique.mockResolvedValue({ id: "srv_1", name: "web", enabled: false, teamId: "team_1" });
     expect((await retry.POST(req("POST", "http://local/x"), { params: recordParams })).status).toBe(400);
+  });
+
+  it("returns the active retry of this record without creating a second backup", async () => {
+    mocks.jobFindFirst.mockResolvedValue({ vpsBackupRecord: { id: "rec_2", status: "RUNNING" } });
+    const response = await retry.POST(req("POST", "http://local/x"), { params: recordParams });
+    expect(response.status).toBe(202);
+    expect(await response.json()).toEqual({ recordId: "rec_2", status: "RUNNING" });
+    expect(mocks.jobFindFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        teamId: "team_1", targetServerId: "srv_1", status: { in: ["PENDING", "RUNNING"] },
+        payload: { path: ["retryOf"], equals: "rec_1" },
+      }),
+    }));
+    expect(mocks.createVpsBackupRecord).not.toHaveBeenCalled();
+    expect(mocks.enqueueJob).not.toHaveBeenCalled();
   });
 
   it("updates and deletes a schedule of this server with validation and audit", async () => {
