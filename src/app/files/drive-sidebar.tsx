@@ -16,6 +16,7 @@ import { cn } from "@/lib/ui/cn";
 import type { FilesApiResponse, TreeNode, TreeRootNode } from "./files-browser-helpers";
 import { FileOperationTasks, type FileOperationState } from "./file-operation-controls";
 import { StorageNodeIcon } from "./file-entry-icons";
+import { RecentShares } from "./recent-shares";
 import type { FileCollectionMode } from "./file-preferences-client";
 
 type TFn = (key: string, vars?: Record<string, string | number>) => string;
@@ -87,6 +88,7 @@ export function DriveSidebar({
             <Clock size={16} className="shrink-0" aria-hidden />
             <span className="truncate">{t("filePreferences.recent")}</span>
           </button>
+          {data.permissions.canReadShares && <RecentShares className={cn(ITEM_CLASS, ITEM_IDLE)} />}
           <button type="button" onClick={() => onOpenCollection("tags")} className={cn(ITEM_CLASS, ITEM_IDLE)}>
             <Tag size={16} className="shrink-0" aria-hidden />
             <span className="truncate">{t("filePreferences.tags")}</span>

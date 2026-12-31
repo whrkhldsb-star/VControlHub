@@ -319,6 +319,7 @@ export async function getFilesListing(
         canEditLocalFiles: sessionHasPermission(session, "storage:write"),
         canDelete: sessionHasPermission(session, "storage:delete"),
         canShare: sessionHasPermission(session, "share:create"),
+        canReadShares: sessionHasPermission(session, "share:read"),
         canManageNodes,
       },
       nodes: countedNodes.map((node) => ({

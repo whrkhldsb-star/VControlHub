@@ -58,6 +58,7 @@ export type FilesApiResponse = {
     canEditLocalFiles: boolean;
     canDelete: boolean;
     canShare?: boolean;
+    canReadShares?: boolean;
     canManageNodes: boolean;
   };
   nodes: { id: string; name: string; driver: string; canWrite?: boolean; basePath?: string; isDefault?: boolean; healthStatus?: string | null; teamName?: string | null; fileCount?: JsonInteger }[];
