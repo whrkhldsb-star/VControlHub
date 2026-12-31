@@ -57,7 +57,7 @@ async function maybeEnqueueOffsiteRetentionTick(): Promise<{
       payload: { offsiteOnly: true, teamId: null },
       createdBy: null,
       teamId: null,
-      maxAttempts: 1,
+      maxAttempts: 3,
     });
     return { enqueued: true, jobId: job.id };
   } catch (error) {

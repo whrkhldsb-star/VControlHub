@@ -14,6 +14,7 @@ const { mocks } = vi.hoisted(() => ({
     runExistingBackupRecord: vi.fn(),
     drillBackupRecord: vi.fn(),
     pruneOldBackupRecordsNow: vi.fn(),
+    pruneOffsiteObjects: vi.fn(),
     enqueueJob: vi.fn(),
     abandonStalePendingBackupRecords: vi.fn(async () => ({ abandoned: 0, ids: [] })),
     retryPendingOffsiteUploads: vi.fn(),
@@ -69,7 +70,7 @@ vi.mock("@/lib/backup/vps-backup-service", () => ({
 }));
 
 vi.mock("../offsite-retention", () => ({
-  pruneOffsiteObjects: vi.fn().mockResolvedValue(null),
+  pruneOffsiteObjects: mocks.pruneOffsiteObjects,
 }));
 
 const {
@@ -320,7 +321,9 @@ describe("backup job worker create path", () => {
     expect(mocks.pruneOldBackupRecordsNow).not.toHaveBeenCalled();
   });
 
-  it("runs only the offsite sweep for the platform's daily retention tick", async () => {
+  it.each([true, false])("reports a daily offsite sweep with enabled=%s without local pruning", async (enabled) => {
+    const offsite = { enabled, skipped: !enabled && "offsite disabled", errorCount: 0 };
+    mocks.pruneOffsiteObjects.mockResolvedValueOnce(offsite);
     mocks.claimNextJob.mockResolvedValueOnce({
       id: "job_offsite_tick", attempts: 1,
       type: BACKUP_RETENTION_JOB_TYPE,
@@ -334,10 +337,30 @@ describe("backup job worker create path", () => {
     expect(mocks.completeJob).toHaveBeenCalledWith(
       "job_offsite_tick",
       expect.any(String),
-      expect.objectContaining({ retention: null }),
+      { retention: null, offsite },
       1,
     );
     expect(mocks.failJob).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { result: null, code: "offsiteRetentionFailed", params: undefined },
+    { result: { enabled: true, deleted: 3, errorCount: 25 }, code: "offsiteRetentionPartial", params: { deleted: 3, errors: 25 } },
+    { result: { enabled: true, skipped: "configuration issue" }, code: "offsiteRetentionConfig", params: undefined },
+  ])("keeps $code out of successful job history", async ({ result, code, params }) => {
+    mocks.claimNextJob.mockResolvedValueOnce({
+      id: "prune", attempts: 1, type: BACKUP_RETENTION_JOB_TYPE, payload: { offsiteOnly: true },
+    });
+    if (result) mocks.pruneOffsiteObjects.mockResolvedValueOnce(result);
+    else mocks.pruneOffsiteObjects.mockRejectedValueOnce(new Error("private S3 response"));
+    await runBackupJobWorkerOnce();
+    const message = encodeStructuredMessage({ code: "backend.stored." + code, params });
+    if (code === "offsiteRetentionConfig") {
+      expect(mocks.failJobTerminal).toHaveBeenCalledWith("prune", expect.any(String), message, { attempts: 1 });
+    } else {
+      expect(mocks.failJob).toHaveBeenCalledWith("prune", expect.any(String), message, { attempts: 1, retryAfterMs: 60_000 });
+    }
+    expect(mocks.completeJob).not.toHaveBeenCalled();
   });
 
   it("fails the durable offsite-sync job when any upload fails", async () => {

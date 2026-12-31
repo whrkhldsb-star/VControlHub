@@ -40,6 +40,9 @@ it("holds admission through enqueue, then dispatches and prunes under the claime
     type, priority: -5, maxAttempts: 3, payload: { reason: "interval", requestedAt: expect.any(String) },
   }));
   expect(io.release).toHaveBeenCalledAfter(io.enqueueJob);
+  expect(io.enqueueJob).toHaveBeenCalledWith(expect.objectContaining({
+    type: "backup.retention", maxAttempts: 3, payload: { offsiteOnly: true, teamId: null },
+  }));
   expect(io.claimNextJob).toHaveBeenCalledAfter(io.release);
   expect(io.dispatch).toHaveBeenCalledWith({ id: "second" }, expect.any(AbortSignal));
   expect(io.completeJob).toHaveBeenCalledWith("tick", expect.any(String), {

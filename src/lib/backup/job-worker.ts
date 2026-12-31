@@ -195,34 +195,44 @@ async function createBackup({ job, claim, signal, reportProgress }: JobContext) 
   };
 }
 
+async function runOffsiteRetention(signal: AbortSignal) {
+  try {
+    const { pruneOffsiteObjects } = await import("./offsite-retention");
+    const offsite = await pruneOffsiteObjects({ signal });
+    signal.throwIfAborted();
+    if (offsite.enabled && offsite.skipped) {
+      return { terminalError: encodeStructuredMessage({ code: "backend.stored.offsiteRetentionConfig" }) };
+    }
+    if (offsite.errorCount) {
+      return { retryError: encodeStructuredMessage({
+        code: "backend.stored.offsiteRetentionPartial", params: { deleted: offsite.deleted, errors: offsite.errorCount },
+      }) };
+    }
+    return { result: { retention: null, offsite } };
+  } catch (error) {
+    if (error instanceof LeaseLostError || signal.aborted) throw error;
+    logger.warn("offsite retention failed", { error: error instanceof Error ? error.message : String(error) });
+    return { retryError: encodeStructuredMessage({ code: "backend.stored.offsiteRetentionFailed" }) };
+  }
+}
+
 async function runRetention({ job, signal, reportProgress }: JobContext) {
   const payload = parseRetentionPayload(job.payload);
   // Only the system daily offsite sweep has no submitting account.
   if (job.createdBy || !payload.offsiteOnly) await requirePlatformBackupOwner(job.createdBy);
   await reportProgress(encodeStructuredMessage({ code: "backend.stored.progress.backupCleanup" }));
-  const summary = payload.offsiteOnly
-    ? null
-    : payload.scheduleId
-      ? await pruneScheduledBackups(payload, signal)
-      : await pruneOldBackupRecordsNow({
-          olderThanDays: payload.olderThanDays,
-          keepLatestPerType: payload.keepLatestPerType,
-          projectRoot: payload.projectRoot,
-          teamId: payload.teamId,
-          platformScope: payload.platformScope,
-          signal,
-        });
+  if (payload.offsiteOnly) return runOffsiteRetention(signal);
+  const summary = payload.scheduleId
+    ? await pruneScheduledBackups(payload, signal)
+    : await pruneOldBackupRecordsNow({
+        olderThanDays: payload.olderThanDays,
+        keepLatestPerType: payload.keepLatestPerType,
+        projectRoot: payload.projectRoot,
+        teamId: payload.teamId,
+        platformScope: payload.platformScope,
+        signal,
+      });
   signal.throwIfAborted();
-  let offsite = null;
-  if (payload.offsiteOnly) {
-    try {
-      const { pruneOffsiteObjects } = await import("./offsite-retention");
-      offsite = await pruneOffsiteObjects({ signal });
-    } catch (error) {
-      if (error instanceof LeaseLostError || signal.aborted) throw error;
-      logger.warn("offsite retention prune failed (non-fatal)", { error: error instanceof Error ? error.message : String(error) });
-    }
-  }
   const retention = summary && {
     deletedRecords: summary.deletedRecords,
     filesDeleted: summary.filesDeleted,
@@ -235,7 +245,7 @@ async function runRetention({ job, signal, reportProgress }: JobContext) {
       Object.entries(summary.oldestKeptByType).map(([key, date]) => [key, date?.toISOString() ?? null]),
     ),
   };
-  return { result: { retention, offsite } };
+  return { result: { retention, offsite: null } };
 }
 
 async function syncOffsite({ job, signal, reportProgress }: JobContext) {

@@ -23,6 +23,7 @@ export type OffsitePruneSummary = {
   deleted: number;
   deletedVersions: number;
   hiddenCurrent: number;
+  errorCount: number;
   errors: string[];
   retentionDays: number;
   cutoffIso: string;
@@ -260,6 +261,7 @@ export async function pruneOffsiteObjects(options?: {
       skipped: "offsite disabled",
       listed: 0,
       deleted: 0, deletedVersions: 0, hiddenCurrent: 0,
+      errorCount: 0,
       errors: [],
       retentionDays: config.retentionDays,
       cutoffIso: now.toISOString(),
@@ -272,6 +274,7 @@ export async function pruneOffsiteObjects(options?: {
       skipped: issues.join("; "),
       listed: 0,
       deleted: 0, deletedVersions: 0, hiddenCurrent: 0,
+      errorCount: 0,
       errors: [],
       retentionDays: config.retentionDays,
       cutoffIso: now.toISOString(),
@@ -422,6 +425,7 @@ export async function pruneOffsiteObjects(options?: {
     enabled: true,
     listed,
     deleted, deletedVersions, hiddenCurrent,
+    errorCount,
     errors,
     retentionDays,
     cutoffIso: cutoff.toISOString(),
