@@ -175,11 +175,11 @@ export class RouteMethodAnalyzer {
     return { file, locals, exports, stars, checker, bindings: new Map() };
   }
 
-  /** Only route modules and their local helpers participate in the analysis. */
+  /** Resolve route helpers and the declarative guards shared by REST and the assistants. */
   private resolveModule(file: string, specifier: string): Module | undefined {
     let base: string;
     if (specifier.startsWith(".")) base = resolve(dirname(file), specifier);
-    else if (specifier.startsWith("@/app/")) base = join(this.root, "src", specifier.slice(2));
+    else if (specifier.startsWith("@/app/") || specifier === "@/lib/operations/access") base = join(this.root, "src", specifier.slice(2));
     else return undefined;
     for (const candidate of [base, `${base}.ts`, `${base}.tsx`, join(base, "index.ts")]) {
       if (!/\.tsx?$/.test(candidate)) continue;

@@ -5,6 +5,7 @@ import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { jsonResponse } from "@/lib/http/json-response";
+import { commandPreview } from "@/lib/operations/access";
 
 export const dynamic = "force-dynamic";
 
@@ -21,8 +22,7 @@ export async function POST(request: Request) {
   return withApiRoute(
     request,
     {
-      permission: "command:create",
-      optionalTokenPermissions: ["command:execute", "command:approve", "server:read", "user:manage"],
+      ...commandPreview,
       rateLimit: GENERAL_READ_LIMIT,
       bodySchema: previewCommandBodySchema,
       errorMessage: apiCopy("apiCopy.operation.failed.4e1af7c7"),

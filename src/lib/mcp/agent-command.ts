@@ -12,6 +12,7 @@ import { submitPersonCommand } from "@/lib/command/person-submission";
 import { listCommandTargetOptions } from "@/lib/command/service";
 import { RateLimitError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
+import { bearerAccess, serverRead } from "@/lib/operations/access";
 import { describeCommand, MAX_WAIT_SECONDS, READ_COMMAND_ACCESS, readCommandResult } from "./command-result";
 import { pickNamedServer } from "./server-tools";
 import type { McpCallContext } from "./tool-types";
@@ -42,7 +43,7 @@ export function executeGrantNote(session: SessionPayload): string {
  * receipt before requiring an available target. Without server:read the service checks each reference as an id.
  */
 export async function resolveTargets(references: string[], context: McpCallContext, idempotencyKey?: string): Promise<string[]> {
-  const picker = bearerSessionForOperation(context.tokenSession, { required: ["server:read"], readOnly: true });
+  const picker = bearerSessionForOperation(context.tokenSession, bearerAccess(serverRead, true));
   if (!picker) return references;
   const options = await listCommandTargetOptions(picker);
   return references.map((reference) => {

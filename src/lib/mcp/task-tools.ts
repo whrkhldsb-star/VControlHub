@@ -1,6 +1,7 @@
 /** `list_recent_tasks`: the task centre's own list, under the token's customer. */
 import { z } from "zod";
 import { listOperationTaskResult } from "@/lib/operation-task/service";
+import { bearerAccess, taskRead } from "@/lib/operations/access";
 import { defineTool } from "./tool-types";
 
 const TASK_STATUSES = ["pending", "running", "completed", "failed", "rejected", "cancelled", "paused"] as const;
@@ -18,12 +19,7 @@ const listRecentTasks = defineTool({
     limit: z.number().int().min(1).max(50).optional().describe("How many tasks to return (1-50, default 20)."),
     status: z.enum(TASK_STATUSES).optional().describe("Only tasks in this state."),
   }).strict(),
-  // GET /api/operation-tasks: what it requires of a token, and what it may add to show more sources.
-  access: {
-    required: ["task:read"],
-    optional: ["storage:read", "server:ssh", "storage:manage-node", "command:read", "command:approve", "server:read", "deploy:read", "backup:read", "team:manage"],
-    readOnly: true,
-  },
+  access: bearerAccess(taskRead, true),
   annotations: { title: "List recent tasks", readOnlyHint: true, openWorldHint: false },
   async run(input, session, context) {
     const result = await listOperationTaskResult({ limit: input.limit ?? 20, sort: "recent", ...(input.status ? { status: input.status } : {}) }, session);

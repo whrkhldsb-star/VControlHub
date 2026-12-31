@@ -5,6 +5,7 @@
 import { z } from "zod";
 import type { TeamSession } from "@/lib/auth/team-scope";
 import { serverStatusSummary, serverSummaries } from "@/lib/operations/server-inventory";
+import { bearerAccess, serverRead, serverStatusRead } from "@/lib/operations/access";
 import { NotFoundError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { getServerInventory } from "@/lib/server/inventory";
@@ -40,7 +41,7 @@ const listServers = defineTool({
     "and latest stored CPU, memory, disk and load samples. Missing metrics means no sample yet. Use id or exact name for status.",
   ].join(" "),
   input: listServersInput,
-  access: { required: ["server:read"], readOnly: true },
+  access: bearerAccess(serverRead, true),
   annotations: { title: "List servers", readOnlyHint: true, openWorldHint: false },
   async run(input, session) {
     const { servers, total, complete } = await readInventory(session, {
@@ -83,7 +84,7 @@ const getServerStatus = defineTool({
   input: z.object({
     server: z.string().trim().min(1).max(200).describe("The server's id, or its exact name as servers (list) shows it."),
   }).strict(),
-  access: { required: ["server:read"], optional: ["command:read"], readOnly: true },
+  access: bearerAccess(serverStatusRead, true),
   annotations: { title: "Get server status", readOnlyHint: true, openWorldHint: false },
   async run(input, session, context) {
     const server = await findServer(session, input.server);

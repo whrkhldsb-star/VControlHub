@@ -56,6 +56,22 @@ beforeEach(() => {
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 describe("per-method route permissions", () => {
+  it("reads the shared operation guards without treating optional token grants as required", () => {
+    source("src/lib/operations/access.ts", [
+      'export const list = { permission: "server:read", optionalTokenPermissions: ["storage:write"] } satisfies Guard;',
+      'export const remove = { permissions: ["server:write", "server:delete"] } satisfies Guard;',
+    ]);
+    source("src/app/api/shared/route.ts", [
+      'import { withApiRoute } from "@/lib/auth/api-guard";',
+      'import { list, remove } from "@/lib/operations/access";',
+      "export function GET(request) { return withApiRoute(request, { ...list, rateLimit }, handler); }",
+      "export function DELETE(request) { return withApiRoute(request, { ...remove, bodySchema }, handler); }",
+    ]);
+    const analyzer = new RouteMethodAnalyzer(root, vocabulary);
+    expect(analyzer.analyze("src/app/api/shared/route.ts")?.methodPermissionGroups)
+      .toEqual({ GET: [["server:read"]], DELETE: [["server:write", "server:delete"]] });
+  });
+
   it("attributes each guard to the method that enforces it", () => {
     const analyzer = new RouteMethodAnalyzer(root, vocabulary);
     expect(analyzer.methodPermissions("src/app/api/a/route.ts")).toEqual({

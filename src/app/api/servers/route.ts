@@ -3,6 +3,7 @@ import { auditUserAction } from "@/lib/auth/audit-log";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { serverSummaries } from "@/lib/operations/server-inventory";
+import { serverRead } from "@/lib/operations/access";
 import { FLEET_STATES } from "@/lib/server/fleet-state-types";
 import { getServerInventory } from "@/lib/server/inventory";
 import { apiCopy } from "@/lib/i18n/api-copy";
@@ -22,7 +23,7 @@ const inventoryQuery = z.object({
 
 export async function GET(request: Request) {
   return withApiRoute(request, {
-    permission: "server:read", rateLimit: GENERAL_READ_LIMIT, querySchema: inventoryQuery,
+    ...serverRead, rateLimit: GENERAL_READ_LIMIT, querySchema: inventoryQuery,
   }, async ({ session, query }) => {
     const inventory = await getServerInventory(session, query);
     return jsonResponse({

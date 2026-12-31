@@ -13,6 +13,7 @@ import { RateLimitError } from "@/lib/errors";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { t } from "@/lib/i18n/service-translations";
 import { checkRateLimitAsync } from "@/lib/rate-limit";
+import { bearerAccess, commandSubmit, serverRead, serviceLogRead } from "@/lib/operations/access";
 import { fileAgentServiceAction, overviewServerServices, readServiceLogLines, SERVICE_ACTIONS, SERVICE_GROUPS } from "@/lib/server-services";
 import {
   agentCommandAnswer, DEFAULT_RUN_WAIT_SECONDS, executeGrantNote, fileAgentCommand, resolveTargets, spendAgentCommandBudget, waitSeconds,
@@ -55,7 +56,7 @@ const listServices = defineTool({
     limit: z.number().int().min(1).max(MAX_SERVICES).optional().describe(`Services to return at most (1-${MAX_SERVICES}, default ${DEFAULT_SERVICES}).`),
   }).strict(),
   // GET /api/servers/[id]/services.
-  access: { required: ["server:read"], readOnly: true },
+  access: bearerAccess(serverRead, true),
   annotations: { title: "List a server's services", readOnlyHint: true, openWorldHint: false },
   async run(input, session, context) {
     await spendServiceReadBudget(context);
@@ -90,7 +91,7 @@ const readServiceLog = defineTool({
     lines: z.number().int().min(1).max(MAX_LOG_LINES).optional().describe(`Newest lines to return (1-${MAX_LOG_LINES}, default ${DEFAULT_LOG_LINES}).`),
   }).strict(),
   // GET /api/servers/[id]/services/log: the log itself takes command:read as well (readServiceLog).
-  access: { required: ["server:read"], optional: ["command:read"], readOnly: true },
+  access: bearerAccess(serviceLogRead, true),
   annotations: { title: "Read a service's log", readOnlyHint: true, openWorldHint: false },
   async run(input, session, context) {
     await spendServiceReadBudget(context);
@@ -126,7 +127,7 @@ const changeService = defineTool({
   }).strict(),
   grantNote: executeGrantNote,
   // POST /api/servers/[id]/services.
-  access: { required: ["command:create"], optional: ["command:execute"], readOnly: false },
+  access: bearerAccess(commandSubmit, false),
   annotations: { title: "Change a service", readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
   async run(input, session, context) {
     await spendAgentCommandBudget(context);

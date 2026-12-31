@@ -3,6 +3,7 @@ import { z } from "zod";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { jsonResponse } from "@/lib/http/json-response";
+import { serviceLogRead } from "@/lib/operations/access";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { readServiceLog } from "@/lib/server-services";
@@ -15,7 +16,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   return withApiRoute(
     request,
     // The log itself takes command:read as well (readServiceLog).
-    { permission: "server:read", optionalTokenPermissions: ["command:read"], rateLimit: GENERAL_WRITE_LIMIT, errorMessage: apiCopy("apiCopy.services.log.failed") },
+    { ...serviceLogRead, rateLimit: GENERAL_WRITE_LIMIT, errorMessage: apiCopy("apiCopy.services.log.failed") },
     async ({ session }) => {
       const { id } = await params;
       const { name } = parseSearchParams(request, logQuerySchema);

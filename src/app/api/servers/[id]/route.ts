@@ -5,6 +5,7 @@ import { withApiRoute } from "@/lib/auth/api-guard";
 import { apiError } from "@/lib/http/api-error";
 import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { serverStatusSummary } from "@/lib/operations/server-inventory";
+import { serverStatusRead } from "@/lib/operations/access";
 import { getServerInventory } from "@/lib/server/inventory";
 import { commandRequestHref } from "@/lib/ui/deep-links";
 import { apiCopy } from "@/lib/i18n/api-copy";
@@ -18,7 +19,7 @@ import { jsonResponse } from "@/lib/http/json-response";
 
 export async function GET(request: Request, context: ServerContext) {
   return withApiRoute(request, {
-    permission: "server:read", optionalTokenPermissions: ["command:read"], rateLimit: GENERAL_READ_LIMIT,
+    ...serverStatusRead, rateLimit: GENERAL_READ_LIMIT,
   }, async ({ session }) => {
     const serverId = await serverIdFrom(context);
     const { servers } = await getServerInventory(session, { serverId });

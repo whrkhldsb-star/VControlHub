@@ -4,6 +4,7 @@ import { NotFoundError } from "@/lib/errors";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
 import { apiCopy } from "@/lib/i18n/api-copy";
+import { commandRead } from "@/lib/operations/access";
 
 export const dynamic = "force-dynamic";
 
@@ -14,8 +15,7 @@ export async function GET(
   return withApiRoute(
     request,
     {
-      permission: "command:read",
-      optionalTokenPermissions: ["server:read", "command:approve"],
+      ...commandRead,
       rateLimit: GENERAL_READ_LIMIT,
       errorStatus: 404,
       errorMessage: apiCopy("apiCopy.not.found.e3ebaa16"),

@@ -2,7 +2,7 @@
  * Reading a command request for an agent: the website's detail read (customer scope, who may see the command text and
  * its output, masking), with longer output tails, and waiting for the request to settle.
  */
-import type { BearerOperation } from "@/lib/auth/bearer-token";
+import { bearerAccess, commandRead } from "@/lib/operations/access";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { SessionPayload } from "@/lib/auth/session";
 import { getCommandRequestDetailForViewer, getCommandRequestForViewer } from "@/lib/command/service";
@@ -10,7 +10,7 @@ import { typedCommand } from "@/lib/command/template-command";
 import type { McpCallContext } from "./tool-types";
 
 /** GET /api/commands/[id]: what reading a request takes from a token, and what it may add. */
-export const READ_COMMAND_ACCESS: BearerOperation = { required: ["command:read"], optional: ["server:read", "command:approve"], readOnly: true };
+export const READ_COMMAND_ACCESS = bearerAccess(commandRead, true);
 
 /** The newest characters of each stream an agent gets per target (16 KiB and 8 KiB of ASCII). */
 const AGENT_OUTPUT_LIMITS = { stdout: 16_384, stderr: 8_192 };

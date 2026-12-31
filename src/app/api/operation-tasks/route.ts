@@ -7,6 +7,7 @@ import { listOperationTaskResult } from "@/lib/operation-task/service";
 import { parseCommandOriginFilter } from "@/lib/command/filed-through";
 import type { OperationTask, OperationTaskStatus } from "@/lib/operation-task/dto";
 import { jsonResponse } from "@/lib/http/json-response";
+import { taskRead } from "@/lib/operations/access";
 
 const STATUS_VALUES = ["pending", "running", "completed", "failed", "rejected", "cancelled", "paused"] as const;
 const SORT_VALUES = ["recent", "attention"] as const;
@@ -90,8 +91,7 @@ export async function GET(request: Request) {
   return withApiRoute(
     request,
     {
-      permission: "task:read",
-      optionalTokenPermissions: ["storage:read", "server:ssh", "storage:manage-node", "command:read", "command:approve", "server:read", "deploy:read", "backup:read", "team:manage"],
+      ...taskRead,
       errorMessage: apiCopy("apiCopy.failed.to.fetch.task.list.b6825ee7"),
     },
     async ({ session }) => {

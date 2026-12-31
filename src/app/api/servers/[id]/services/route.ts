@@ -6,6 +6,7 @@ import { z } from "zod";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT, REMOTE_ACTION_LIMIT } from "@/lib/http/rate-limit-presets";
 import { jsonResponse } from "@/lib/http/json-response";
+import { commandSubmit, serverRead } from "@/lib/operations/access";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { fileServiceAction, listServerServices, SERVICE_ACTIONS } from "@/lib/server-services";
 
@@ -22,7 +23,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   return withApiRoute(
     request,
     // Each read runs a program on the server: a tighter bucket than an ordinary read.
-    { permission: "server:read", rateLimit: GENERAL_WRITE_LIMIT, errorMessage: apiCopy("apiCopy.services.list.failed") },
+    { ...serverRead, rateLimit: GENERAL_WRITE_LIMIT, errorMessage: apiCopy("apiCopy.services.list.failed") },
     async ({ session }) => {
       const { id } = await params;
       return jsonResponse(await listServerServices(session, id));
@@ -35,7 +36,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     request,
     // What filing a command takes; running it without approval also takes command:execute (submitPersonCommand).
     {
-      permission: "command:create", optionalTokenPermissions: ["command:execute"], rateLimit: REMOTE_ACTION_LIMIT,
+      ...commandSubmit, rateLimit: REMOTE_ACTION_LIMIT,
       bodySchema: serviceActionSchema, errorMessage: apiCopy("apiCopy.services.action.failed"),
     },
     async ({ session, body }) => {

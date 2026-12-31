@@ -8,6 +8,7 @@ import { tokenAuditDetail } from "@/lib/auth/bearer-token";
 import { COMMAND_REASON_MAX_LENGTH, COMMAND_TITLE_MAX_LENGTH } from "@/lib/command/schema";
 import { cancelCommandRequest } from "@/lib/command/service";
 import { NotFoundError } from "@/lib/errors";
+import { bearerAccess, commandCancel, commandSubmit } from "@/lib/operations/access";
 import { t } from "@/lib/i18n/service-translations";
 import {
   agentCommandAnswer, DEFAULT_RUN_WAIT_SECONDS, executeGrantNote, fileAgentCommand, resolveTargets, spendAgentCommandBudget,
@@ -40,7 +41,7 @@ const runCommand = defineTool({
     waitSeconds: waitSeconds.optional().describe("Seconds to wait for the result (0-60, default 30)."),
   }).strict(),
   grantNote: executeGrantNote,
-  access: { required: ["command:create"], optional: ["command:execute"], readOnly: false },
+  access: bearerAccess(commandSubmit, false),
   annotations: { title: "Run a command", readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
   async run(input, session, context) {
     await spendAgentCommandBudget(context);
@@ -86,7 +87,7 @@ const cancelCommand = defineTool({
     reason: z.string().trim().max(500).optional().describe("Why it is cancelled: recorded with the request."),
   }).strict(),
   // PATCH /api/commands: either grant suffices; cancelCommandRequest decides what each may stop.
-  access: { required: ["command:execute", "command:create"], optional: ["command:approve"], readOnly: false },
+  access: bearerAccess(commandCancel, false),
   annotations: { title: "Cancel a command", readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   async run(input, session, context) {
     await spendAgentCommandBudget(context);

@@ -7,6 +7,7 @@ import { auditUserAction } from "@/lib/auth/audit-log";
 import { tokenAuditDetail } from "@/lib/auth/bearer-token";
 import { submitPersonCommand } from "@/lib/command/person-submission";
 import { jsonResponse } from "@/lib/http/json-response";
+import { commandCancel, commandSubmit } from "@/lib/operations/access";
 
 export const dynamic = "force-dynamic";
 
@@ -60,7 +61,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   return withApiRoute(
     request,
-    { permission: "command:create", optionalTokenPermissions: ["command:execute"], rateLimit: REMOTE_ACTION_LIMIT, bodySchema: submitCommandRequestBodySchema },
+    { ...commandSubmit, rateLimit: REMOTE_ACTION_LIMIT, bodySchema: submitCommandRequestBodySchema },
     async ({ session, body }) => {
       const command = await submitPersonCommand(session, body);
       const {
@@ -98,7 +99,7 @@ export async function PATCH(request: Request) {
   return withApiRoute(
     request,
     // A submitter withdraws their own pending request; cancelCommandRequest decides what each may stop.
-    { permissions: ["command:execute", "command:create"], optionalTokenPermissions: ["command:approve"], rateLimit: REMOTE_ACTION_LIMIT, bodySchema: cancelCommandRequestBodySchema },
+    { ...commandCancel, rateLimit: REMOTE_ACTION_LIMIT, bodySchema: cancelCommandRequestBodySchema },
     async ({ session, body }) => {
       const commandRequestId = body.commandRequestId ?? body.id!;
       const command = await cancelCommandRequest({
