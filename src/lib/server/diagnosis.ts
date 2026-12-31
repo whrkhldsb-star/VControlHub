@@ -1,4 +1,4 @@
-import type { Prisma } from "@prisma/client";
+import { Prisma, type CommandOrigin, type CommandRequestStatus, type MetricSnapshot } from "@prisma/client";
 import { recentServerIncidents } from "@/lib/alert/incident-access";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
@@ -12,26 +12,40 @@ type Host = { id: string; teamId: string | null };
 type Window = { gte: Date; lte: Date };
 const EVIDENCE_LIMIT = 12;
 
+// Approval and a reserved slot can both precede dispatch by hours. Prefer the transport receipt.
+// compat(remove by 2027-06-30): completed targets from before transport markers still have a target start.
+function targetDispatches(server: Host) {
+  return Prisma.sql`
+    SELECT r.id, r.origin, t.status, t."finishedAt", t."outcomeUnknown", t."exitCode",
+      coalesce(t."sshDispatchedAt",
+        CASE WHEN t."executionChannel" = 'AGENT' THEN (
+          SELECT max(j."claimedAt") FROM server_agent_jobs j
+          WHERE j."commandTargetId" = t.id AND j."serverId" = t."serverId"
+        ) END,
+        CASE WHEN t.status = 'COMPLETED' AND t."executionChannel" IS NULL THEN t."startedAt" END
+      ) AS at
+    FROM command_targets t JOIN command_requests r ON r.id = t."commandRequestId"
+    WHERE t."serverId" = ${server.id} AND r."teamId" IS NOT DISTINCT FROM ${server.teamId}::text`;
+}
+
 async function executionEvidence(tx: Prisma.TransactionClient, server: Host, window: Window) {
-  const targets = await tx.commandTarget.findMany({
-    where: { serverId: server.id, commandRequest: { teamId: server.teamId, createdAt: window } },
-    select: {
-      commandRequestId: true, startedAt: true, finishedAt: true, status: true, outcomeUnknown: true, exitCode: true,
-      commandRequest: { select: { createdAt: true, origin: true } },
-    },
-    orderBy: [{ commandRequest: { createdAt: "desc" } }, { id: "desc" }],
-    take: EVIDENCE_LIMIT,
-  });
+  const targets = await tx.$queryRaw<Array<{
+    id: string; origin: CommandOrigin; at: Date; finishedAt: Date | null;
+    status: CommandRequestStatus; outcomeUnknown: boolean; exitCode: number | null;
+  }>>`
+    SELECT * FROM (${targetDispatches(server)}) dispatched
+    WHERE at BETWEEN ${window.gte} AND ${window.lte}
+    ORDER BY at DESC, id DESC LIMIT ${EVIDENCE_LIMIT}`;
   const logs = targets.length ? await tx.executionLog.groupBy({
     by: ["commandRequestId"],
-    where: { serverId: server.id, commandRequestId: { in: targets.map(target => target.commandRequestId) }, createdAt: window },
+    where: { serverId: server.id, commandRequestId: { in: targets.map(target => target.id) }, createdAt: window },
     _count: { _all: true }, _max: { createdAt: true },
   }) : [];
   const byCommand = new Map(logs.map(row => [row.commandRequestId, row]));
-  return targets.map(({ commandRequestId, commandRequest, startedAt, finishedAt, ...result }) => {
-    const log = byCommand.get(commandRequestId);
+  return targets.map(({ id, origin, at, finishedAt, ...result }) => {
+    const log = byCommand.get(id);
     return {
-      id: commandRequestId, origin: commandRequest.origin, at: (startedAt ?? commandRequest.createdAt).toISOString(),
+      id, origin, at: at.toISOString(),
       finishedAt: finishedAt?.toISOString() ?? null, status: result.status, outcomeUnknown: isOutcomeUnknown(result),
       exitCode: result.exitCode, logCount: log?._count._all ?? 0, lastLogAt: log?._max.createdAt?.toISOString() ?? null,
     };
@@ -51,16 +65,36 @@ async function containerEvidence(tx: Prisma.TransactionClient, session: TeamSess
   return services.map(({ slug, status, updatedAt }) => ({ slug, status, recordedAt: updatedAt.toISOString() }));
 }
 
-async function deploymentEvidence(tx: Prisma.TransactionClient, server: Host, window: Window) {
-  const runs = await tx.deploymentRun.findMany({
-    where: { teamId: server.teamId, serverIds: { has: server.id }, createdAt: window },
-    select: { id: true, status: true, createdAt: true, completedAt: true },
-    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    take: EVIDENCE_LIMIT,
-  });
-  return runs.map(({ id, status, createdAt, completedAt }) => ({
-    id, status, at: createdAt.toISOString(), completedAt: completedAt?.toISOString() ?? null,
-  }));
+async function deploymentEvidence(tx: Prisma.TransactionClient, server: Host, window: Window, peakAt: Date | null) {
+  // Keep the visible list in the current window. The closest earlier deployment can fall in
+  // the comparison window, or outside the list when more than twelve ran after the peak.
+  const runs = await tx.$queryRaw<Array<{
+    id: string; status: string; at: Date; completedAt: Date | null; beforePeak: boolean;
+  }>>`
+    WITH deployed AS (
+      SELECT d.id, t.status, t.at, t."finishedAt" AS "completedAt"
+      FROM (${targetDispatches(server)}) t JOIN deployment_runs d ON d."commandRequestId" = t.id
+      WHERE d."teamId" IS NOT DISTINCT FROM ${server.teamId}::text AND ${server.id} = ANY(d."serverIds")
+        AND t.at BETWEEN ${previousWindowStart(window)} AND ${window.lte}
+    )
+    (SELECT *, false AS "beforePeak" FROM deployed WHERE at >= ${window.gte}
+      ORDER BY at DESC, id DESC LIMIT ${EVIDENCE_LIMIT})
+    UNION ALL
+    (SELECT *, true AS "beforePeak" FROM deployed WHERE at < ${peakAt} ORDER BY at DESC, id DESC LIMIT 1)
+    ORDER BY at DESC, id DESC`;
+  const preceding = runs.find(run => run.beforePeak);
+  return {
+    deployments: runs.filter(run => !run.beforePeak).map(({ id, status, at, completedAt }) => ({
+      id, status, at: at.toISOString(), completedAt: completedAt?.toISOString() ?? null,
+    })),
+    ...(preceding && peakAt && { deploymentBeforePeak: {
+      id: preceding.id, secondsBefore: Math.floor((peakAt.getTime() - preceding.at.getTime()) / 1000),
+    } }),
+  };
+}
+
+function previousWindowStart(window: Window) {
+  return new Date(2 * window.gte.getTime() - window.lte.getTime());
 }
 
 type Summary = {
@@ -78,25 +112,31 @@ type Summary = {
 
 /** Two adjacent windows on the same server. Offline placeholders must never lower the baseline. */
 async function resourceEvidence(tx: Prisma.TransactionClient, server: Host, window: Window) {
-  const previous = new Date(2 * window.gte.getTime() - window.lte.getTime());
+  const previous = previousWindowStart(window);
+  // Bound the scan by the indexed insertion time. A slow fleet collection can commit a
+  // sample in the next window, so use its observation time for both the aggregate and peak.
+  const measuredAt = Prisma.sql`coalesce("observedAt", "createdAt")`;
+  const history = Prisma.sql`
+    FROM metric_snapshots
+    WHERE "serverId" = ${server.id} AND "teamId" IS NOT DISTINCT FROM ${server.teamId}::text
+      AND "createdAt" BETWEEN ${previous} AND ${window.lte}`;
   const rows = await tx.$queryRaw<Summary[]>`
-    SELECT "createdAt" >= ${window.gte} AS current, count(*)::int AS samples,
+    SELECT ${measuredAt} >= ${window.gte} AS current, count(*)::int AS samples,
       count(*) FILTER (WHERE NOT "isOnline")::int AS offline,
       avg("cpuUsage") FILTER (WHERE "isOnline") AS "cpuAverage",
       max("cpuUsage") FILTER (WHERE "isOnline") AS "cpuPeak",
       max("memUsage") FILTER (WHERE "isOnline") AS "memoryPeak",
       max("diskUsage") FILTER (WHERE "isOnline") AS "diskPeak",
       max(load1) FILTER (WHERE "isOnline") AS "loadPeak",
-      max("processCount") FILTER (WHERE "isOnline") AS "processPeak", max("createdAt") AS "lastSample"
-    FROM metric_snapshots
-    WHERE "serverId" = ${server.id} AND "teamId" IS NOT DISTINCT FROM ${server.teamId}::text
-      AND "createdAt" BETWEEN ${previous} AND ${window.lte}
+      max("processCount") FILTER (WHERE "isOnline") AS "processPeak", max(${measuredAt}) AS "lastSample"
+    ${history} AND ${measuredAt} BETWEEN ${previous} AND ${window.lte}
     GROUP BY 1`;
-  const peak = await tx.metricSnapshot.findFirst({
-    where: { serverId: server.id, teamId: server.teamId, createdAt: window, isOnline: true, cpuUsage: { not: null } },
-    orderBy: [{ cpuUsage: "desc" }, { createdAt: "desc" }, { id: "desc" }],
-    select: { createdAt: true, cpuUsage: true, memUsage: true, diskUsage: true, load1: true, processCount: true, tcpConnections: true },
-  });
+  const [peak] = await tx.$queryRaw<Array<Pick<MetricSnapshot,
+    "createdAt" | "cpuUsage" | "memUsage" | "diskUsage" | "load1" | "processCount" | "tcpConnections"
+  >>>`
+    SELECT ${measuredAt} AS "createdAt", "cpuUsage", "memUsage", "diskUsage", load1, "processCount", "tcpConnections"
+    ${history} AND ${measuredAt} BETWEEN ${window.gte} AND ${window.lte} AND "isOnline" AND "cpuUsage" IS NOT NULL
+    ORDER BY "cpuUsage" DESC, ${measuredAt} DESC, id DESC LIMIT 1`;
   const summarize = (current: boolean) => {
     const row = rows.find(item => item.current === current);
     if (!row) return null;
@@ -125,11 +165,9 @@ export async function getServerDiagnosis(session: TeamSession, serverId: string,
       orderBy: { date: "asc" },
     });
     const containers = await containerEvidence(tx, session, server.id);
-    const deployments = sessionHasPermission(session, "deploy:read") ? await deploymentEvidence(tx, server, {
-      gte: new Date(window.gte.getTime() - hours * 3_600_000), lte: asOf,
-    }) : undefined;
     const peakAt = resources.cpuPeakSample?.createdAt;
-    const preceding = peakAt && deployments?.find(run => run.at <= peakAt);
+    const deployment = sessionHasPermission(session, "deploy:read")
+      ? await deploymentEvidence(tx, server, window, peakAt ? new Date(peakAt) : null) : undefined;
     const executions = sessionHasPermission(session, "command:read") ? await executionEvidence(tx, server, window) : undefined;
     const incidents = sessionHasPermission(session, "notification:manage")
       ? (await recentServerIncidents(tx, session, server, false, EVIDENCE_LIMIT))
@@ -140,10 +178,7 @@ export async function getServerDiagnosis(session: TeamSession, serverId: string,
       serverId, asOf: asOf.toISOString(), since: window.gte.toISOString(), hours, ...resources,
       lastSevenDays: days.map(day => ({ ...day, date: appTimeZoneDateKey(day.date) })),
       ...(containers && { containers }),
-      ...(preceding && peakAt && { deploymentBeforePeak: {
-        id: preceding.id, secondsBefore: Math.floor((Date.parse(peakAt) - Date.parse(preceding.at)) / 1000),
-      } }),
-      ...(deployments && { deployments }), ...(executions && { executions }), ...(incidents && { incidents }),
+      ...deployment, ...(executions && { executions }), ...(incidents && { incidents }),
     };
   }, { isolationLevel: "RepeatableRead" });
 }

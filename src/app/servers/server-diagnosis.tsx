@@ -57,7 +57,9 @@ function DiagnosisEvidence({ data }: { data: ServerDiagnosis }) {
       ) : <p>{t("serverOverviewDetails.diagnosis.noSamples")}</p>}
       {data.deploymentBeforePeak && (
         <ButtonLink href={deploymentRunHref(data.deploymentBeforePeak.id)} variant="ghost" size="xs">
-          {t("serverOverviewDetails.diagnosis.beforePeak", { minutes: Math.floor(data.deploymentBeforePeak.secondsBefore / 60) })}
+          {data.deploymentBeforePeak.secondsBefore < 60
+            ? t("serverOverviewDetails.diagnosis.justBeforePeak")
+            : t("serverOverviewDetails.diagnosis.beforePeak", { minutes: Math.floor(data.deploymentBeforePeak.secondsBefore / 60) })}
         </ButtonLink>
       )}
       {data.containers?.length ? (

@@ -25,7 +25,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("server acti
       await prisma.commandRequest.create({ data: {
         id, teamId: owner, requesterId: "author", title: "sensitive first line", command: "sensitive first line\nexit 0",
         status: "COMPLETED", initiatedByType: "USER", origin: "USER_UI", createdAt: when(3),
-        targets: { create: { serverId, status: "COMPLETED", stdout: "secret output" } },
+        targets: { create: { serverId, startedAt: when(3), status: "COMPLETED", stdout: "secret output" } },
       } });
     }
     for (const [id, owner, minute] of [["platform", null, 4], ["current", teamId, 2], ["old", other, 6]] as const) {
@@ -72,6 +72,57 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("server acti
     expect(result.incidents?.map(row => row.id)).toEqual(["platform", "current"]);
     expect(JSON.stringify(result)).not.toMatch(/sensitive|secret/);
     await expect(getServerDiagnosis({ ...operator, userId: "denied" }, serverId)).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it("dates deployment evidence by dispatch on this host, independently of approvals and the recent list limit", async ({ onTestFinished }) => {
+    vi.useFakeTimers({ toFake: ["Date"] }).setSystemTime(when(90));
+    onTestFinished(() => { vi.useRealTimers(); });
+    const host = "deployment-target";
+    const templateId = "diagnosis-template";
+    const deployer = { ...viewer, permissions: ["server:read", "deploy:read"] } satisfies TeamSession;
+    await prisma.server.create({ data: { id: host, teamId, name: host, host: "example.invalid", username: "fixture" } });
+    await prisma.commandTemplate.create({ data: { id: templateId, name: "deploy", teamId, command: "true" } });
+    await prisma.metricSnapshot.createMany({ data: [
+      { serverId: host, teamId, intervalSeconds: 300, cpuUsage: 99, observedAt: when(29), createdAt: when(31) },
+      { serverId: host, teamId, intervalSeconds: 300, cpuUsage: 96, observedAt: when(40), createdAt: when(44) },
+    ] });
+    const recent = Array.from({ length: 13 }, (_, index) => ({ id: `recent-${index}`, at: when(45 + index) }));
+    const deployments = ["earlier", "agent", "refused", "awaiting", ...recent.map(run => run.id)];
+    await prisma.commandRequest.createMany({ data: deployments.map(id => ({
+      id, teamId, requesterId: "author", title: id, command: "true", initiatedByType: "USER" as const,
+      origin: "DEPLOYMENT" as const, createdAt: id === "awaiting" ? when(39) : when(-90),
+    })) });
+    await prisma.commandTarget.createMany({ data: [
+      { commandRequestId: "earlier", serverId: host, startedAt: when(19), status: "COMPLETED", sshDispatchedAt: when(20) },
+      { commandRequestId: "agent", serverId: host, id: "agent", startedAt: when(25), status: "COMPLETED", executionChannel: "AGENT" },
+      { commandRequestId: "refused", serverId: host, startedAt: when(39), status: "FAILED", exitCode: 255 },
+      { commandRequestId: "awaiting", serverId: host, status: "PENDING_APPROVAL" },
+    ] });
+    await prisma.serverAgentJob.create({ data: {
+      serverId: host, commandTargetId: "agent", command: "true", status: "COMPLETED", claimedAt: when(42),
+    } });
+    await prisma.executionLog.create({ data: { serverId: host, commandRequestId: "agent", summary: "done", createdAt: when(43) } });
+    const runs = deployments.map(id => ({
+      id, templateId, teamId, commandRequestId: id, serverIds: [host], renderedCommand: "true", variables: {}, createdAt: when(39),
+    }));
+    await prisma.deploymentRun.createMany({ data: runs });
+    const result = await getServerDiagnosis(deployer, host, 1);
+    expect(result).not.toHaveProperty("executions");
+    expect(result.previous).toMatchObject({ cpuPeak: 99, lastSample: when(29).toISOString() });
+    expect(result.current).toMatchObject({ cpuPeak: 96, lastSample: when(40).toISOString() });
+    expect(result.cpuPeakSample?.createdAt).toBe(when(40).toISOString());
+    expect(result.deployments).toEqual([{ id: "agent", status: "COMPLETED", at: when(42).toISOString(), completedAt: null }]);
+    expect(result.deploymentBeforePeak).toEqual({ id: "earlier", secondsBefore: 20 * 60 });
+    const commands = await getServerDiagnosis(operator, host, 1);
+    expect(commands).not.toHaveProperty("deploymentBeforePeak");
+    expect(commands.executions).toEqual([expect.objectContaining({ id: "agent", at: when(42).toISOString(), logCount: 1 })]);
+
+    await prisma.commandTarget.createMany({ data: recent.map(({ id, at }) => ({
+      commandRequestId: id, serverId: host, startedAt: when(29), status: "COMPLETED" as const, sshDispatchedAt: at,
+    })) });
+    const busy = await getServerDiagnosis(deployer, host, 1);
+    expect(busy.deployments?.map(row => row.id)).toEqual(recent.slice(1).reverse().map(row => row.id));
+    expect(busy.deploymentBeforePeak).toEqual(result.deploymentBeforePeak);
   });
 
   it("merges only the current owner's activity, hiding command-derived titles, output and delivery data", async () => {
