@@ -385,6 +385,7 @@ export const config = {
     get maxConcurrentPerTeam(): number { return readInt("JOB_MAX_CONCURRENT_PER_TEAM", 0); },
     get maxConcurrentPerUser(): number { return readInt("JOB_MAX_CONCURRENT_PER_USER", 0); },
     get maxConcurrentPerNode(): number { return readInt("JOB_MAX_CONCURRENT_PER_NODE", 0); },
+    get maxConcurrentPerServer(): number { return readInt("JOB_MAX_CONCURRENT_PER_SERVER", 0); },
     get priorityAgingSeconds(): number { return readInt("JOB_PRIORITY_AGING_SECONDS", 60); },
   },
 };

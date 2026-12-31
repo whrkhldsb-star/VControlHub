@@ -4,6 +4,7 @@ import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
 import type { Claim } from "./claim-context";
+import { admitSweep } from "./capacity";
 import { beginJobWork } from "./drain";
 import { LeaseLostError, runWithLeaseHeartbeat } from "./heartbeat-runner";
 import { poll, type PollOptions } from "./poll";
@@ -305,15 +306,9 @@ export function defineSweep<T extends JobResult>(definition: PollOptions & Attem
           workerId: null, workerHeartbeatAt: null, leaseExpiresAt: null,
         },
       });
-      if (!canClaim()) return;
       // No queue consumer handles sweep rows. A crash must exhaust this attempt.
-      const startedAt = new Date();
-      const job = await prisma.job.create({
-        data: {
-          type, title, status: "RUNNING", workerId, payload: {}, attempts: 1, maxAttempts: 1,
-          startedAt, workerHeartbeatAt: startedAt, leaseExpiresAt: new Date(startedAt.getTime() + leaseMs),
-        },
-      });
+      const job = await admitSweep({ type, title, workerId, leaseMs }, canClaim);
+      if (!job) return;
       return await runAttempt(attempt, job, deadline, reason, "sweep");
     } finally {
       await release();

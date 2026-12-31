@@ -1,6 +1,7 @@
 import { type Job, JobStatus, Prisma } from "@prisma/client";
 
 import { beginJobClaim } from "./claim-context";
+import { activeExecutionSql, lockCapacity, serverCapacity } from "./capacity";
 import { jobClaimsAllowed } from "./drain";
 import { config } from "@/lib/config/env";
 import { encrypt } from "@/lib/crypto/service";
@@ -92,43 +93,34 @@ export async function claimNextJob(options: ClaimJobOptions) {
   const maxPerTeam = config.job.maxConcurrentPerTeam;
   const maxPerUser = config.job.maxConcurrentPerUser;
   const maxPerNode = config.job.maxConcurrentPerNode;
+  const maxPerServer = config.job.maxConcurrentPerServer;
   const agingSeconds = Math.max(1, config.job.priorityAgingSeconds ?? 60);
 
   const job = await prisma.$transaction(async (tx) => {
-    // Serialize count-and-claim only when caps are enabled. Row locks alone
-    // cannot protect a shared budget when workers claim different jobs.
-    if (maxGlobal > 0 || maxPerTeam > 0 || maxPerUser > 0 || maxPerNode > 0) {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(45085, 0)`;
+    if (maxGlobal > 0 || maxPerTeam > 0 || maxPerUser > 0 || maxPerNode > 0 || maxPerServer > 0) {
+      await lockCapacity(tx);
     }
     if (!intakeOpen()) return null;
     // Jobs may become due and other leases may expire while we wait for the pool and admission lock.
     const now = options.now ?? new Date();
-    // Playbooks wait for separately claimed commands. Extraction intent rows never execute.
-    const unmetered = ["playbook.run", "archive-extraction-intent"];
-    const runningWhere: Prisma.JobWhereInput = {
-      status: JobStatus.RUNNING, type: { notIn: unmetered }, leaseExpiresAt: { gte: now },
-    };
-    if (maxGlobal > 0) {
-      const inFlight = await tx.job.count({ where: runningWhere });
-      if (inFlight >= maxGlobal) return null;
-    }
     const typeClause =
       options.types && options.types.length > 0
         ? Prisma.sql`AND j.type IN (${Prisma.join(options.types)})`
         : Prisma.empty;
-    const active = Prisma.sql`r.type NOT IN (${Prisma.join(unmetered)}) AND r.status = 'RUNNING' AND r."leaseExpiresAt" >= ${now}`;
     // Apply budgets before LIMIT so saturated customers cannot hide other work.
     // The fairness count already covers all creators and job types in each team.
+    const globalBudget = maxGlobal > 0 ? Prisma.sql`AND (SELECT count(*) FROM active) < ${maxGlobal}` : Prisma.empty;
     const teamBudget = maxPerTeam > 0
       ? Prisma.sql`AND (j."teamId" IS NULL OR coalesce(running.n, 0) < ${maxPerTeam})`
       : Prisma.empty;
     // Build the saturated sets once per claim. Exclude nulls on both sides of NOT IN.
     const userBudget = maxPerUser > 0 ? Prisma.sql`AND (j."createdBy" IS NULL OR j."createdBy" NOT IN (
-      SELECT r."createdBy" FROM jobs r WHERE ${active} AND r."createdBy" IS NOT NULL
+      SELECT r."createdBy" FROM active r WHERE r."createdBy" IS NOT NULL
       GROUP BY r."createdBy" HAVING count(*) >= ${maxPerUser}))` : Prisma.empty;
     const nodeBudget = maxPerNode > 0 ? Prisma.sql`AND (j."targetStorageNodeId" IS NULL OR j."targetStorageNodeId" NOT IN (
-      SELECT r."targetStorageNodeId" FROM jobs r WHERE ${active} AND r."targetStorageNodeId" IS NOT NULL
+      SELECT r."targetStorageNodeId" FROM active r WHERE r."targetStorageNodeId" IS NOT NULL
       GROUP BY r."targetStorageNodeId" HAVING count(*) >= ${maxPerNode}))` : Prisma.empty;
+    const server = serverCapacity(maxPerServer);
     // NO KEY UPDATE, not UPDATE: writing one of the job's events holds its
     // row KEY SHARE (the foreign key check), which UPDATE conflicts with, so
     // SKIP LOCKED passed over a job whose "enqueued" event was still being
@@ -136,12 +128,15 @@ export async function claimNextJob(options: ClaimJobOptions) {
     // claimers still exclude each other; the claim changes no key column.
     // PostgreSQL arrays compare null elements as equal and support a hash join.
     // Keep customer and creator in distinct positions even if the ids coincide.
-    type Candidate = Pick<Job, "id" | "attempts" | "startedAt" | "createdBy" | "targetStorageNodeId">;
+    type Candidate = Pick<Job, "id" | "attempts" | "startedAt">;
     const [candidate] = await tx.$queryRaw<Candidate[]>`
-      WITH running AS MATERIALIZED (
+      WITH active AS (
+        SELECT r."teamId", r."createdBy", r."targetStorageNodeId" ${server.projection}
+        FROM jobs r WHERE ${activeExecutionSql(now)}
+      ), running AS MATERIALIZED (
         SELECT ARRAY[r."teamId", CASE WHEN r."teamId" IS NULL THEN r."createdBy" END] AS owner, count(*) AS n
-        FROM jobs r WHERE ${active} GROUP BY 1
-      ) SELECT j.id, j.attempts, j."startedAt", j."createdBy", j."targetStorageNodeId"
+        FROM active r GROUP BY 1
+      ) ${server.busy} SELECT j.id, j.attempts, j."startedAt"
       FROM jobs j LEFT JOIN running
         ON running.owner = ARRAY[j."teamId", CASE WHEN j."teamId" IS NULL THEN j."createdBy" END]
       WHERE j.attempts < j."maxAttempts"
@@ -149,7 +144,7 @@ export async function claimNextJob(options: ClaimJobOptions) {
           (j.status = 'PENDING' AND j."availableAt" <= ${now})
           OR (j.status = 'RUNNING' AND j."leaseExpiresAt" < ${now})
         )
-        ${typeClause} ${teamBudget} ${userBudget} ${nodeBudget}
+        ${typeClause} ${globalBudget} ${teamBudget} ${userBudget} ${nodeBudget} ${server.eligible}
       ORDER BY (j.priority::numeric + floor(greatest(extract(epoch FROM (${now}::timestamp - j."availableAt")), 0) / ${agingSeconds})) DESC,
         coalesce(running.n, 0) ASC,
         j."availableAt" ASC, j."createdAt" ASC, j.id ASC
@@ -157,21 +152,6 @@ export async function claimNextJob(options: ClaimJobOptions) {
       LIMIT 1
     `;
     if (!candidate) return null;
-    if (maxPerUser > 0 && candidate.createdBy) {
-      const inFlightForUser = await tx.job.count({
-        where: { ...runningWhere, createdBy: candidate.createdBy },
-      });
-      if (inFlightForUser >= maxPerUser) return null;
-    }
-    if (maxPerNode > 0 && candidate.targetStorageNodeId) {
-      const inFlightForNode = await tx.job.count({
-        where: {
-          ...runningWhere,
-          targetStorageNodeId: candidate.targetStorageNodeId,
-        },
-      });
-      if (inFlightForNode >= maxPerNode) return null;
-    }
     if (!intakeOpen()) return null;
     const claimedAt = options.now ?? new Date();
     const [claimedJob] = await tx.job.updateManyAndReturn({
