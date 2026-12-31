@@ -16,6 +16,8 @@ export type MonitorError = { error: string; serverId: string; connected?: true }
 /** A live check that could not read the server, and whether its host answered the probe a sample starts with. */
 export type LiveCheckFailure = MonitorError & { errorKind?: "network" | "ssh"; probeStatus?: "ok" | "failed" };
 
+const MAX_PARSED_NET_ROWS = 64;
+
 /** One statement per line; joined by "; " into the single line the remote shell runs. */
 const BASE_MONITOR_SCRIPT = [
   `echo "===CPU==="`,
@@ -40,7 +42,7 @@ const BASE_MONITOR_SCRIPT = [
   `uptime 2>/dev/null || echo "unknown"`,
 
   `echo "===NET==="`,
-  `awk 'NR>2 && $1!="lo:" {gsub(/:/,"",$1); print $1,$2,$10}' /proc/net/dev 2>/dev/null | head -5 || echo ""`,
+  `awk 'NR>2 && $1!="lo:" {gsub(/:/,"",$1); print $1,$2,$10}' /proc/net/dev 2>/dev/null | head -n ${MAX_PARSED_NET_ROWS} || echo ""`,
 ].join("; ");
 /**
  * Metric sections, then host facts (an Agent embeds this script when it is installed).
@@ -96,7 +98,6 @@ function parseSwapUsagePercent(line: string): number | undefined {
 }
 
 const MAX_PARSED_DISK_ROWS = 256;
-const MAX_PARSED_NET_ROWS = 64;
 
 function parseDiskSection(lines: string[]): ServerMetrics["disk"] {
   const result: ServerMetrics["disk"] = [];

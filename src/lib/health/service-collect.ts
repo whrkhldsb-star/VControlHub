@@ -36,7 +36,7 @@ const HEALTH_CHECK_CONCURRENCY = 8;
  * absolute cumulative bytes / 1024 — which falsely looks like multi-Gbps load
  * and would fire any reasonable network_* alert rule after a few hours of uptime.
  */
-type NetSample = { atMs: number; rxBytes: bigint; txBytes: bigint; rates: { inKbps?: number; outKbps?: number } };
+type NetSample = { atMs: number; interfaces: Map<string, { rx: bigint; tx: bigint }>; rates: { inKbps?: number; outKbps?: number } };
 const lastNetSampleByServer = createRateBaselines<NetSample>();
 
 /**
@@ -49,22 +49,26 @@ const lastNetSampleByServer = createRateBaselines<NetSample>();
  */
 function networkRatesKbps(
   serverId: string,
-  totalRx: bigint,
-  totalTx: bigint,
+  network: ServerMetrics["network"],
   sampledAtMs: number,
 ): { inKbps?: number; outKbps?: number } {
   const prev = lastNetSampleByServer.get(serverId, sampledAtMs);
   if (prev && sampledAtMs <= prev.atMs) return prev.rates;
-  let rates: NetSample["rates"] = {};
-  if (prev) {
-    const elapsedSec = (sampledAtMs - prev.atMs) / 1000;
-    // A counter that went backwards has no rate for this interval.
-    rates = {
-      inKbps: totalRx >= prev.rxBytes ? Math.round(Number(totalRx - prev.rxBytes) / 1024 / elapsedSec) : undefined,
-      outKbps: totalTx >= prev.txBytes ? Math.round(Number(totalTx - prev.txBytes) / 1024 / elapsedSec) : undefined,
-    };
+  const interfaces: NetSample["interfaces"] = new Map();
+  let rx: bigint | undefined;
+  let tx: bigint | undefined;
+  for (const nic of network) {
+    const current = { rx: trafficBytes(nic.rxBytes), tx: trafficBytes(nic.txBytes) };
+    interfaces.set(nic.iface, current);
+    const before = prev?.interfaces.get(nic.iface);
+    if (!before) continue;
+    if (current.rx >= before.rx) rx = (rx ?? BigInt(0)) + current.rx - before.rx;
+    if (current.tx >= before.tx) tx = (tx ?? BigInt(0)) + current.tx - before.tx;
   }
-  lastNetSampleByServer.set(serverId, sampledAtMs, { atMs: sampledAtMs, rxBytes: totalRx, txBytes: totalTx, rates });
+  const elapsed = prev ? (sampledAtMs - prev.atMs) / 1000 : 0;
+  const rate = (bytes?: bigint) => bytes === undefined || !elapsed ? undefined : Math.round(Number(bytes) / 1024 / elapsed);
+  const rates = { inKbps: rate(rx), outKbps: rate(tx) };
+  lastNetSampleByServer.set(serverId, sampledAtMs, { atMs: sampledAtMs, interfaces, rates });
   return rates;
 }
 
@@ -224,7 +228,7 @@ async function collectServerHealth(server: HealthServer, endpoint: HealthEndpoin
     const totalNetRx = metrics.network.reduce((sum, nic) => sum + trafficBytes(nic.rxBytes), BigInt(0));
     const totalNetTx = metrics.network.reduce((sum, nic) => sum + trafficBytes(nic.txBytes), BigInt(0));
     const sampledAtMs = Date.parse(metrics.timestamp);
-    const rates = metrics.network.length ? networkRatesKbps(JSON.stringify([server.id, endpoint]), totalNetRx, totalNetTx, Number.isFinite(sampledAtMs) ? sampledAtMs : Date.now()) : {};
+    const rates = networkRatesKbps(JSON.stringify([server.id, endpoint]), metrics.network, Number.isFinite(sampledAtMs) ? sampledAtMs : Date.now());
     return {
       serverId: server.id,
       serverName: server.name,
