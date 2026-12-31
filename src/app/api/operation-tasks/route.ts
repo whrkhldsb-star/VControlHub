@@ -9,7 +9,7 @@ import type { OperationTask, OperationTaskStatus } from "@/lib/operation-task/dt
 import { jsonResponse } from "@/lib/http/json-response";
 import { taskRead } from "@/lib/operations/access";
 
-const STATUS_VALUES = ["pending", "running", "completed", "failed", "rejected", "cancelled", "paused"] as const;
+import { RECENT_TASK_STATUSES as STATUS_VALUES } from "@/lib/operations/inputs";
 const SORT_VALUES = ["recent", "attention"] as const;
 
 /**
