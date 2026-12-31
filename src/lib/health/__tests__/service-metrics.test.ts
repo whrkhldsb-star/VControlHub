@@ -62,12 +62,12 @@ describe("snapshotHealthOverview", () => {
         enabled: true,
         status: "offline",
         probeStatus: "failed",
-        lastCheck: new Date().toISOString(),
+        lastCheck: "2026-12-31T13:00:00Z",
         error: "Network unreachable",
       },
     ]));
     expect(createMany).toHaveBeenCalledWith({
-      data: [{ serverId: "s1", cpuUsage: 0, memUsage: 0, diskUsage: 0, isOnline: false, intervalSeconds: 300, probeStatus: "failed", probeLatencyMs: null, teamId: null }],
+      data: [{ serverId: "s1", cpuUsage: 0, memUsage: 0, diskUsage: 0, isOnline: false, intervalSeconds: 300, observedAt: new Date("2026-12-31T13:00:00Z"), probeStatus: "failed", probeLatencyMs: null, teamId: null }],
     });
   });
 
@@ -83,12 +83,12 @@ describe("snapshotHealthOverview", () => {
         status: "healthy",
         probeStatus: "ok",
         latencyMs: 12,
-        lastCheck: new Date().toISOString(),
+        lastCheck: "2026-12-31T13:00:00Z",
         metricsUnavailable: true,
       },
     ]));
     expect(createMany).toHaveBeenCalledWith({
-      data: [{ serverId: "w1", cpuUsage: null, memUsage: null, diskUsage: null, isOnline: true, intervalSeconds: 300, probeStatus: "ok", probeLatencyMs: 12, teamId: null }],
+      data: [{ serverId: "w1", cpuUsage: null, memUsage: null, diskUsage: null, isOnline: true, intervalSeconds: 300, observedAt: new Date("2026-12-31T13:00:00Z"), probeStatus: "ok", probeLatencyMs: 12, teamId: null }],
     });
     expect(writeLatestMetrics.mock.lastCall?.[0]).toEqual([expect.objectContaining({ serverId: "w1", online: true })]);
     const latest = writeLatestMetrics.mock.calls[0]![0][0];
@@ -106,12 +106,12 @@ describe("snapshotHealthOverview", () => {
         status: "warning",
         probeStatus: "ok",
         latencyMs: 41.5,
-        lastCheck: new Date().toISOString(),
+        lastCheck: "2026-12-31T13:00:00Z",
         error: "SSH unreachable: All configured authentication methods failed",
       },
     ]), { intervalSeconds: 600 });
     expect(createMany).toHaveBeenCalledWith({
-      data: [{ serverId: "s11", cpuUsage: 0, memUsage: 0, diskUsage: 0, isOnline: false, intervalSeconds: 600, probeStatus: "ok", probeLatencyMs: 41.5, teamId: null }],
+      data: [{ serverId: "s11", cpuUsage: 0, memUsage: 0, diskUsage: 0, isOnline: false, intervalSeconds: 600, observedAt: new Date("2026-12-31T13:00:00Z"), probeStatus: "ok", probeLatencyMs: 41.5, teamId: null }],
     });
   });
 
@@ -126,12 +126,12 @@ describe("snapshotHealthOverview", () => {
         cpu: 12,
         mem: 34,
         diskMax: 50,
-        lastCheck: new Date().toISOString(),
+        lastCheck: "2026-12-31T13:00:00Z",
       },
     ]));
     expect(createMany).toHaveBeenCalledWith({
       data: [{
-        serverId: "s2", cpuUsage: 12, memUsage: 34, diskUsage: 50, isOnline: true, intervalSeconds: 300, probeStatus: null, probeLatencyMs: null, teamId: null,
+        serverId: "s2", cpuUsage: 12, memUsage: 34, diskUsage: 50, isOnline: true, intervalSeconds: 300, observedAt: new Date("2026-12-31T13:00:00Z"), probeStatus: null, probeLatencyMs: null, teamId: null,
         load1: null, processCount: null, tcpConnections: null, udpConnections: null,
       }],
     });

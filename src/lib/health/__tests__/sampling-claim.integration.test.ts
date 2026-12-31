@@ -41,6 +41,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("sampling cl
     }] };
     expect(await snapshotHealthOverview(overview, { claim: active })).toEqual({ count: 1 });
     expect(await snapshotHealthOverview(overview, { claim: active })).toEqual({ count: 0 });
+    expect(await prisma.metricSnapshot.findFirstOrThrow({ where: { serverId: id } })).toMatchObject({ observedAt: time });
     expect(await getMetricHistory(id, 24, { roles: [], userId: id, currentTeamId: id })).toMatchObject([{ cpuUsage: 42, memUsage: 50, diskUsage: null }]);
     expect(await getMetricHistory(id, 24, { roles: [], userId: id, currentTeamId: id + "-other" })).toEqual([]);
     await prisma.job.update({ where: { id: active.jobId }, data: { attempts: 2, workerId: "new-worker" } });

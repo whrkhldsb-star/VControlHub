@@ -22,12 +22,13 @@ type Trigger = z.infer<typeof triggerSchema>;
 /** Use the first sample after the run. A much later healthy reading cannot validate an old intervention. */
 async function followUp(tx: Prisma.TransactionClient, trigger: Trigger, teamId: string | null, completedAt: Date | null) {
   if (!completedAt) return null;
+  const afterRun = { gt: completedAt, lte: new Date() };
   const sample = await tx.metricSnapshot.findFirst({
-    where: { serverId: trigger.serverId, teamId, createdAt: { gt: completedAt, lte: new Date() } },
-    select: { createdAt: true, intervalSeconds: true, isOnline: true, cpuUsage: true, memUsage: true, diskUsage: true, load1: true },
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    where: { serverId: trigger.serverId, teamId, createdAt: afterRun, observedAt: afterRun },
+    select: { observedAt: true, intervalSeconds: true, isOnline: true, cpuUsage: true, memUsage: true, diskUsage: true, load1: true },
+    orderBy: [{ observedAt: "asc" }, { id: "asc" }],
   });
-  if (!sample || sample.createdAt.getTime() - completedAt.getTime() > 2 * sample.intervalSeconds * 1000) return null;
+  if (!sample?.observedAt || sample.observedAt.getTime() - completedAt.getTime() > 2 * sample.intervalSeconds * 1000) return null;
   const readings: Record<string, number | null> = {
     cpu_usage: sample.cpuUsage, mem_usage: sample.memUsage, disk_usage: sample.diskUsage, load_avg: sample.load1,
   };
@@ -35,7 +36,7 @@ async function followUp(tx: Prisma.TransactionClient, trigger: Trigger, teamId: 
     : sample.isOnline ? readings[trigger.metric] : null;
   if (typeof value !== "number" || !Number.isFinite(value)) return null;
   return {
-    at: sample.createdAt.toISOString(), value,
+    at: sample.observedAt.toISOString(), value,
     stillTriggered: alertThresholdCrossed(trigger.operator, value, trigger.threshold),
   };
 }

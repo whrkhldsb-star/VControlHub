@@ -85,7 +85,11 @@ export async function snapshotHealthOverview(
   const checkedAt = options.checkedAt ?? new Date();
   const base = overview.servers.flatMap((server): Array<Omit<Prisma.MetricSnapshotCreateManyInput, "teamId">> => {
     if (!server.enabled) return [];
-    const extra = { intervalSeconds, ...probeColumns(server) };
+    // The entire fleet is persisted together. An Agent report can also be reused across passes.
+    // Preserve the actual measurement time separately from the history bucket's insertion time.
+    const at = Date.parse(server.metrics?.timestamp ?? server.lastCheck);
+    const observedAt = Number.isFinite(at) ? new Date(at) : null;
+    const extra = { intervalSeconds, observedAt, ...probeColumns(server) };
     if (server.status === "offline") {
       return [{ serverId: server.serverId, cpuUsage: 0, memUsage: 0, diskUsage: 0, isOnline: false, ...extra }];
     }

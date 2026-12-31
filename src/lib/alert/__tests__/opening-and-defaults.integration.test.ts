@@ -131,12 +131,16 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("alert trans
       } });
     }
     const sample = await prisma.metricSnapshot.create({ data: {
-      serverId, teamId, diskUsage: 70, createdAt: new Date(completedAt.getTime() + 30_000), intervalSeconds: 30,
+      serverId, teamId, diskUsage: 70, observedAt: new Date(completedAt.getTime() + 30_000), intervalSeconds: 30,
+    } });
+    await prisma.metricSnapshot.create({ data: {
+      serverId, teamId, diskUsage: 98, createdAt: new Date(completedAt.getTime() + 10_000),
+      observedAt: new Date(completedAt.getTime() - 1), intervalSeconds: 30,
     } });
     const visible = await remediationEvidence(run.jobId!, admin);
     expect(visible?.verification).toMatchObject({ stillTriggered: false, value: 70 });
     expect(visible?.commands).toHaveLength(2);
-    expect(visible?.commands[0].review).toMatchObject({ by: owner, approved: true });
+    expect(visible?.commands[0]?.review).toMatchObject({ by: owner, approved: true });
     expect(JSON.stringify(visible)).not.toContain("private");
     expect(await remediationEvidence(run.jobId!, { ...admin, currentTeamId: defaultsTeam })).toBeNull();
     expect(await remediationEvidence(run.jobId!, { ...customer, permissions: ["server:read"] })).toBeNull();
@@ -147,7 +151,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("alert trans
     expect((await remediationEvidence(run.jobId!, admin))?.verification?.stillTriggered).toBe(true);
     await prisma.metricSnapshot.update({ where: { id: sample.id }, data: { isOnline: false, diskUsage: 0 } });
     expect((await remediationEvidence(run.jobId!, admin))?.verification).toBeNull();
-    await prisma.metricSnapshot.update({ where: { id: sample.id }, data: { isOnline: true, createdAt: new Date() } });
+    await prisma.metricSnapshot.update({ where: { id: sample.id }, data: { isOnline: true, observedAt: new Date() } });
     expect((await remediationEvidence(run.jobId!, admin))?.verification).toBeNull();
   });
 
