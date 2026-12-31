@@ -45,6 +45,36 @@ describe("DownloadsClient", () => {
     vi.resetAllMocks();
   });
 
+  it("confirms a completed file and publishes it with the chosen expiry, password and limit", async () => {
+    const user = userEvent.setup();
+    const downloadAccess = { href: "/files/download", statusLabel: "proxy", fileName: "member.ogg" };
+    const completed = { ...runningTask, status: "COMPLETED", fileName: null, downloadAccess };
+    const tasks = [
+      completed, { ...completed, id: "changed", destinationChanged: true }, { ...completed, id: "folder", downloadAccess: null },
+      { ...runningTask, id: "active", downloadAccess },
+    ];
+    vi.mocked(api.get).mockResolvedValue({ tasks });
+    vi.mocked(api.post).mockResolvedValueOnce({ token: "song-link", share: { id: "s", expiresAt: null } });
+    const identity = { expectedUserId: "owner", expectedTeamId: "team" };
+    const props = { servers, canManage: false, canManageNode: false };
+    const view = render(<DownloadsClient {...props} />);
+    await screen.findAllByText("proxy");
+    expect(screen.queryByRole("button", { name: "分享" })).toBeNull();
+    view.rerender(<DownloadsClient {...props} shareIdentity={identity} />);
+    await user.click(screen.getByRole("button", { name: "分享" }));
+    const dialog = within(screen.getByRole("dialog", { name: "创建临时公开分享？" }));
+    expect(dialog.getByText("member.ogg")).toBeVisible();
+    expect(api.post).not.toHaveBeenCalled();
+    await user.selectOptions(dialog.getByLabelText("有效期"), "168");
+    await user.type(dialog.getByLabelText("访问密码（可选）"), "secret");
+    await user.type(dialog.getByLabelText("最大下载次数（空=不限）"), "5");
+    await user.click(dialog.getByRole("button", { name: "创建分享链接" }));
+    expect(await dialog.findByText(/\/share\/song-link/)).toBeVisible();
+    expect(api.post).toHaveBeenCalledExactlyOnceWith("/api/share-links", {
+      downloadTaskId: "dl_1", expiresInHours: 168, password: "secret", maxDownloads: 5,
+    }, identity);
+  });
+
   it("surfaces download list load failures instead of showing a misleading empty state", async () => {
     vi.mocked(api.get).mockRejectedValueOnce(new Error("下载列表加载失败"));
 

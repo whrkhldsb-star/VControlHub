@@ -8,6 +8,7 @@ import { Notice } from "@/components/ui-primitives";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
+import { QUICK_SHARE_DEFAULT_EXPIRY_HOURS } from "@/lib/share-link/policy";
 
 /**
  * What a link made in the file picker is allowed to do.
@@ -19,7 +20,7 @@ import { cn } from "@/lib/ui/cn";
  */
 
 /** Hours a picker link lives unless the operator chooses otherwise. */
-export const SHARE_PICKER_DEFAULT_EXPIRY_HOURS = 24;
+export const SHARE_PICKER_DEFAULT_EXPIRY_HOURS = QUICK_SHARE_DEFAULT_EXPIRY_HOURS;
 /** The longest life the API accepts (ten years). */
 export const SHARE_MAX_EXPIRY_HOURS = 24 * 3650;
 const SHARE_MAX_DOWNLOADS = 2_147_483_647;

@@ -28,7 +28,7 @@ export type DownloadTask = {
   aria2Gid: string | null; category: string | null; maxSpeedKb: number | null;
   totalBytes: string | null; completedBytes: string | null; downloadSpeed: string | null;
   fileSize: string | null; isBatch: boolean; batchUrls: string | null;
-  downloadAccess: { mode: string; transport: "direct" | "relay"; href: string; fallbackHref: string | null; label: string; statusLabel: string; description: string } | null;
+  downloadAccess: { mode: string; fileName?: string; transport: "direct" | "relay"; href: string; fallbackHref: string | null; label: string; statusLabel: string; description: string } | null;
   server: { id: string; name: string; host: string; storageNode?: { id: string; basePath: string } | null };
   creator: { id: string; username: string; displayName: string | null } | null;
 };

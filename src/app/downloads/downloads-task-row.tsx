@@ -1,6 +1,7 @@
 "use client";
 
 import type { MouseEvent } from "react";
+import type { DownloadShareTarget } from "@/components/storage/file-sharing-dialogs";
 import type { DownloadTask } from "./downloads-shared";
 import { getCategories, getStatusLabel, formatSpeed, urlTypeLabel } from "./downloads-shared";
 import { UI_INPUT, type Tone } from "@/lib/ui/classes";
@@ -36,6 +37,7 @@ export function DownloadTaskRow({
   onAction,
   onDownloadClick,
   onPendingPurge,
+  onShare,
 }: {
   task: DownloadTask;
   t: (k: string, vars?: Record<string, string | number>) => string;
@@ -46,11 +48,13 @@ export function DownloadTaskRow({
   onAction: (taskId: string, action: string) => void;
   onDownloadClick: (taskId: string) => (event: MouseEvent<HTMLAnchorElement>) => void;
   onPendingPurge: (id: string) => void;
+  onShare?: (target: DownloadShareTarget) => void;
 }) {
   const source = task.url || task.sourceLabel || task.id;
   const canControl = canManage && task.canControl;
   const canDelete = canManage && task.canDelete;
   const downloadAccess = task.destinationChanged ? null : task.downloadAccess;
+  const shareName = downloadAccess?.fileName || task.fileName;
   const hasTotal = Number(task.totalBytes) > 0;
   const pct = byteProgressPercent(task.completedBytes, task.totalBytes);
   const CategoryIcon = categoryIcon[task.category as keyof typeof categoryIcon] ?? File;
@@ -123,7 +127,7 @@ export function DownloadTaskRow({
       )}
 
       {/* Actions */}
-      <div className="mt-3 flex gap-2">
+      <div className="mt-3 flex flex-wrap gap-2">
         {task.status === "RUNNING" && task.aria2Gid && canControl && (
           <ActionButton size="sm" variant="outline" loading={Boolean(busyActions[`${task.id}:pause`])} onClick={() => onAction(task.id, "pause")}>
             {t("downloadsPage.action.pause")}
@@ -169,6 +173,11 @@ export function DownloadTaskRow({
             title={downloadAccess.description}>
             {downloadingIds[task.id] ? t("downloadsPage.action.downloading") : t("downloadsPage.action.downloadFile")}
           </a>
+        )}
+        {onShare && task.status === "COMPLETED" && downloadAccess && shareName && (
+          <ActionButton size="sm" variant="secondary" onClick={() => onShare({ id: task.id, name: shareName, entryType: "DOWNLOAD" })}>
+            {t("sharesPage.button.compact")}
+          </ActionButton>
         )}
         {(task.status === "FAILED" || task.status === "CANCELLED") && canControl && !task.destinationChanged && (
           <ActionButton size="sm" variant="primary" onClick={() => onAction(task.id, "retry")} disabled={Boolean(busyActions[`${task.id}:retry`])} 

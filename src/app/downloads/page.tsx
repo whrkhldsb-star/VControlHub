@@ -30,7 +30,15 @@ export default async function DownloadsPage({ searchParams }: {
         title={t("downloadsPage.header.title", locale)}
         description={t(canManage ? "downloadsPage.header.description" : "downloadsPage.header.descriptionReadOnly", locale)}
       />
-      <DownloadsClient servers={serverList} canManage={canManage} canManageNode={canManageNode} />
+      <DownloadsClient
+        key={JSON.stringify([session.userId, session.currentTeamId])}
+        servers={serverList}
+        canManage={canManage}
+        canManageNode={canManageNode}
+        shareIdentity={sessionHasPermission(session, "share:create")
+          ? { expectedUserId: session.userId, expectedTeamId: session.currentTeamId }
+          : undefined}
+      />
     </PageShell>
   );
 }

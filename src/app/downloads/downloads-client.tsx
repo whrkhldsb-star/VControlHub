@@ -1,5 +1,8 @@
 "use client";
 
+import { useState } from "react";
+import { ShareDialog, type DownloadShareTarget } from "@/components/storage/file-sharing-dialogs";
+import type { DraftIdentity } from "@/lib/http/api-client";
 import { EmptyState, ListPanel } from "@/components/page-shell";
 import { Download } from "@/components/icons";
 import { ActionButton } from "@/components/action-button";
@@ -15,7 +18,9 @@ import { useDownloadCreation, useDownloadActions, type DownloadActions } from ".
 
 export type { ServerOption } from "./downloads-shared";
 
-export function DownloadsClient({ servers, canManage, canManageNode }: { servers: ServerOption[]; canManage: boolean; canManageNode: boolean }) {
+export function DownloadsClient({ servers, canManage, canManageNode, shareIdentity }: {
+  servers: ServerOption[]; canManage: boolean; canManageNode: boolean; shareIdentity?: DraftIdentity;
+}) {
   const { t } = useI18n();
   const list = useDownloadList();
   const { tasks, globalStat } = list;
@@ -61,17 +66,19 @@ export function DownloadsClient({ servers, canManage, canManageNode }: { servers
           handleGlobalSpeedLimit={actions.handleGlobalSpeedLimit}
         />
       )}
-      <DownloadTaskList list={list} actions={actions} canManage={canManage} />
+      <DownloadTaskList list={list} actions={actions} canManage={canManage} shareIdentity={shareIdentity} />
     </div>
   );
 }
 
-function DownloadTaskList({ list, actions, canManage }: {
+function DownloadTaskList({ list, actions, canManage, shareIdentity }: {
   list: DownloadList;
   actions: DownloadActions;
   canManage: boolean;
+  shareIdentity?: DraftIdentity;
 }) {
   const { t, locale } = useI18n();
+  const [sharing, setSharing] = useState<DownloadShareTarget | null>(null);
   const { filteredTasks, filters: { filter }, loadFailed, loading, loadingMore, nextCursor } = list;
   const { busyActions, downloadingIds, onRowAction, handleDownloadClick, setPendingPurgeTaskId,
     pendingPurgeTaskId, pendingPurgeName } = actions;
@@ -106,6 +113,7 @@ function DownloadTaskList({ list, actions, canManage }: {
               onAction={onRowAction}
               onDownloadClick={handleDownloadClick}
               onPendingPurge={setPendingPurgeTaskId}
+              onShare={shareIdentity ? setSharing : undefined}
             />
           </div>
         ))}
@@ -123,6 +131,7 @@ function DownloadTaskList({ list, actions, canManage }: {
           </div>
         ) : null}
       </ListPanel>
+      {sharing && shareIdentity && <ShareDialog targets={[sharing]} identity={shareIdentity} onClose={() => setSharing(null)} />}
       <ConfirmDialog
         open={pendingPurgeTaskId !== null}
         title={t("downloadsPage.confirm.purgeTitle")}
