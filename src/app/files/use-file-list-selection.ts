@@ -51,9 +51,11 @@ export function useFileListSelection(props: FileListClientProps) {
     selectionPage,
   } = props;
 
+  // A copy reads the source. Only its destination needs a write grant.
+  const canCopyToDrive = canEditLocalFiles && Boolean(props.nodes?.some(node => node.canWrite));
   const capabilityFallbacks = useMemo(
-    () => ({ canEditLocalFiles, canDelete, canShare }),
-    [canEditLocalFiles, canDelete, canShare],
+    () => ({ canEditLocalFiles, canDelete, canShare, canCopyToDrive }),
+    [canEditLocalFiles, canDelete, canShare, canCopyToDrive],
   );
   const visibleFiles = useMemo(() => getVisibleFiles(files), [files]);
   const currentSelectionScopeKey = selectionScopeSeed ?? `${currentPath}\u0000${searchQuery}`;
@@ -104,7 +106,7 @@ export function useFileListSelection(props: FileListClientProps) {
     favorite: entry.favorite,
   })), [selectedFileEntries]);
 
-  return { visibleFiles, knownFiles, selection, selectionSummary, currentSelectionScopeKey, selectedTargets };
+  return { visibleFiles, knownFiles, selection, selectionSummary, currentSelectionScopeKey, selectedTargets, canCopyToDrive };
 }
 
 export type FileListSelection = ReturnType<typeof useFileListSelection>;

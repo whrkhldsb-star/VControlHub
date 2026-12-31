@@ -22,6 +22,7 @@ export type FileListSortDir = "asc" | "desc";
 
 export type FileEntryCapabilityFallbacks = {
   canShare?: boolean;
+  canCopyToDrive?: boolean;
   canEditLocalFiles: boolean;
   canDelete: boolean;
 };
@@ -63,7 +64,7 @@ export function getSelectableFiles(
 ) {
   return files.filter(
     (file) => entryCanWrite(file, fallbacks) || entryCanDelete(file, fallbacks)
-      || (fallbacks.canShare && entryCanRead(file)),
+      || ((fallbacks.canShare || fallbacks.canCopyToDrive) && entryCanRead(file)),
   );
 }
 

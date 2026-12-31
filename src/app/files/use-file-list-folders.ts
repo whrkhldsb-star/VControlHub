@@ -21,7 +21,7 @@ import type { FileListClientProps, FileListSelection } from "./use-file-list-sel
 
 export function useFileListFolders(
   { folders, canEditLocalFiles, canDelete, canShare = false, nodeIdFilter, nodes, onFolderClick, serverSort, searchQuery }: FileListClientProps,
-  { visibleFiles, selectionSummary: { effectiveSelectedIdSet } }: FileListSelection,
+  { visibleFiles, canCopyToDrive, selectionSummary: { effectiveSelectedIdSet } }: FileListSelection,
 ) {
   const { t } = useI18n();
   const router = useRouter();
@@ -88,7 +88,7 @@ export function useFileListFolders(
       thumbUrl: null,
       openHref: buildSearchHref(folder.path, nodeIdFilter ? { nodeId: nodeIdFilter } : undefined),
       onOpen: open,
-      selectable: Boolean(target) && (entryCanWrite(folder) || entryCanDelete(folder) || (canShare && canRead)),
+      selectable: Boolean(target) && (entryCanWrite(folder) || entryCanDelete(folder) || ((canShare || canCopyToDrive) && canRead)),
       selected: Boolean(folder.entryId && effectiveSelectedIdSet.has(folder.entryId)),
       draggable: Boolean(target) && entryCanWrite(folder),
       // The move runs on the node, so it needs the folder's path there. In
@@ -96,10 +96,10 @@ export function useFileListFolders(
       // and the move created that virtual prefix as a real folder.
       dropPath: target && entryCanWrite(folder) ? folder.relativePath ?? folder.path : undefined,
       nodeId: folder.storageNodeId ?? folder.sourceKeys[0],
-      menu: { kind: "folder", target, canRead, canWrite, canDelete: mayDelete, canShare, openLabel: t("fileListClient.open"), onOpen: open, downloadHref: canRead ? archiveHref : null },
+      menu: { kind: "folder", target, canRead, canWrite, canDelete: mayDelete, canShare, canCopyToDrive, openLabel: t("fileListClient.open"), onOpen: open, downloadHref: canRead ? archiveHref : null },
       downloadHref: canRead ? archiveHref : null,
     } satisfies DriveRow;
-  }), [sortedFolders, entryCanRead, entryCanWrite, entryCanDelete, canEditLocalFiles, canDelete, canShare, navigateToFolder, nodeIdFilter, nodes, manyCustomers, effectiveSelectedIdSet, searchQuery, t]);
+  }), [sortedFolders, entryCanRead, entryCanWrite, entryCanDelete, canEditLocalFiles, canDelete, canShare, canCopyToDrive, navigateToFolder, nodeIdFilter, nodes, manyCustomers, effectiveSelectedIdSet, searchQuery, t]);
 
   return {
     sortedFiles, folderRows, navigateToFolder, sortKey, sortDir, toggleSort,

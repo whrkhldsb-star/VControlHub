@@ -314,6 +314,33 @@ describe("FileListClient", () => {
     expect(onRefresh).not.toHaveBeenCalled();
   });
 
+  it("copies a read-only source to the one writable drive without offering to move it", async () => {
+    mocks.get.mockImplementation(async (url: string) => url === "/api/files/destinations"
+      ? { nodes: [{ id: "dest", remainingBytes: null }] }
+      : { folders: [], files: [] });
+    const source = { ...imageFile, capabilities: { canRead: true, canWrite: false, canDelete: false } };
+    render(<FileListClient files={[source]} folders={[]} canEditLocalFiles canDelete={false} currentPath="" searchQuery=""
+      nodes={[{ id: source.storageNodeId, name: "Read only", driver: "SFTP", canWrite: false },
+        { id: "dest", name: "Writable", driver: "AGENT", canWrite: true }]} />);
+    const menu = within(await openMore(source.name));
+    expect(menu.queryByRole("menuitem", { name: "移动到…" })).toBeNull();
+    expect(menu.getByRole("menuitem", { name: "复制到…" })).toBeEnabled();
+    fireEvent.keyDown(document, { key: "Escape" });
+    fireEvent.click(checkbox(source.name));
+    const bar = within(screen.getByRole("region", { name: "文件批量操作" }));
+    expect(bar.queryByRole("button", { name: "移动到…" })).toBeNull();
+    fireEvent.click(bar.getByRole("button", { name: "复制到…" }));
+    const dialog = within(screen.getByRole("dialog", { name: "复制到" }));
+    expect(dialog.queryByRole("button", { name: /Read only/ })).toBeNull();
+    fireEvent.click(await dialog.findByRole("button", { name: /Writable/ }));
+    const confirm = dialog.getByRole("button", { name: "复制到此处" });
+    await waitFor(() => expect(confirm).toBeEnabled());
+    await act(async () => { fireEvent.click(confirm); });
+    expect(mocks.post.mock.calls.find(([url]) => url === "/api/files/operations")?.[1]).toMatchObject({
+      action: "copy", targetNodeId: "dest", fileEntryIds: [source.id], targetDir: ".",
+    });
+  });
+
   it("drops the selection bar when the selection scope changes", () => {
     const props = { folders: [], canEditLocalFiles: true, canDelete: true, currentPath: "photos", searchQuery: "", onFolderClick: vi.fn(), onRefresh: vi.fn() };
     const { rerender } = render(<FileListClient {...props} files={[imageFile]} selectionScopeSeed={"epoch0\u0000photos\u0000"} />);

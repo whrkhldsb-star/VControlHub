@@ -65,7 +65,7 @@ type BodyProps = FileListClientProps & { model: FileListSelection };
 
 function useDriveRows(props: BodyProps) {
   const { model, canDelete, canShare = false, searchQuery } = props;
-  const { visibleFiles, selectionSummary: { effectiveSelectedIdSet } } = model;
+  const { visibleFiles, canCopyToDrive, selectionSummary: { effectiveSelectedIdSet } } = model;
   const folders = useFileListFolders(props, model);
   const { sortedFiles, folderRows, entryCanRead, entryCanWrite, entryCanDelete } = folders;
   const { locale, t } = useI18n();
@@ -120,7 +120,7 @@ function useDriveRows(props: BodyProps) {
       thumbUrl: canRead ? getThumbnailUrl(entry) : null,
       openHref: previewHref,
       onOpen: open,
-      selectable: canWrite || entryCanDelete(file) || (canShare && canRead),
+      selectable: canWrite || entryCanDelete(file) || ((canShare || canCopyToDrive) && canRead),
       selected: effectiveSelectedIdSet.has(file.id),
       draggable: canWrite,
       nodeId: file.storageNodeId,
@@ -131,6 +131,7 @@ function useDriveRows(props: BodyProps) {
         canWrite,
         canDelete: mayDelete,
         canShare,
+        canCopyToDrive,
         openLabel: previewHref ? t("filesPage.preview.defaultTitle") : undefined,
         openDescription: previewHref && previewCopy.title !== t("filesPage.preview.defaultTitle") ? previewCopy.title : undefined,
         onOpen: open,
@@ -141,7 +142,7 @@ function useDriveRows(props: BodyProps) {
       downloadHref,
       onShare: canShare && canRead ? () => actions.share([target]) : undefined,
     } satisfies DriveRow;
-  }), [sortedFiles, entryCanRead, entryCanWrite, entryCanDelete, canDelete, canShare, searchQuery, effectiveSelectedIdSet, router, actions, locale, t]);
+  }), [sortedFiles, entryCanRead, entryCanWrite, entryCanDelete, canDelete, canShare, canCopyToDrive, searchQuery, effectiveSelectedIdSet, router, actions, locale, t]);
 
   const rows = useMemo(() => [...folderRows, ...fileRows], [folderRows, fileRows]);
   return {
@@ -185,7 +186,7 @@ function SelectionBar({ model, canDelete, canShare, isPending, setArchiveName }:
           {t("filesPage.drive.moveToEllipsis")}
         </ActionButton>
       ) : null}
-      {selectionSummary.selectedEntriesCanMove && selectionReadable ? (
+      {(selectionSummary.selectedEntriesCanMove || model.canCopyToDrive) && selectionReadable ? (
         <ActionButton size="sm" variant="ghost" icon={<Copy aria-hidden />} disabled={batchBusy} blockedReason={!singleNode ? t("fileOperations.sameNode") : undefined} onClick={() => actions.copy(selectedTargets)}>
           {t("filesPage.drive.copyToEllipsis")}
         </ActionButton>
@@ -302,6 +303,7 @@ function FileListBody(props: BodyProps) {
           favorite={Boolean(visibleFiles.find((file) => file.id === detailEntry.id)?.favorite)}
           onClose={() => setDetailEntryId(null)}
           canShare={canShare}
+          canCopyToDrive={model.canCopyToDrive}
           canDelete={canDelete}
           onRefresh={onRefresh}
           onNotify={showToast}

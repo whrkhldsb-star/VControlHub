@@ -32,6 +32,7 @@ export type FileDetailPanelProps = {
   favorite?: boolean;
   onClose: () => void;
   canShare: boolean;
+  canCopyToDrive?: boolean;
   canDelete: boolean;
   onRefresh?: () => void;
   onNotify: (type: "success" | "error" | "info", message: string) => void;
@@ -48,6 +49,7 @@ export function FileDetailPanel({
   favorite = false,
   onClose,
   canShare,
+  canCopyToDrive,
   canDelete,
   onRefresh,
   onNotify,
@@ -162,7 +164,7 @@ export function FileDetailPanel({
                   {t("filesPage.drive.moveToEllipsis")}
                 </ActionButton>
               ) : null}
-              {canWrite && canRead ? (
+              {(canWrite || canCopyToDrive) && canRead ? (
                 <ActionButton size="sm" variant="secondary" icon={<Copy aria-hidden />} onClick={run(() => actions.copy([target]))}>
                   {t("filesPage.drive.copyToEllipsis")}
                 </ActionButton>

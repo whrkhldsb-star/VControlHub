@@ -64,6 +64,7 @@ export type EntryMenuModel = {
   canWrite: boolean;
   canDelete: boolean;
   canShare: boolean;
+  canCopyToDrive?: boolean;
   /** "Preview" when the browser can show the file, otherwise none (details stay). */
   openLabel?: string;
   /** What opening does when it is not a plain preview (Office notice, archive listing). */
@@ -133,13 +134,15 @@ export function EntryMenuItems({ model }: { model: EntryMenuModel }) {
         {t("filesPage.drive.moveToEllipsis")}
       </MenuItem>,
     );
-    if (canRead) {
-      groups[2]!.push(
-        <MenuItem key="copy" icon={<Copy aria-hidden />} onSelect={() => actions.copy([target])}>
-          {t("filesPage.drive.copyToEllipsis")}
-        </MenuItem>,
-      );
-    }
+  }
+  if (target && canRead && (canWrite || model.canCopyToDrive)) {
+    groups[2]!.push(
+      <MenuItem key="copy" icon={<Copy aria-hidden />} onSelect={() => actions.copy([target])}>
+        {t("filesPage.drive.copyToEllipsis")}
+      </MenuItem>,
+    );
+  }
+  if (target && canWrite) {
     if (canRead && model.extractable) {
       groups[2]!.push(
         <MenuItem key="extract" icon={<FolderOpen aria-hidden />} description={t("archivePreview.extractHint")} onSelect={() => void actions.extract(target)}>

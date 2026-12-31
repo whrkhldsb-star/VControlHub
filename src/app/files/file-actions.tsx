@@ -263,10 +263,11 @@ function TransferDialog({ mode, targets, nodes, onClose, onDone, onQueued }: {
   const [path, setPath] = useState(startPath);
   // The node the items go to: the one they are on until another is opened from "Locations".
   const [nodeId, setNodeId] = useState(first.storageNodeId);
-  const [choosing, setChoosing] = useState(false);
+  const canChoose = Boolean(nodes?.some(node => node.id !== first.storageNodeId && node.canWrite !== false));
+  const [choosing, setChoosing] = useState(() => mode === "copy" && canChoose
+    && nodes?.find(node => node.id === first.storageNodeId)?.canWrite === false);
   const across = nodeId !== first.storageNodeId;
   const destination = nodes?.find((node) => node.id === nodeId);
-  const canChoose = (nodes?.filter((node) => node.canWrite !== false).length ?? 0) > 1;
   const [ready, setReady] = useState(false);
   const [policy, setPolicy] = useState<"rename" | "skip" | "overwrite">("rename");
   const [busy, setBusy] = useState(false);
