@@ -31,16 +31,41 @@ async function requireBackupServer(serverId: string, locale: Locale, operation: 
 
 async function enqueueServerBackup(
   server: Awaited<ReturnType<typeof requireBackupServer>>,
-  intent: BackupIntent,
+  request: BackupIntent | { retryOf: string },
   session: SessionPayload,
-  title: string,
   locale: Locale,
 ) {
   const serverId = server.id;
   const teamId = session.currentTeamId ?? server.teamId ?? null;
-  const paths = intent.paths?.length ? { paths: intent.paths } : {};
   try {
     return await prisma.$transaction(async (tx) => {
+      let intent: BackupIntent;
+      if ("retryOf" in request) {
+        // Serialize admission on the failed source row. The next statement sees the
+        // retry committed by a concurrent request, including one already running.
+        await tx.$queryRaw`SELECT id FROM vps_backup_records WHERE id = ${request.retryOf} AND "serverId" = ${serverId} FOR UPDATE`;
+        const original = await tx.vpsBackupRecord.findFirst({
+          where: { id: request.retryOf, serverId },
+          select: { status: true, backupType: true, paths: true, scheduleId: true },
+        });
+        if (!original) throw new NotFoundError(t("vpsBackupApi.errorRecordNotFound", locale));
+        if (original.status !== "FAILED") throw new ConflictError(t("vpsBackupApi.errorRetryNotFailed", locale));
+        const existing = await tx.job.findFirst({
+          where: {
+            type: VPS_BACKUP_CREATE_JOB_TYPE, teamId, targetServerId: serverId, status: { in: ["PENDING", "RUNNING"] },
+            payload: { path: ["retryOf"], equals: request.retryOf },
+            vpsBackupRecord: { serverId, status: { in: ["PENDING", "RUNNING"] } },
+          },
+          select: { vpsBackupRecord: { select: { id: true, status: true } } },
+        });
+        if (existing?.vpsBackupRecord) {
+          return { recordId: existing.vpsBackupRecord.id, status: existing.vpsBackupRecord.status, backupType: original.backupType, deduped: true };
+        }
+        intent = original;
+      } else {
+        intent = request;
+      }
+      const paths = intent.paths?.length ? { paths: intent.paths } : {};
       const created = await createVpsBackupRecord({
         serverId, backupType: intent.backupType, createdBy: session.userId, ...paths,
         // Retried scheduled backups still follow their schedule's retention.
@@ -48,13 +73,13 @@ async function enqueueServerBackup(
       }, tx);
       const job = await enqueueJob({
         type: VPS_BACKUP_CREATE_JOB_TYPE,
-        title,
-        payload: { recordId: created.id, serverId, teamId, ...paths },
+        title: `VPS backup${"retryOf" in request ? " retry" : ""}: ${intent.backupType} (${server.name})`,
+        payload: { recordId: created.id, serverId, teamId, ...paths, ...("retryOf" in request && { retryOf: request.retryOf }) },
         targetServerId: serverId,
         createdBy: session.userId, teamId, maxAttempts: 1,
       }, tx);
       await tx.vpsBackupRecord.update({ where: { id: created.id }, data: { jobId: job.id } });
-      return created.id;
+      return { recordId: created.id, status: "PENDING", backupType: intent.backupType, deduped: false };
     });
   } catch (cause) {
     if (cause instanceof AppError) throw cause;
@@ -70,21 +95,13 @@ export async function triggerVpsBackup(serverId: string, input: { backupType: st
     const invalid = invalidCustomBackupPaths(input.paths);
     if (invalid.length) throw new ValidationError(t("vpsBackupApi.errorCustomPathsInvalid", locale, { paths: invalid.join(", ") }));
   }
-  return enqueueServerBackup(server, input, session, `VPS backup: ${input.backupType} (${server.name})`, locale);
+  return (await enqueueServerBackup(server, input, session, locale)).recordId;
 }
 
 export async function retryVpsBackup(serverId: string, recordId: string, session: SessionPayload) {
   const locale = await getServerLocale();
   const server = await requireBackupServer(serverId, locale, "retry");
-  const original = await prisma.vpsBackupRecord.findFirst({
-    where: { id: recordId, serverId },
-    select: { id: true, status: true, backupType: true, paths: true, scheduleId: true },
-  });
-  if (!original) throw new NotFoundError(t("vpsBackupApi.errorRecordNotFound", locale));
-  if (original.status !== "FAILED") throw new ConflictError(t("vpsBackupApi.errorRetryNotFailed", locale));
-  const title = `VPS backup retry: ${original.backupType} (${server.name})`;
-  const newRecordId = await enqueueServerBackup(server, original, session, title, locale);
-  return { recordId: newRecordId, backupType: original.backupType };
+  return enqueueServerBackup(server, { retryOf: recordId }, session, locale);
 }
 
 export async function removeServerBackup(serverId: string, recordId: string) {

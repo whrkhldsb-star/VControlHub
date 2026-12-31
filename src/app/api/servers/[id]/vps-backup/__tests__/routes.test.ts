@@ -13,6 +13,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  */
 const mocks = vi.hoisted(() => ({
   prisma: {
+    $queryRaw: vi.fn(),
+    job: { findFirst: vi.fn(async () => null) },
     server: { findUnique: vi.fn() },
     vpsBackupRecord: { findFirst: vi.fn(), update: vi.fn() },
     vpsBackupSchedule: { findFirst: vi.fn() },
@@ -126,6 +128,7 @@ const denied = () =>
 
 describe("VPS backup routes", () => {
   beforeEach(() => {
+    mocks.prisma.$transaction.mockImplementation(async (fn: (tx: typeof mocks.prisma) => Promise<unknown>) => fn(mocks.prisma));
     for (const group of [mocks.prisma.server, mocks.prisma.vpsBackupRecord, mocks.prisma.vpsBackupSchedule, mocks.backup, mocks.schedule, mocks.offsite]) {
       for (const stub of Object.values(group)) (stub as any).mockReset();
     }
@@ -199,7 +202,6 @@ describe("VPS backup routes", () => {
 
   describe("manual trigger", () => {
     beforeEach(() => {
-      mocks.prisma.$transaction.mockImplementation(async (fn: (tx: typeof mocks.prisma) => Promise<unknown>) => fn(mocks.prisma));
       mocks.prisma.server.findUnique.mockResolvedValue({ id: "srv_1", name: "web", enabled: true, teamId: "team_1" });
       mocks.backup.createVpsBackupRecord.mockResolvedValue({ id: "rec_new" });
     });
@@ -298,7 +300,6 @@ describe("VPS backup routes", () => {
 
   describe("retry", () => {
     beforeEach(() => {
-      mocks.prisma.$transaction.mockImplementation(async (fn: (tx: typeof mocks.prisma) => Promise<unknown>) => fn(mocks.prisma));
       mocks.prisma.server.findUnique.mockResolvedValue({ id: "srv_1", name: "web", enabled: true, teamId: "team_1" });
       mocks.backup.createVpsBackupRecord.mockResolvedValue({ id: "rec_retry" });
     });

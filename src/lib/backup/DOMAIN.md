@@ -23,7 +23,7 @@ Platform database, files and full backups (`BackupRecord`), per-server archives 
 
 ## Lifecycle
 
-`PENDING → RUNNING → COMPLETED | FAILED`. Platform records can also move from `PENDING` or `FAILED` to `VOIDED`. A platform retry moves only `FAILED → PENDING`, with a new path and a compare-and-swap on `updatedAt`. A VPS retry creates another record. Both record types commit `PRUNING` before local removal so cleanup can resume after a crash.
+`PENDING → RUNNING → COMPLETED | FAILED`. Platform records can also move from `PENDING` or `FAILED` to `VOIDED`. A platform retry moves only `FAILED → PENDING`, with a new path and a compare-and-swap on `updatedAt`. A VPS retry locks the failed record and creates another record only when there is no active retry of it for that server and customer. Its job records the original ID in `retryOf`. Both record types commit `PRUNING` before local removal so cleanup can resume after a crash.
 
 The platform worker claims create, restore, retention, drill and offsite sync in one ordered queue. Its first claim waits one poll interval. Record-only orphan recovery runs independently at startup and every 15 minutes. The platform scheduler starts immediately and admits a retryable tick under `backup-schedule-enqueue`. VPS creation uses `defineJob` and VPS scheduling uses a locked `defineSweep`. Both VPS workers wait a full interval before the first tick.
 

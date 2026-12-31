@@ -17,7 +17,6 @@ vi.mock("@/lib/db", () => ({
   prisma: {
     $transaction: mocks.transaction,
     server: { findUnique: async () => ({ id: "srv", enabled: true, name: "server", teamId: "team" }) },
-    vpsBackupRecord: { findFirst: async () => ({ id: "failed", status: "FAILED", backupType: "mysql" }) },
   },
 }));
 vi.mock("@/lib/backup/vps-backup-service", () => ({
@@ -35,7 +34,10 @@ describe("VPS backup dispatch", () => {
   beforeEach(() => vi.clearAllMocks());
 
   it.each([["manual", trigger], ["retry", retry]] as const)("%s aborts record creation when enqueue fails", async (_, post) => {
-    const tx = { id: "transaction" };
+    const tx = {
+      $queryRaw: vi.fn(), job: { findFirst: async () => null },
+      vpsBackupRecord: { findFirst: async () => ({ id: "failed", status: "FAILED", backupType: "mysql" }) },
+    };
     const failed = new Error("queue unavailable");
     mocks.transaction.mockImplementationOnce((work: (client: typeof tx) => Promise<unknown>) => work(tx));
     mocks.enqueue.mockRejectedValueOnce(failed);
@@ -49,7 +51,7 @@ describe("VPS backup dispatch", () => {
     expect(mocks.transaction).toHaveBeenCalledTimes(1);
     expect(mocks.createRecord).toHaveBeenCalledWith(expect.objectContaining({ serverId: "srv" }), tx);
     expect(mocks.enqueue).toHaveBeenCalledWith(expect.objectContaining({
-      payload: { recordId: "new-record", serverId: "srv", teamId: "team" },
+      payload: { recordId: "new-record", serverId: "srv", teamId: "team", ...(post === retry && { retryOf: "failed" }) },
     }), tx);
     await expect(mocks.transaction.mock.results[0]!.value).rejects.toBe(failed);
     expect(mocks.audit).not.toHaveBeenCalled();

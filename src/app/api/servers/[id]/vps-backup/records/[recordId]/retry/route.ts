@@ -30,16 +30,16 @@ export async function POST(
       const teamAccess = await assertServerTeamAccess(session, serverId, "manage");
       if (!teamAccess.ok) return teamAccess.response;
 
-      const { recordId: newRecordId, backupType } = await retryVpsBackup(serverId, recordId, session);
+      const { recordId: newRecordId, backupType, status, deduped } = await retryVpsBackup(serverId, recordId, session);
       await auditUserAction(
         session.userId,
         "vps-backup.record.retry",
-        { serverId, originalRecordId: recordId, newRecordId, backupType },
+        { serverId, originalRecordId: recordId, newRecordId, backupType, deduped },
         undefined,
         session.currentTeamId,
       );
 
-      return jsonResponse({ recordId: newRecordId, status: "PENDING" }, { status: 202 });
+      return jsonResponse({ recordId: newRecordId, status }, { status: 202 });
     }),
   );
 }
