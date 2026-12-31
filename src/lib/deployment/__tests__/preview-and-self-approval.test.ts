@@ -156,6 +156,29 @@ describe("S1-P2-6: deployments are previewed, staged, and approved by those who 
     expect(createCommand).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps a pending dispatch and a linked receipt bound to the original canary and rollout", async () => {
+    const request = { ...launch, idempotencyKey: "staged", rollout: { canaryFirst: true } };
+    const original = await previewDeploymentSubmission(request, approver);
+    await createDeploymentRunFromTemplate({ ...request, previewVersion: original.previewVersion }, approver);
+    const [created] = db.deploymentRun.create.mock.calls[0]!;
+    expect(created.data.dispatchFingerprint).toMatch(/^[a-f0-9]{64}$/);
+    const reversed = { ...request, serverIds: ["b", "a"] };
+    const fresh = await previewDeploymentSubmission(reversed, approver);
+    db.deploymentRun.findFirst.mockResolvedValue({ ...created.data, id: "dep", commandRequestId: null });
+    await expect(createDeploymentRunFromTemplate({ ...reversed, previewVersion: fresh.previewVersion }, approver))
+      .rejects.toMatchObject({ status: 409 });
+    const changed = { ...request, rollout: { stopOnFailure: true } };
+    const revision = await previewDeploymentSubmission(changed, approver);
+    await expect(createDeploymentRunFromTemplate({ ...changed, previewVersion: revision.previewVersion }, approver))
+      .rejects.toMatchObject({ status: 409 });
+    db.deploymentRun.findFirst.mockResolvedValue({
+      ...created.data, id: "dep", dispatchFingerprint: null, commandRequestId: "cmd",
+      commandRequest: { status: "APPROVED", canaryFirst: true, maxConcurrency: 5, stopOnFailure: false },
+    });
+    await expect(createDeploymentRunFromTemplate(changed, approver)).rejects.toMatchObject({ status: 409 });
+    expect(createCommand).toHaveBeenCalledTimes(1);
+  });
+
   it("applies a token's stricter review policy in preview and passes the verified session to the queue", async () => {
     policy.deploy = "never";
     bearer.mockImplementation(session => session === operator ? { approvalMode: "always" } : null);

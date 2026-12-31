@@ -197,11 +197,13 @@ describe("DeploymentsPage deploy-export panel", () => {
       rollbackAttempts: [],
       errorMessage: null,
     }] as unknown as Awaited<ReturnType<typeof listDeploymentRuns>>);
-    postMock.mockResolvedValue({});
+    postMock.mockResolvedValueOnce({ preview: { previewVersion: "v1", targets: [], riskLevel: "medium", renderedCommand: "echo latest" } })
+      .mockResolvedValue({ deployment: { status: "PENDING" } });
 
     wrap(await DeploymentsPage({ searchParams: Promise.resolve({}) }));
 
     await user.click(screen.getByRole("button", { name: "按此记录重发" }));
+    expect(await screen.findByText("echo latest")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "确认重发" }));
     await waitFor(() => expect(postMock).toHaveBeenCalledWith("/api/deployments", expect.any(String), expect.objectContaining({
       headers: { "Idempotency-Key": expect.any(String) },

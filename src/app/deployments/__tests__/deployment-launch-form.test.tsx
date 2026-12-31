@@ -106,7 +106,7 @@ describe("DeploymentLaunchForm", () => {
       const { templateId: id } = typeof body === "string" ? JSON.parse(body) : body as { templateId: string };
       if (url === "/api/deployments/preview") {
         previews.push(id);
-        return { preview: { riskLevel: "low", riskReasons: [], reason: "policy_never", requiresApproval: false, targets: [], targetCount: 1, hasRollbackCommand: true } };
+        return { preview: { previewVersion: "checked", riskLevel: "low", riskReasons: [], reason: "policy_never", requiresApproval: false, targets: [], targetCount: 1, hasRollbackCommand: true } };
       }
       launches.push(id);
       return { deployment: { id: "dep" } };
@@ -154,7 +154,7 @@ describe("DeploymentLaunchForm", () => {
   it("withdraws an open preview when the refreshed template no longer exposes its command", async () => {
     loadTargets.mockResolvedValue({ rows: servers.map(row => ({ ...row, available: true })), total: 1, enabledCount: 1, page: 1, pageSize: 24 });
     const chosen = templates[0]!;
-    vi.mocked(api.post).mockResolvedValueOnce({ preview: { renderedCommand: "previously readable command", riskLevel: "low", riskReasons: [], reason: "policy_never", targets: [], targetCount: 1 } });
+    vi.mocked(api.post).mockResolvedValueOnce({ preview: { previewVersion: "checked", renderedCommand: "previously readable command", riskLevel: "low", riskReasons: [], reason: "policy_never", targets: [], targetCount: 1 } });
     const { rerender } = render(<DeploymentLaunchForm templates={[chosen]} />, { locale: "en" });
     fireEvent.click(await screen.findByRole("checkbox", { name: /香港 VPS/ }));
     fireEvent.click(screen.getByRole("button", { name: "Review and launch" }));
@@ -169,7 +169,7 @@ describe("DeploymentLaunchForm", () => {
     const rows = Array.from({ length: 4 }, (_, i) => ({ id: String(i), name: `Node ${i}`, host: `host-${i}.test`, port: 2222, available: true }));
     loadTargets.mockResolvedValue({ rows, total: 4, enabledCount: 4, page: 1, pageSize: 24 });
     vi.mocked(api.post).mockResolvedValueOnce({ preview: {
-      riskLevel: "high", riskReasons: [], requiresApproval: true, canSelfApprove: true,
+      previewVersion: "checked", riskLevel: "high", riskReasons: [], requiresApproval: true, canSelfApprove: true,
       targetCount: 4, targets: [rows[3], ...rows.slice(0, 3)], hasRollbackCommand: true,
     } });
     render(<DeploymentLaunchForm templates={templates} />);

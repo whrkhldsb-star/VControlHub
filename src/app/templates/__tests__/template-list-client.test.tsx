@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ToastProvider } from "@/components/toast-provider";
 import { api } from "@/lib/http/api-client";
+import { ApiError } from "@/lib/http/api-client-error";
 import { TemplateListClient } from "../template-list-client";
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 import { MORE_ACTIONS, openRowMenuItem } from "@/test/row-actions";
@@ -44,7 +45,7 @@ function renderClient() {
 }
 
 /** What the server says a launch will do; `launch` answers the launch itself. */
-const ORDINARY = { riskLevel: "medium", riskReasons: ["medium.default"], denylisted: false, requiresApproval: false, reason: "policy_low_risk", canSelfApprove: false, requiresRiskAck: false, targetCount: 1 };
+const ORDINARY = { previewVersion: "reviewed", renderedCommand: "server rendering", renderedRollbackCommand: null, riskLevel: "medium", riskReasons: ["medium.default"], denylisted: false, requiresApproval: false, reason: "policy_low_risk", canSelfApprove: false, requiresRiskAck: false, targetCount: 1 };
 function answerLaunch(preview: object, ...launches: Array<() => Promise<unknown>>) {
   vi.mocked(api.post).mockImplementation(async (url) => (url === "/api/deployments/preview" ? { preview } : launches.shift()?.()));
 }
@@ -185,10 +186,28 @@ describe("TemplateListClient", () => {
     await user.click(screen.getByRole("button", { name: "立即执行" }));
     expect(launches()).toHaveLength(0);
     const dialog = screen.getByRole("dialog", { name: "执行“Docker Compose 更新”？" });
+    expect(within(dialog).getByText("server rendering")).toBeVisible();
     await user.click(within(dialog).getByRole("button", { name: "确认并立即执行" }));
     await waitFor(() => expect(launches()).toHaveLength(1));
     expect(launches()[0]![1]).toMatchObject({ autoApprove: true, acknowledgeRisk: true });
     expect(await screen.findByText("已开始执行")).toBeInTheDocument();
+  });
+
+  it("refreshes a stale template preview without submitting the replacement until the next click", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.post)
+      .mockResolvedValueOnce({ preview: ORDINARY })
+      .mockRejectedValueOnce(new ApiError(409, { error: "Preview changed" }))
+      .mockResolvedValueOnce({ preview: { ...ORDINARY, renderedCommand: "new version", previewVersion: "next" } })
+      .mockResolvedValueOnce({ deployment: { id: "dep", status: "RUNNING" } });
+    renderClient();
+    await fillLaunch(user);
+    expect(await screen.findByText("server rendering")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "立即执行" }));
+    expect(await screen.findByText("new version")).toBeVisible();
+    expect(launches()).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "立即执行" }));
+    expect(launches()[1]?.[1]).toMatchObject({ previewVersion: "next" });
   });
 
   it("says that it will wait, and leads to the request, where somebody else has to approve", async () => {
@@ -308,6 +327,7 @@ describe("TemplateListClient", () => {
           templateId: "tmpl_1",
           serverIds: ["srv_1"],
           variables: { project_dir: "/srv/app" },
+          previewVersion: "reviewed",
           reason: "从模板中心下发：Docker Compose 更新",
         },
         { headers: { "Idempotency-Key": expect.any(String) } },

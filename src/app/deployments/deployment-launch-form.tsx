@@ -172,7 +172,7 @@ function useDeploymentLaunch({ templates: initialTemplates, nextCursor: initialC
 
   /** Step two: the reviewed launch is sent, with the launcher's own approval when they chose (and may give) it. */
   async function launch() {
-    if (!review || pending || selectedTemplate?.id !== review.draft.templateId) return;
+    if (!review?.preview.previewVersion || pending || selectedTemplate?.id !== review.draft.templateId) return;
     const selfApprove = review.preview.requiresApproval && review.preview.canSelfApprove && autoApprove;
     setError(null);
     setPending(true);
@@ -327,7 +327,7 @@ export function DeploymentLaunchForm(props: LaunchFormProps) {
       <ConfirmDialog
         open={review !== null}
         title={t("deploymentsPage.launch.reviewTitle", { name: review?.templateName ?? "" })}
-        busy={pending || !selectedTemplate}
+        busy={pending || !selectedTemplate || !preview?.previewVersion}
         closeOnBackdrop={false}
         error={review ? error : null}
         cancelLabel={t("common.cancel")}
@@ -359,6 +359,9 @@ export function DeploymentLaunchForm(props: LaunchFormProps) {
             </p>
             <TargetSummary targets={preview.targets} firstBatch={review.draft.canaryFirst ? 1 : review.draft.maxConcurrency} />
             {preview.renderedCommand && <CommandText command={preview.renderedCommand} />}
+            {preview.renderedRollbackCommand && (
+              <div><p>{t("templatesPage.deploy.previewRollback")}</p><CommandText command={preview.renderedRollbackCommand} /></div>
+            )}
             {!preview.hasRollbackCommand && <Notice tone="warning" compact>{t("deploymentsPage.launch.noRollbackWarning")}</Notice>}
             {preview.requiresApproval && preview.canSelfApprove && (
               <label className="flex items-start gap-2 text-xs">

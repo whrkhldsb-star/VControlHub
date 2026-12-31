@@ -32,7 +32,7 @@ export async function POST(request: Request) {
       }, session);
       // The rendered command is the template's text with the caller's values: shown to those who may read commands.
       const canReadCommand = sessionHasPermission(session, "command:read");
-      return jsonResponse({ preview: canReadCommand ? preview : { ...preview, renderedCommand: "" } });
+      return jsonResponse({ preview: canReadCommand ? preview : { ...preview, renderedCommand: "", renderedRollbackCommand: null } });
     },
   );
 }

@@ -20,7 +20,7 @@ import { ServerTargetPicker, type ServerTarget } from "@/components/command/serv
 import type { Template } from "./template-types";
 
 /** The launcher's own approval, sent with a launch that needs one they may give. */
-export type LaunchApproval = { autoApprove?: true; acknowledgeRisk?: true };
+export type LaunchApproval = { previewVersion: string; autoApprove?: true; acknowledgeRisk?: true };
 
 export function DeployButton({
   template,
@@ -31,8 +31,8 @@ export function DeployButton({
   template: Template;
   /** Without server:read there is no list of targets: said as such, not as "no servers". */
   canReadServers?: boolean;
-  /** Resolves to whether the deployment was accepted. */
-  onDeploy: (t: Template, s: string[], v: Record<string, string>, approval: LaunchApproval) => Promise<boolean>;
+  /** A stale draft needs a fresh server preview before the operator can try again. */
+  onDeploy: (t: Template, s: string[], v: Record<string, string>, approval: LaunchApproval) => Promise<boolean | "changed">;
   loading: boolean;
 }) {
   const { t } = useI18n();
@@ -66,22 +66,28 @@ function DeployPanel({ template, canReadServers, onDeploy, loading, onClose }: R
     fetcher: async (signal) => (await api.post<{ preview: DeploymentPreview }>("/api/deployments/preview", JSON.parse(draft ?? "{}"), { signal })).preview,
     errorFallback: t("templatesPage.deploy.checkFailed"),
   });
-  const launch = draft ? check.data : null;
+  const launch = draft && !check.loading && !check.error ? check.data : null;
   const elevated = Boolean(launch && (launch.denylisted || launch.riskLevel === "high" || launch.riskLevel === "critical"));
   // Somebody else has to approve only where the launcher may not.
   const waits = Boolean(launch?.requiresApproval && !launch.canSelfApprove);
   const send = () => {
-    if (!launch) return;
-    const approval: LaunchApproval = launch.requiresApproval && launch.canSelfApprove
-      ? { autoApprove: true, ...(launch.requiresRiskAck ? { acknowledgeRisk: true as const } : {}) }
-      : {};
-    // Sent: the panel folds away, so that a second press does not send it again.
-    void onDeploy(template, serverIds, vars, approval).then((accepted) => { setAsking(false); if (accepted) onClose(); });
+    if (!launch?.previewVersion) return;
+    const approval: LaunchApproval = { previewVersion: launch.previewVersion };
+    if (launch.requiresApproval && launch.canSelfApprove) {
+      approval.autoApprove = true;
+      if (launch.requiresRiskAck) approval.acknowledgeRisk = true;
+    }
+    void onDeploy(template, serverIds, vars, approval).then((result) => {
+      setAsking(false);
+      if (result === "changed") void check.reload();
+      else if (result) onClose();
+    });
   };
 
-  // What will run, with the values typed so far: a placeholder still unfilled stays visible as {{name}}.
-  const preview = template.bodyHidden ? null : previewCommand(template.command, vars);
-  const rollbackPreview = template.bodyHidden || !template.rollbackCommand ? null : previewCommand(template.rollbackCommand, vars);
+  // Local interpolation is a typing aid. Once checked, display only the server's actual shell rendering.
+  const preview = template.bodyHidden ? null : launch ? launch.renderedCommand || null : previewCommand(template.command, vars);
+  const rollbackPreview = template.bodyHidden ? null : launch ? launch.renderedRollbackCommand
+    : template.rollbackCommand ? previewCommand(template.rollbackCommand, vars) : null;
 
   return (
     <div data-template-deploy="" className="w-full min-w-0 space-y-2.5">
@@ -110,7 +116,7 @@ function DeployPanel({ template, canReadServers, onDeploy, loading, onClose }: R
           <pre data-inset="" data-testid="template-deploy-preview" className="max-h-32 overflow-auto whitespace-pre-wrap break-all p-2 font-mono text-xs text-[var(--text-secondary)]">{preview}</pre>
         )}
         {template.variables.length > 0 ? <p className="text-xs text-[var(--text-muted)]">{t("templatesPage.deploy.valuesAreData")}</p> : null}
-        {rollbackPreview !== null ? (
+        {rollbackPreview ? (
           <>
             <p className="ui-label">{t("templatesPage.deploy.previewRollback")}</p>
             <pre data-inset="" className="max-h-24 overflow-auto whitespace-pre-wrap break-all p-2 font-mono text-xs text-[var(--text-secondary)]">{rollbackPreview}</pre>
@@ -135,7 +141,7 @@ function DeployPanel({ template, canReadServers, onDeploy, loading, onClose }: R
         ) : check.loading ? <InlineLoading label={t("templatesPage.deploy.checking")} /> : null}
       </div>
       <div className="flex gap-2">
-        <ActionButton size="sm" type="button" variant="primary" loading={loading} disabled={loading || !launch} onClick={() => (elevated && !waits ? setAsking(true) : send())}>
+        <ActionButton size="sm" type="button" variant="primary" loading={loading} disabled={loading || !launch?.previewVersion} onClick={() => (elevated && !waits ? setAsking(true) : send())}>
           {t(waits ? "templatesPage.action.submitApproval" : "templatesPage.action.runNow")}
         </ActionButton>
         <ActionButton size="sm" type="button" variant="secondary" onClick={onClose}>

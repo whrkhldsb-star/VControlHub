@@ -20,7 +20,7 @@ import {
   submitDeploymentCommand,
   type DeploymentApprovalOptions,
 } from "./command-submission";
-import { linkOrFailDeploymentRun, resolveDeploymentRunStatus, sameTargets } from "./run-reconciliation";
+import { linkOrFailDeploymentRun, resolveDeploymentRunStatus } from "./run-reconciliation";
 import { prepareDeploymentTargets, type SessionScope } from "./run-scope";
 import { renderDeploymentCommand } from "./variables";
 
@@ -63,6 +63,7 @@ export type DeploymentPreview = {
   requiresRiskAck: boolean;
   /** The command exactly as it will run, for a reader who may see the template's text. */
   renderedCommand: string;
+  renderedRollbackCommand: string | null;
   hasRollbackCommand: boolean;
   targetCount: number;
   targets: Awaited<ReturnType<typeof prepareDeploymentTargets>>["targets"];
@@ -130,6 +131,7 @@ async function reviewDeployment(
     canSelfApprove: decision.requiresApproval && canSelfApprove,
     requiresRiskAck,
     renderedCommand,
+    renderedRollbackCommand: prepared.renderedRollbackCommand,
     hasRollbackCommand: Boolean(template.rollbackCommand?.trim()),
     targetCount: serverIds.length,
     targets,
@@ -184,6 +186,20 @@ type DeploymentLaunch = DeploymentDraft & {
   approval?: DeploymentApprovalOptions;
 };
 
+function rolloutIdentity(serverIds: string[], input?: DeploymentRolloutOptions) {
+  const rollout = rolloutFor(serverIds, input);
+  return [Boolean(rollout.canaryFirst), clampRolloutConcurrency(rollout.maxConcurrency), Boolean(rollout.stopOnFailure)];
+}
+
+// Persisted with the run, before the dispatch transaction. A retry of a partially submitted run
+// must not change the canary, rollout, preview or approval while recovering its command.
+function dispatchFingerprint(input: DeploymentLaunch, serverIds: string[]) {
+  return createHash("sha256").update(JSON.stringify([
+    serverIds, rolloutIdentity(serverIds, input.rollout), input.previewVersion ?? null,
+    Boolean(input.approval?.autoApprove), Boolean(input.approval?.acknowledgeRisk),
+  ])).digest("hex");
+}
+
 export async function createDeploymentRunFromTemplate(
   input: DeploymentLaunch,
   session: SessionScope,
@@ -213,16 +229,21 @@ async function createDeploymentRunFromTemplateUnlocked(
   const normalized = normalizeDeploymentInput(input);
   const teamId = (await teamCreateDataForServers(session, normalized.serverIds)).teamId ?? null;
   const idempotencyKey = input.idempotencyKey?.trim() || null;
+  const fingerprint = idempotencyKey ? dispatchFingerprint(input, normalized.serverIds) : null;
   const existing = idempotencyKey ? await prisma.deploymentRun.findFirst({
     where: { idempotencyKey, teamId, ...activeCustomerTeamWhere(session) },
-    include: { commandRequest: { select: { status: true } } },
+    include: { commandRequest: { select: { status: true, canaryFirst: true, maxConcurrency: true, stopOnFailure: true } } },
   }) : null;
   if (existing) {
     if (existing.createdBy !== normalized.requesterId || existing.templateId !== normalized.templateId ||
-        !sameTargets(existing.serverIds, normalized.serverIds) || !isDeepStrictEqual(existing.variables, normalized.variables)) {
+        !isDeepStrictEqual(existing.serverIds, normalized.serverIds) || !isDeepStrictEqual(existing.variables, normalized.variables) ||
+        (existing.dispatchFingerprint && existing.dispatchFingerprint !== fingerprint)) {
       throw new ConflictError(t("backend.command.idempotencyKeyInUse"));
     }
     if (existing.commandRequest) {
+      if (!isDeepStrictEqual(rolloutIdentity(existing.serverIds, existing.commandRequest), rolloutIdentity(normalized.serverIds, input.rollout))) {
+        throw new ConflictError(t("backend.command.idempotencyKeyInUse"));
+      }
       const { commandRequest: _command, ...run } = existing;
       return { ...run, ...resolveDeploymentRunStatus(existing) };
     }
@@ -271,28 +292,29 @@ async function createDeploymentRunFromTemplateUnlocked(
   const run = await prisma.$transaction(async (tx) => {
     const created = await tx.deploymentRun.create({
       data: {
-      templateId: template.id,
-      idempotencyKey,
-      variables: normalized.variables,
-      renderedCommand,
-      serverIds: normalized.serverIds,
-      createdBy: normalized.requesterId,
-      status: "PENDING",
-      teamId,
+        templateId: template.id,
+        idempotencyKey,
+        dispatchFingerprint: fingerprint,
+        variables: normalized.variables,
+        renderedCommand,
+        serverIds: normalized.serverIds,
+        createdBy: normalized.requesterId,
+        status: "PENDING",
+        teamId,
       },
     });
 
     const snapshot = await tx.deploymentSnapshot.create({
-    data: {
-      sourceRunId: created.id,
-      templateId: template.id,
-      templateName: template.name,
-      deployCommand: renderedCommand,
-      rollbackCommand: renderedRollbackCommand,
-      variables: normalized.variables,
-      serverIds: normalized.serverIds,
-      createdBy: normalized.requesterId,
-    },
+      data: {
+        sourceRunId: created.id,
+        templateId: template.id,
+        templateName: template.name,
+        deployCommand: renderedCommand,
+        rollbackCommand: renderedRollbackCommand,
+        variables: normalized.variables,
+        serverIds: normalized.serverIds,
+        createdBy: normalized.requesterId,
+      },
     });
     return tx.deploymentRun.update({ where: { id: created.id }, data: { snapshotId: snapshot.id } });
   });

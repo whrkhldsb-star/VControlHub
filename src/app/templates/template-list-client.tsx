@@ -11,6 +11,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { useIdempotencyKey } from "@/lib/hooks/use-idempotency-key";
 import { api } from "@/lib/http/api-client";
+import { ApiError } from "@/lib/http/api-client-error";
 import { useI18n } from "@/lib/i18n/use-locale";
 import type { Locale } from "@/lib/i18n/translations";
 
@@ -130,7 +131,7 @@ function useTemplateList({
   );
 
   const handleDeploy = useCallback(
-    async (template: Template, serverIds: string[], vars: Record<string, string>, approval: LaunchApproval): Promise<boolean> => {
+    async (template: Template, serverIds: string[], vars: Record<string, string>, approval: LaunchApproval): Promise<boolean | "changed"> => {
       const submitted = await runDeploy(template.id, async () => {
         const request = {
           templateId: template.id,
@@ -139,9 +140,17 @@ function useTemplateList({
           ...approval,
           reason: t("templatesPage.deployReason", { name: template.name }),
         };
-        const result = await api.post<{ deployment?: { id?: string; status?: string; commandRequestId?: string | null } }>("/api/deployments", request, {
-          headers: { "Idempotency-Key": keyFor(JSON.stringify(request)) },
-        });
+        let result;
+        try {
+          result = await api.post<{ deployment?: { id?: string; status?: string; commandRequestId?: string | null } }>("/api/deployments", request, {
+            headers: { "Idempotency-Key": keyFor(JSON.stringify(request)) },
+          });
+        } catch (error) {
+          if (!(error instanceof ApiError) || error.status !== 409) throw error;
+          addToast("error", error.message);
+          settle();
+          return "changed" as const;
+        }
         settle();
         if (UNSUCCESSFUL_DEPLOYMENT_STATUSES.has(result.deployment?.status ?? "")) {
           addToast("error", t("templatesPage.toast.submitFailed"));
