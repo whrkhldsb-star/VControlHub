@@ -53,8 +53,9 @@ describe("ScheduleBackupForm", () => {
     const dialog = within(screen.getByRole("dialog"));
     expect(dialog.getByLabelText("计划名称")).toHaveValue(existing.name);
     await user.clear(dialog.getByRole("spinbutton"));
+    await user.click(dialog.getByRole("checkbox", { name: /自动演练/ }));
     await user.click(dialog.getByRole("button", { name: "保存修改" }));
-    await waitFor(() => expect(api.patch).toHaveBeenCalledWith("/api/backup-schedules", { id: existing.id, retentionDays: null }));
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith("/api/backup-schedules", { id: existing.id, retentionDays: null, drillAfterBackup: true }));
     expect(screen.getByLabelText("计划名称")).toHaveValue("另一项计划");
   });
 

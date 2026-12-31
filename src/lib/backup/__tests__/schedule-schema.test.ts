@@ -24,6 +24,12 @@ import {
 const valid = { name: "nightly", cronExpression: "0 3 * * *", backupType: "FULL" as const };
 
 describe("createBackupScheduleSchema", () => {
+  it("allows explicit drill opt-in and opt-out without coercing text to a boolean", () => {
+    expect(createBackupScheduleSchema.parse({ ...valid, drillAfterBackup: true }).drillAfterBackup).toBe(true);
+    expect(patchBackupScheduleSchema.parse({ id: "s", drillAfterBackup: false }).drillAfterBackup).toBe(false);
+    expect(createBackupScheduleSchema.safeParse({ ...valid, drillAfterBackup: "false" }).success).toBe(false);
+  });
+
   it("accepts a minimal schedule and trims the text fields", () => {
     expect(createBackupScheduleSchema.parse({ ...valid, name: "  nightly  " })).toMatchObject({ name: "nightly" });
   });

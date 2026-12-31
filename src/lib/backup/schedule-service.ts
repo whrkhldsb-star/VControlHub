@@ -21,6 +21,7 @@ export type CreateBackupScheduleInput = {
   name: string;
   cronExpression: string;
   backupType: BackupType;
+  drillAfterBackup?: boolean;
   note?: string;
   retentionDays?: number | null;
   createdById?: string;
@@ -64,6 +65,7 @@ export async function createBackupSchedule(input: CreateBackupScheduleInput) {
       name,
       cronExpression,
       backupType,
+      drillAfterBackup: input.drillAfterBackup ?? false,
       note,
       retentionDays,
       createdById: input.createdById ?? null,
@@ -130,6 +132,7 @@ export async function updateBackupSchedule(id: string, input: UpdateBackupSchedu
     if (input.retentionDays !== undefined) {
       data.retentionDays = validateRetentionDays(input.retentionDays);
     }
+    if (input.drillAfterBackup !== undefined) data.drillAfterBackup = input.drillAfterBackup;
     if (input.status !== undefined) {
       if (!["ACTIVE", "PAUSED", "DISABLED"].includes(input.status)) {
         throw new ValidationError(t("backend.backup.statusInvalid"));

@@ -23,16 +23,15 @@ import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { localizeStoredSentence } from "@/lib/i18n/stored-sentences";
 import { canCreatePlatformBackup } from "./service-crud";
 import { platformBackupJobResult } from "./record-dto";
-import { BACKUP_CREATE_JOB_TYPE } from "./service-types";
+import { BACKUP_CREATE_JOB_TYPE, BACKUP_DRILL_JOB_TYPE } from "./service-types";
 
 const logger = createLogger("backup-job-worker");
 
 class PermanentBackupJobError extends Error {}
 
 // Defined beside the record helpers: the stale-record sweep there checks this job's lease.
-export { BACKUP_CREATE_JOB_TYPE };
+export { BACKUP_CREATE_JOB_TYPE, BACKUP_DRILL_JOB_TYPE };
 export const BACKUP_RETENTION_JOB_TYPE = "backup.retention";
-export const BACKUP_DRILL_JOB_TYPE = "backup.drill";
 export const BACKUP_OFFSITE_SYNC_JOB_TYPE = "backup.offsite-sync";
 
 const BACKUP_JOB_TYPES = [

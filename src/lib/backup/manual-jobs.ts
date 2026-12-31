@@ -6,7 +6,7 @@ import { t } from "@/lib/i18n/service-translations";
 import { enqueueJob } from "@/lib/job/service";
 import { lockBackupReaderAdmission } from "./artifact-reader-claim";
 import { BACKUP_DRILL_JOB_TYPE, BACKUP_RETENTION_JOB_TYPE } from "./job-worker";
-import { enqueueBackupExecutor, findBackupExecutor } from "./job-link";
+import { enqueueBackupExecutor, enqueueDrillForBackup, findBackupExecutor } from "./job-link";
 import { backupRecordDto } from "./record-dto";
 import { createBackupRecord, getBackupRecord, prepareBackupRecordRetry, type BackupType } from "./service";
 
@@ -66,10 +66,7 @@ export function enqueueBackupDrill(id: string, session: SessionPayload) {
     });
     const teamId = backup.teamId ?? null;
     if (existing) return { jobId: existing.id, deduped: true, teamId };
-    const job = await enqueueJob({
-      type: BACKUP_DRILL_JOB_TYPE, title: `Drill ${backup.type} backup`,
-      payload: { backupId: id, teamId }, createdBy: session.userId, teamId, maxAttempts: 1,
-    }, tx);
+    const job = await enqueueDrillForBackup(tx, backup, session.userId);
     return { jobId: job.id, deduped: false, teamId };
   });
 }

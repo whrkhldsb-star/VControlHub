@@ -9,7 +9,7 @@ import { encodeStructuredMessage, limitStoredMessage } from "@/lib/i18n/structur
  */
 import { Prisma } from "@prisma/client";
 import { backupRecordScope, getBackupPolicySummary } from "./policy-summary";
-import { voidBackupAttempt } from "./job-link";
+import { enqueueDrillForBackup, voidBackupAttempt } from "./job-link";
 import { backupRecordDto } from "./record-dto";
 import { failStaleBackupRecords } from "./stale-records";
 import { prisma } from "@/lib/db";
@@ -157,7 +157,18 @@ export async function updateBackupRecordStatus(
         AND "workerId" = ${claim.workerId} AND attempts = ${claim.attempts} AND status = 'RUNNING'
         AND "leaseExpiresAt" > (clock_timestamp() AT TIME ZONE 'UTC') FOR SHARE`;
       if (!active.length) throw new LeaseLostError(claim.id);
-      return tx.backupRecord.update({ where: { ...where, jobId: claim.id }, data });
+      const record = await tx.backupRecord.update({ where: { ...where, jobId: claim.id }, data });
+      if (record.status === "COMPLETED" && record.scheduleId && record.createdBy) {
+        const schedule = await tx.backupSchedule.findFirst({
+          where: {
+            id: record.scheduleId, teamId: record.teamId, status: "ACTIVE",
+            drillAfterBackup: true, createdById: record.createdBy,
+          },
+          select: { id: true },
+        });
+        if (schedule) await enqueueDrillForBackup(tx, record, record.createdBy, schedule.id);
+      }
+      return record;
     });
   publishOperationTasksUpdated({
     source: "backup",

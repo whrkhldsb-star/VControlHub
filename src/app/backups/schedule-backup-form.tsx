@@ -14,7 +14,7 @@ import type { BackupType } from "@/lib/backup/service";
 import { formatDateTime } from "@/lib/datetime/format";
 import { APP_TIME_ZONE } from "@/lib/datetime/time-zone";
 import { ActionButton } from "@/components/action-button";
-import { Badge } from "@/components/ui-primitives";
+import { Badge, CheckboxField } from "@/components/ui-primitives";
 import { UI_INPUT, type Tone } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
 import { describeCronPreview, lastBackupState } from "@/components/backup/schedule-preview";
@@ -29,6 +29,7 @@ type BackupSchedule = {
   backupType: BackupType;
   note: string | null;
   retentionDays: number | null;
+  drillAfterBackup?: boolean;
   status: string;
   lastRunAt: string | null;
   nextRunAt: string | null;
@@ -83,6 +84,7 @@ function ScheduleEditor({ schedule, refresh, onClose }: {
   const [cronExpression, setCronExpression] = useState(schedule?.cronExpression ?? "0 3 * * *");
   const [note, setNote] = useState(schedule?.note ?? "");
   const [retentionDays, setRetentionDays] = useState(schedule?.retentionDays?.toString() ?? "");
+  const [drillAfterBackup, setDrillAfterBackup] = useState(schedule?.drillAfterBackup ?? false);
   const { run, busyKey, error, clearError } = useAsyncAction();
   const submitting = busyKey !== null;
   const [created, setCreated] = useState(false);
@@ -94,6 +96,7 @@ function ScheduleEditor({ schedule, refresh, onClose }: {
     ...(type !== schedule.backupType && { backupType: type }),
     ...(note.trim() !== (schedule.note ?? "") && { note: note.trim() }),
     ...(days !== schedule.retentionDays && { retentionDays: days }),
+    ...(drillAfterBackup !== Boolean(schedule.drillAfterBackup) && { drillAfterBackup }),
   } : {};
   const dirty = Object.keys(changes).length > 0;
   const { requestDiscard, discardDialog } = useUnsavedChangesGuard({ dirty, onDiscard: onClose });
@@ -111,11 +114,13 @@ function ScheduleEditor({ schedule, refresh, onClose }: {
           cronExpression, backupType: type,
           ...(note.trim() && { note: note.trim() }),
           ...(days !== null && { retentionDays: days }),
+          ...(drillAfterBackup && { drillAfterBackup }),
         });
         setCreated(true);
         clearIfUnchanged(setName, name, "");
         clearIfUnchanged(setNote, note, "");
         clearIfUnchanged(setRetentionDays, retentionDays, "");
+        clearIfUnchanged(setDrillAfterBackup, drillAfterBackup, false);
       }
       await refresh();
     }, { fallback: t(schedule ? "backupsPage.schedule.updateFailed" : "backupsPage.schedule.failFallback") });
@@ -157,6 +162,8 @@ function ScheduleEditor({ schedule, refresh, onClose }: {
           <label htmlFor={`${prefix}-note`} className="ui-label block">{t("backupsPage.schedule.noteLabel")}</label>
           <input id={`${prefix}-note`} value={note} onChange={(e) => setNote(e.target.value)} placeholder={t("backupsPage.schedule.notePlaceholder")} className={UI_INPUT} />
         </div>
+        <CheckboxField label={t("backupsPage.schedule.drill")} checked={drillAfterBackup}
+          hint={t("backupsPage.schedule.drillHint")} onChange={(event) => setDrillAfterBackup(event.target.checked)} />
         {retentionDays && (
           <p className="text-xs text-[var(--text-muted)]">{t("backupsPage.schedule.retentionHint")}</p>
         )}
@@ -256,6 +263,7 @@ export function ScheduleBackupForm() {
                     <div className="mt-1 flex flex-wrap gap-3 text-xs text-[var(--text-muted)]">
                       <span className="font-mono">{s.cronExpression}</span>
                       <span>{getTypeLabel(t, s.backupType)}</span>
+                      {s.drillAfterBackup && <span>{t("backupsPage.schedule.drill")}</span>}
                       <span>{t("backupsPage.schedule.runCount", { count: s.runCount })}</span>
                       {s.retentionDays && <span>{t("backupsPage.schedule.retentionLabel")}{t("common.colon")}{s.retentionDays}</span>}
                     </div>
@@ -269,7 +277,7 @@ export function ScheduleBackupForm() {
                     </div>
                     {s.lastBackup ? (
                       <p className={cn("mt-1 text-xs", s.lastBackup.status === "FAILED" ? "text-[var(--danger)]" : "text-[var(--text-muted)]")} data-testid="schedule-last-backup">
-                        {t("backupsPage.schedule.lastBackup", { state: lastBackupState(t, s.lastBackup), time: formatDateTime(s.lastBackup.createdAt, locale) })}{" "}
+                        {t("backupsPage.schedule.lastBackup", { state: lastBackupState(t, s.lastBackup), time: formatDateTime(s.lastBackup.completedAt ?? s.lastBackup.createdAt, locale) })}{" "}
                         <Link href={backupRecordHref(s.lastBackup.id)} className="underline">{t("backupsPage.schedule.openBackup")}</Link>
                       </p>
                     ) : s.lastResult && (

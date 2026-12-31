@@ -1598,6 +1598,8 @@ model BackupSchedule {
   // Optional: auto-prune backups of this type older than N days after each
   // successful run. null = no auto-retention (operator runs retention manually).
   retentionDays  Int?
+  // Queue a read-only verification or isolated import with each successful scheduled backup.
+  drillAfterBackup Boolean @default(false)
   // "ACTIVE" | "PAUSED" | "DISABLED" — plain string (not enum) to mirror
   // BackupRecord.status convention and avoid enum migration churn.
   status         String    @default("ACTIVE")
