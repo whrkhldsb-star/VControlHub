@@ -86,7 +86,7 @@ describe("FileListClient", () => {
 
   it("enables select-all when the listing holds only selectable directories", () => {
     renderFileList({ files: [], folders: [folder] });
-    const selectAll = screen.getByRole("checkbox", { name: "全选文件" });
+    const selectAll = screen.getByRole("checkbox", { name: "全选本页" });
     expect(selectAll).toBeEnabled();
     fireEvent.click(selectAll);
     expect(checkbox("photos")).toBeChecked();
@@ -135,7 +135,7 @@ describe("FileListClient", () => {
     expect(screen.queryByRole("link", { name: /cover\.jpg/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("checkbox", { name: "选择 cover.jpg" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "下载 cover.jpg" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("checkbox", { name: "全选文件" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "全选本页" }));
     expect(screen.queryByText(/已选/)).not.toBeInTheDocument();
   });
 

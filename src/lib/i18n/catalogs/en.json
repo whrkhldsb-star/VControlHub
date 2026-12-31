@@ -4247,7 +4247,7 @@
   "fileListClient.detailTitle": "File details",
   "fileListClient.downloadTitle": "Download",
   "fileListClient.downloadFolderArchiveTitle": "Download folder archive",
-  "fileListClient.selectAllFiles": "Select all files",
+  "fileListClient.selectAllFiles": "Select all on this page",
   "fileListClient.name": "Name",
   "fileListClient.size": "Size",
   "fileListClient.source": "Source",

@@ -12,7 +12,7 @@ import {
   type FileListSortKey,
 } from "./file-list-model";
 import { useFileListSort } from "./use-file-list-sort";
-import { buildSearchHref } from "@/lib/files/file-links";
+import { buildSearchHref, containingFolderPath } from "@/lib/files/file-links";
 import { buildArchiveDownloadHref, type FileProp } from "./file-entry-utils";
 import { folderActionTarget } from "./file-entry-menu";
 import type { DriveRow } from "./file-list-views";
@@ -20,7 +20,7 @@ import { recordFileOpen } from "./file-preferences-client";
 import type { FileListClientProps, FileListSelection } from "./use-file-list-selection";
 
 export function useFileListFolders(
-  { folders, canEditLocalFiles, canDelete, canShare = false, nodeIdFilter, nodes, onFolderClick, serverSort }: FileListClientProps,
+  { folders, canEditLocalFiles, canDelete, canShare = false, nodeIdFilter, nodes, onFolderClick, serverSort, searchQuery }: FileListClientProps,
   { visibleFiles, selectionSummary: { effectiveSelectedIdSet } }: FileListSelection,
 ) {
   const { t } = useI18n();
@@ -71,7 +71,9 @@ export function useFileListFolders(
       kind: "folder",
       id: folder.entryId ?? null,
       name,
-      detail: node ? ((manyCustomers && node.teamName) || getStorageDriverLabel(t, node.driver)) : undefined,
+      detail: node
+        ? (manyCustomers && node.teamName) || getStorageDriverLabel(t, node.driver)
+        : searchQuery ? `/${containingFolderPath(folder.relativePath ?? folder.path)}` : undefined,
       nodeDriver: node?.driver,
       // The index only knows folders that were opened, so a count would say
       // "0 items" for a full folder never visited; show none, like desktop drives.
@@ -97,7 +99,7 @@ export function useFileListFolders(
       menu: { kind: "folder", target, canRead, canWrite, canDelete: mayDelete, canShare, openLabel: t("fileListClient.open"), onOpen: open, downloadHref: canRead ? archiveHref : null },
       downloadHref: canRead ? archiveHref : null,
     } satisfies DriveRow;
-  }), [sortedFolders, entryCanRead, entryCanWrite, entryCanDelete, canEditLocalFiles, canDelete, canShare, navigateToFolder, nodeIdFilter, nodes, manyCustomers, effectiveSelectedIdSet, t]);
+  }), [sortedFolders, entryCanRead, entryCanWrite, entryCanDelete, canEditLocalFiles, canDelete, canShare, navigateToFolder, nodeIdFilter, nodes, manyCustomers, effectiveSelectedIdSet, searchQuery, t]);
 
   return {
     sortedFiles, folderRows, navigateToFolder, sortKey, sortDir, toggleSort,

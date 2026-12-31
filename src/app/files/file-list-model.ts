@@ -183,7 +183,7 @@ export function getSelectionSummary({
     selectedEntriesCanCompress,
     selectedEntriesCompressLocalOnly,
     allSelected,
-    someSelected: selectedCount > 0 && !allSelected,
+    someSelected: !allSelected && selectableFileIds.some((id) => effectiveSelectedIdSet.has(id)),
     selectableFileIds,
   };
 }

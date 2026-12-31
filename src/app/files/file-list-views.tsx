@@ -127,7 +127,7 @@ function EntryName({ row, className }: { row: DriveRow; className?: string }) {
 }
 
 const CHECKBOX_TARGET = "grid size-4 cursor-pointer place-items-center max-lg:size-11 any-pointer-coarse:size-11";
-const LIST_CHECKBOX = cn(CHECKBOX_TARGET, "max-lg:-mx-3.5 any-pointer-coarse:-mx-3.5");
+const LIST_CHECKBOX = cn(CHECKBOX_TARGET, "shrink-0 max-lg:-mx-3.5 any-pointer-coarse:-mx-3.5");
 
 function SelectBox({ row, onToggle, tile = false }: { row: DriveRow; onToggle: (row: DriveRow) => void; tile?: boolean }) {
   const { t } = useI18n();
@@ -175,6 +175,18 @@ function entryMeta(row: DriveRow, short = false) {
   return [row.sizeLabel, short ? (row.modifiedDay ?? row.modifiedLabel) : row.modifiedLabel].filter((part) => part && part !== "—").join(" · ");
 }
 
+/** The list has a separate source column on wide screens. Tiles always show the location together. */
+function EntryLocation({ row, showSource, grid = false }: { row: DriveRow; showSource: boolean; grid?: boolean }) {
+  const source = showSource && !row.nodeDriver ? row.sourceLabel : undefined;
+  if (!source && !row.detail) return null;
+  return (
+    <p className="line-clamp-2 break-all text-xs text-[var(--text-muted)]" title={[source, row.detail].filter(Boolean).join(" · ")}>
+      {source ? <span className={grid ? undefined : "xl:hidden"}>{source}{row.detail && " · "}</span> : null}
+      {row.detail}
+    </p>
+  );
+}
+
 function rowDataAttributes(row: DriveRow) {
   return {
     "data-file-entry-id": row.id ?? undefined,
@@ -215,7 +227,7 @@ function SortHeader({ column, label, sortKey, sortDir, onSort, className }: {
 const LIST_COLUMNS = "grid-cols-[2rem_minmax(0,1fr)_auto] md:grid-cols-[2rem_minmax(0,1fr)_8.5rem_5.5rem_6.5rem]";
 const LIST_COLUMNS_WITH_SOURCE = "grid-cols-[2rem_minmax(0,1fr)_auto] md:grid-cols-[2rem_minmax(0,1fr)_8.5rem_5.5rem_6.5rem] xl:grid-cols-[2rem_minmax(0,1fr)_9rem_8.5rem_5.5rem_6.5rem]";
 
-export function FileListView({ rows, handlers, empty, showSource, header }: {
+type FileViewProps = {
   rows: DriveRow[];
   handlers: DriveRowHandlers;
   empty: ReactNode;
@@ -231,28 +243,39 @@ export function FileListView({ rows, handlers, empty, showSource, header }: {
     /** Replaces the column headers while entries are selected. */
     selectionBar?: ReactNode;
   };
-}) {
+};
+
+function PageCheckbox({ header, showLabel = false }: { header: FileViewProps["header"]; showLabel?: boolean }) {
+  const { t } = useI18n();
+  const label = t("fileListClient.selectAllFiles");
+  return (
+    <label className={showLabel ? "inline-flex min-h-11 cursor-pointer items-center gap-2 text-xs text-[var(--text-secondary)]" : LIST_CHECKBOX}>
+      <input
+        type="checkbox"
+        checked={header.allSelected}
+        aria-label={label}
+        ref={(element) => {
+          if (element) element.indeterminate = header.someSelected;
+        }}
+        onChange={header.onToggleAll}
+        disabled={header.selectableCount === 0}
+        className="size-4 cursor-pointer accent-[var(--color-action)] disabled:cursor-not-allowed"
+      />
+      {showLabel ? label : null}
+    </label>
+  );
+}
+
+export function FileListView({ rows, handlers, empty, showSource, header }: FileViewProps) {
   const { t } = useI18n();
   const columns = showSource ? LIST_COLUMNS_WITH_SOURCE : LIST_COLUMNS;
   return (
     <div data-testid="file-table" className="min-w-0">
       {/* Same header strip as the app's tables (globals.css, Tables). */}
       <div className={cn("sticky top-0 z-10 grid min-h-10 items-center gap-3 border-b border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-4 text-[length:var(--font-label)] font-medium text-[var(--text-muted)] sm:px-5", columns)}>
-        <label className={LIST_CHECKBOX}>
-          <input
-            type="checkbox"
-            checked={header.allSelected}
-            aria-label={t("fileListClient.selectAllFiles")}
-            ref={(element) => {
-              if (element) element.indeterminate = header.someSelected;
-            }}
-            onChange={header.onToggleAll}
-            disabled={header.selectableCount === 0}
-            className="size-4 cursor-pointer accent-[var(--color-action)] disabled:cursor-not-allowed"
-          />
-        </label>
+        <PageCheckbox header={header} />
         {header.selectionBar ? (
-          <div className="col-span-2 min-w-0 md:col-span-3 xl:col-span-4">{header.selectionBar}</div>
+          <div className="col-start-2 -col-end-1 min-w-0">{header.selectionBar}</div>
         ) : (
           <>
             <SortHeader column="name" label={t("fileListClient.name")} {...sortProps(header)} className="-ml-1" />
@@ -294,7 +317,7 @@ export function FileListView({ rows, handlers, empty, showSource, header }: {
                     <EntryName row={row} />
                     {row.favorite ? <Star size={13} fill="currentColor" className="shrink-0 text-[var(--chart-3)]" aria-label={t("filePreferences.favorite")} /> : null}
                   </div>
-                  {row.detail ? <p className="truncate text-xs text-[var(--text-muted)]" title={row.detail}>{row.detail}</p> : null}
+                  <EntryLocation row={row} showSource={showSource} />
                   <p className="truncate text-xs text-[var(--text-muted)] md:hidden">
                     {entryMeta(row) || (row.kind === "folder" ? t("fileListClient.directory") : "")}
                   </p>
@@ -316,17 +339,15 @@ function sortProps(header: { sortKey: FileListSortKey; sortDir: FileListSortDir;
   return { sortKey: header.sortKey, sortDir: header.sortDir, onSort: header.onSort };
 }
 
-export function FileGridView({ rows, handlers, empty, selectionBar }: {
-  rows: DriveRow[];
-  handlers: DriveRowHandlers;
-  empty: ReactNode;
-  selectionBar?: ReactNode;
-}) {
+export function FileGridView({ rows, handlers, empty, showSource, header }: FileViewProps) {
   const { t } = useI18n();
   return (
     <div className="min-w-0">
-      {selectionBar ? (
-        <div className="sticky top-0 z-10 flex min-h-10 items-center border-b border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-4 sm:px-5">{selectionBar}</div>
+      {header.selectableCount > 0 || header.selectionBar ? (
+        <div className="sticky top-0 z-10 flex min-h-10 items-center gap-3 border-b border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-4 sm:px-5">
+          <PageCheckbox header={header} showLabel={!header.selectionBar} />
+          {header.selectionBar}
+        </div>
       ) : null}
       {rows.length === 0 ? empty : (
         <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,9.5rem),1fr))] gap-3 p-4 sm:p-5">
@@ -354,6 +375,7 @@ export function FileGridView({ rows, handlers, empty, selectionBar }: {
                   <EntryName row={row} className="text-[13px]" />
                   {row.favorite ? <Star size={12} fill="currentColor" className="shrink-0 text-[var(--chart-3)]" aria-label={t("filePreferences.favorite")} /> : null}
                 </div>
+                <EntryLocation row={row} showSource={showSource} grid />
                 <p className="truncate text-xs text-[var(--text-muted)]">
                   {entryMeta(row, true) || (row.kind === "folder" ? t("fileListClient.directory") : "—")}
                 </p>

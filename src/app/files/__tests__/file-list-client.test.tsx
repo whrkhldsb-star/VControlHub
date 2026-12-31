@@ -61,18 +61,34 @@ describe("FileListClient", () => {
     expect(container.querySelector('svg[data-file-kind="image"]')).not.toBeNull();
   });
 
-  it("preserves selection across pages and only toggles the current page", () => {
+  it.each(["list", "grid"])("keeps the %s select-all checkbox scoped to this page", (mode) => {
+    window.localStorage.setItem("app-file-view-mode", mode);
     const props = { folders: [], canEditLocalFiles: true, canDelete: true, currentPath: "photos", searchQuery: "", selectionScopeSeed: "same-folder" };
     const { rerender } = render(<FileListClient {...props} files={[imageFile]} selectionPage={1} />);
-    fireEvent.click(checkbox("cover.jpg"));
-    rerender(<FileListClient {...props} files={[archiveFile]} selectionPage={2} />);
+    const selectPage = () => screen.getByRole("checkbox", { name: "全选本页" });
+    fireEvent.click(selectPage().closest("label")!);
+    expect(checkbox("cover.jpg")).toBeChecked();
+    expect(selectPage()).toBeChecked();
+    rerender(<FileListClient {...props} files={[archiveFile, docFile]} selectionPage={2} />);
     expect(screen.getByText("已选 1 项")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("checkbox", { name: "全选文件" }).closest("label")!);
-    expect(screen.getByText("已选 2 项")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("checkbox", { name: "全选文件" }));
+    expect(selectPage()).not.toBeChecked();
+    expect(selectPage()).not.toBePartiallyChecked();
+    fireEvent.click(checkbox("archive.zip"));
+    expect(selectPage()).toBePartiallyChecked();
+    fireEvent.click(selectPage().closest("label")!);
+    expect(selectPage()).toBeChecked();
+    expect(screen.getByText("已选 3 项")).toBeInTheDocument();
+    fireEvent.click(selectPage());
     expect(screen.getByText("已选 1 项")).toBeInTheDocument();
+    expect(selectPage()).not.toBePartiallyChecked();
     rerender(<FileListClient {...props} files={[imageFile]} selectionPage={1} />);
     expect(checkbox("cover.jpg")).toBeChecked();
+  });
+
+  it("keeps grid selection unavailable to readers without batch actions", () => {
+    window.localStorage.setItem("app-file-view-mode", "grid");
+    renderFileList({ canEditLocalFiles: false, canDelete: false, canShare: false });
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
   });
 
   it("selects a row on click, adds with Ctrl and extends with Shift", () => {
@@ -177,7 +193,7 @@ describe("FileListClient", () => {
 
   it("selects displayed folders and files without duplicating hidden directory payload entries", () => {
     renderFileList({ files: [directoryFile, directoryMimeFile, imageFile] });
-    fireEvent.click(screen.getByRole("checkbox", { name: "全选文件" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "全选本页" }));
     expect(screen.getByText("已选 2 项")).toBeInTheDocument();
     expect(checkbox("cover.jpg")).toBeChecked();
   });
@@ -251,9 +267,22 @@ describe("FileListClient", () => {
     expect(screen.getByRole("link", { name: "report.pdf" })).toBeInTheDocument();
   });
 
-  it("shows the folder of each search hit", () => {
+  it.each(["list", "grid"])("shows the folder of each search hit in %s view", (mode) => {
+    window.localStorage.setItem("app-file-view-mode", mode);
     renderFileList({ folders: [], files: [docFile], searchQuery: "report" });
     expect(screen.getByText("/photos")).toBeInTheDocument();
+  });
+
+  it.each(["list", "grid"])("identifies the node and parent of same-name results in %s view", (mode) => {
+    window.localStorage.setItem("app-file-view-mode", mode);
+    const { container } = renderFileList({
+      files: [imageFile, { ...imageFile, id: "other", storageNodeId: "node_2", storageNodeName: "远端媒体库" }],
+      folders: [{ ...folder, path: "local__node_1/albums/photos", relativePath: "albums/photos" }],
+      searchQuery: "photo", showSource: true, nodeIdFilter: "",
+    });
+    expect(within(row(container, imageFile.id)).getByTitle("本机存储 · /photos")).toHaveTextContent("本机存储 · /photos");
+    expect(within(row(container, "other")).getByTitle("远端媒体库 · /photos")).toHaveTextContent("远端媒体库 · /photos");
+    expect(within(row(container, "dir_1")).getByTitle("本机存储 · /albums")).toHaveTextContent("本机存储 · /albums");
   });
 
   it("offers one same-origin download for direct-access SFTP files", async () => {

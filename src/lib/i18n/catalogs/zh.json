@@ -4247,7 +4247,7 @@
   "fileListClient.detailTitle": "资料详情",
   "fileListClient.downloadTitle": "下载",
   "fileListClient.downloadFolderArchiveTitle": "下载目录归档",
-  "fileListClient.selectAllFiles": "全选文件",
+  "fileListClient.selectAllFiles": "全选本页",
   "fileListClient.name": "名称",
   "fileListClient.size": "大小",
   "fileListClient.source": "来源",

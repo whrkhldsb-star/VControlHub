@@ -249,6 +249,7 @@ function FileListBody(props: BodyProps) {
   ) : undefined;
 
   const lightboxIndex = lightboxId ? images.findIndex((file) => file.id === lightboxId) : -1;
+  const View = viewMode === "grid" ? FileGridView : FileListView;
 
   return (
     <>
@@ -261,26 +262,22 @@ function FileListBody(props: BodyProps) {
         onDragOver={onDragOver}
         onDrop={onDrop}
       >
-        {viewMode === "grid" ? (
-          <FileGridView rows={rows} handlers={handlers} empty={empty} selectionBar={selectionBar} />
-        ) : (
-          <FileListView
-            rows={rows}
-            handlers={handlers}
-            empty={empty}
-            showSource={showSource}
-            header={{
-              allSelected,
-              someSelected: selectionSummary.someSelected,
-              selectableCount: selectableFileIds.length,
-              onToggleAll: toggleAll,
-              sortKey,
-              sortDir,
-              onSort: toggleSort,
-              selectionBar,
-            }}
-          />
-        )}
+        <View
+          rows={rows}
+          handlers={handlers}
+          empty={empty}
+          showSource={showSource}
+          header={{
+            allSelected,
+            someSelected: selectionSummary.someSelected,
+            selectableCount: selectableFileIds.length,
+            onToggleAll: toggleAll,
+            sortKey,
+            sortDir,
+            onSort: toggleSort,
+            selectionBar,
+          }}
+        />
       </div>
 
       <AnchoredMenu
