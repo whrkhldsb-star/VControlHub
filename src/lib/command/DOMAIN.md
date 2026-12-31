@@ -45,6 +45,8 @@ Running shell commands on managed servers under change control. A `CommandReques
 - **The end reaches its submitter** after the commit of a settlement, recovery, rejection or cancellation: `reportCommandOutcome` runs each handler registered in `src/lib/composition/command-outcomes.ts` (AI cards, scheduled runs, deployment runs and rollbacks). A handler may run again for the same request and writes only once. A process can stop in between, so each submitter has one catch-up: `recoverCommandOutcomes` on the maintenance tick, or the scheduler's reconcile pass.
 - **Settlement** happens once: by the caller that wins the settle compare-and-swap (`settleCommandRequest`), or by recovery. The request heartbeat covers target execution only and stops before settlement writes the terminal status: a renewal of a settled request matches no row and would report a finished command as lease-lost.
 
+A deployment launched with a preview version rechecks the rendered commands, ordered endpoints, rollout and approval conditions before recording the run. The command transaction checks its endpoint receipts against those same identities and refuses a changed approval disposition. A replay returns the original receipt.
+
 ## Invariants
 
 1. **Risk is classified at submission, stored, and can only go up.**

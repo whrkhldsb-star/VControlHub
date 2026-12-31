@@ -50,6 +50,7 @@ function rolloutFor(serverIds: string[], rollout?: DeploymentRolloutOptions) {
 }
 
 export type DeploymentPreview = {
+  previewVersion: string;
   riskLevel: string;
   riskReasons: string[];
   denylisted: boolean;
@@ -74,11 +75,22 @@ export type DeploymentPreview = {
  * so a preview that succeeds is a launch that is not refused for those reasons a moment later.
  */
 export async function previewDeploymentSubmission(
-  input: { templateId: string; serverIds: string[]; variables: Record<string, string> },
+  input: DeploymentDraft,
   session: SessionScope,
 ): Promise<DeploymentPreview> {
   const normalized = normalizeDeploymentInput({ ...input, requesterId: session.userId });
-  const { shell, targets } = await prepareDeploymentTargets(normalized.serverIds, session);
+  return reviewDeployment(await prepareDeployment(normalized, session), input, session);
+}
+
+type DeploymentDraft = {
+  templateId: string;
+  serverIds: string[];
+  variables: Record<string, string>;
+  rollout?: DeploymentRolloutOptions;
+};
+
+async function prepareDeployment(normalized: DeploymentDraft, session: SessionScope) {
+  const { shell, targets, endpoints } = await prepareDeploymentTargets(normalized.serverIds, session);
   const template = await prisma.commandTemplate.findFirst({ where: { id: normalized.templateId, ...commandTemplateScopeWhere(session) } });
   if (!template) throw new NotFoundError(t("backend.deployment.deploymentTemplateNotFound"));
   if (template.createdById !== undefined && !canReadTemplateBody(template, session)) {
@@ -86,10 +98,29 @@ export async function previewDeploymentSubmission(
   }
   assertTemplateVariables(template.command, template.variables, normalized.variables, template.rollbackCommand);
   const renderedCommand = renderDeploymentCommand(template.command, normalized.variables, shell);
+  const renderedRollbackCommand = template.rollbackCommand
+    ? renderDeploymentCommand(template.rollbackCommand, normalized.variables, shell)
+    : null;
+  return { template, renderedCommand, renderedRollbackCommand, targets, endpoints, serverIds: normalized.serverIds };
+}
+
+async function reviewDeployment(
+  prepared: Awaited<ReturnType<typeof prepareDeployment>>,
+  input: DeploymentDraft,
+  session: SessionScope,
+): Promise<DeploymentPreview> {
+  const { renderedCommand, targets, template, serverIds, endpoints } = prepared;
   const { assessment, decision, resolution, canSelfApprove, requiresRiskAck } = await assessDeploymentCommand(
-    renderedCommand, normalized.serverIds, session, "DEPLOYMENT",
+    renderedCommand, serverIds, session, "DEPLOYMENT",
   );
+  const previewVersion = createHash("sha256").update(JSON.stringify([
+    session.userId, session.currentTeamId, template.id, template.updatedAt, renderedCommand, prepared.renderedRollbackCommand,
+    serverIds.map(id => [id, endpoints.get(id)]), rolloutFor(serverIds, input.rollout),
+    assessment.level, assessment.denylisted, decision.requiresApproval, decision.reason, decision.effectivePolicy,
+    canSelfApprove, requiresRiskAck, resolution.overridden, resolution.degraded,
+  ])).digest("hex");
   return {
+    previewVersion,
     riskLevel: assessment.level,
     riskReasons: assessment.reasons,
     denylisted: assessment.denylisted,
@@ -100,7 +131,7 @@ export async function previewDeploymentSubmission(
     requiresRiskAck,
     renderedCommand,
     hasRollbackCommand: Boolean(template.rollbackCommand?.trim()),
-    targetCount: normalized.serverIds.length,
+    targetCount: serverIds.length,
     targets,
     policy: { overridden: resolution.overridden, degraded: resolution.degraded },
   };
@@ -145,17 +176,16 @@ function assertTemplateVariables(
     throw new ValidationError(apiCopy("apiCopy.deployment.template.variables.not.fully.filled.in.a18cdd6c", { v0: String(missing.join(", ")) }));
 }
 
+type DeploymentLaunch = DeploymentDraft & {
+  requesterId: string;
+  reason?: string;
+  idempotencyKey?: string;
+  previewVersion?: string;
+  approval?: DeploymentApprovalOptions;
+};
+
 export async function createDeploymentRunFromTemplate(
-  input: {
-    templateId: string;
-    serverIds: string[];
-    variables: Record<string, string>;
-    requesterId: string;
-    reason?: string;
-    idempotencyKey?: string;
-    rollout?: DeploymentRolloutOptions;
-    approval?: DeploymentApprovalOptions;
-  },
+  input: DeploymentLaunch,
   session: SessionScope,
 ) {
   const rawIdempotencyKey = input.idempotencyKey?.trim();
@@ -177,16 +207,7 @@ export async function createDeploymentRunFromTemplate(
 }
 
 async function createDeploymentRunFromTemplateUnlocked(
-  input: {
-    templateId: string;
-    serverIds: string[];
-    variables: Record<string, string>;
-    requesterId: string;
-    reason?: string;
-    idempotencyKey?: string;
-    rollout?: DeploymentRolloutOptions;
-    approval?: DeploymentApprovalOptions;
-  },
+  input: DeploymentLaunch,
   session: SessionScope,
 ) {
   const normalized = normalizeDeploymentInput(input);
@@ -207,22 +228,16 @@ async function createDeploymentRunFromTemplateUnlocked(
     }
     if (existing.commandRequestId || existing.status !== "PENDING") return existing;
   }
-  const { shell } = await prepareDeploymentTargets(normalized.serverIds, session);
-  const template = await prisma.commandTemplate.findFirst({ where: { id: normalized.templateId, ...commandTemplateScopeWhere(session) } });
-  if (!template) throw new NotFoundError(t("backend.deployment.deploymentTemplateNotFound"));
-  if (template.createdById !== undefined && !canReadTemplateBody(template, session)) {
-    throw new ForbiddenError(apiCopy("apiCopy.insufficient.permissions.37e6815b"));
+  const prepared = await prepareDeployment(normalized, session);
+  const { template, renderedCommand, renderedRollbackCommand, endpoints } = prepared;
+  const preview = input.previewVersion ? await reviewDeployment(prepared, input, session) : null;
+  if (preview && (preview.previewVersion !== input.previewVersion || (existing && existing.renderedCommand !== renderedCommand))) {
+    throw new ConflictError(t("backend.deployment.previewChanged"));
   }
-  assertTemplateVariables(
-    template.command,
-    template.variables,
-    normalized.variables,
-    template.rollbackCommand,
-  );
-  const renderedCommand = renderDeploymentCommand(template.command, normalized.variables, shell);
-  const renderedRollbackCommand = template.rollbackCommand
-    ? renderDeploymentCommand(template.rollbackCommand, normalized.variables, shell)
-    : null;
+  const approval = preview ? {
+    ...input.approval,
+    reviewed: { endpoints, requiresApproval: preview.requiresApproval },
+  } : input.approval;
 
   if (existing) {
     // Still pending with no matching command: this is a new dispatch, linked in the creating transaction.
@@ -236,7 +251,7 @@ async function createDeploymentRunFromTemplateUnlocked(
     }, session, async (tx, commandRequestId) => {
       await linkSubmittedDeploymentRun(tx, existing, commandRequestId);
       linkedInTransaction = true;
-    }, input.approval);
+    }, approval);
     if (!linkedInTransaction) {
       const recovered = await prisma.deploymentRun.updateMany({
         where: { id: existing.id, teamId: existing.teamId, commandRequestId: null, status: "PENDING", AND: activeCustomerTeamWhere(session) },
@@ -299,7 +314,7 @@ async function createDeploymentRunFromTemplateUnlocked(
     }, session, async (tx, commandRequestId) => {
       await linkSubmittedDeploymentRun(tx, { id: run.id, teamId }, commandRequestId);
       linkedInTransaction = true;
-    }, input.approval);
+    }, approval);
     // A replayed command (created earlier under the same key) is linked here instead.
     // Awaited so a failed link write is settled below too: unawaited, it
     // escaped this catch and left the run PENDING and unlinked for good.

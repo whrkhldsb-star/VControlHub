@@ -161,6 +161,9 @@ export type CreateCommandInternalOptions = {
   };
   /** Record endpoint receipt rows atomically on creation so dispatch verifies the reviewed endpoints even without human approval rows. */
   recordEndpointReceipts?: boolean;
+  /** A previewed deployment must still address exactly the reviewed endpoints with the same disposition. */
+  reviewedEndpoints?: ReadonlyMap<string, string>;
+  expectedPending?: boolean;
   reviewedCommand?: CommandReview;
   viaToken?: boolean;
   /** Explicit caller `command:execute` status for session-less internal callers (e.g. deployments/rollbacks). */

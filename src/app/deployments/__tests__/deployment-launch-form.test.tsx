@@ -189,7 +189,7 @@ describe("DeploymentLaunchForm", () => {
   it("approves a severe command oneself with one confirmation, which says what it means", async () => {
     loadTargets.mockResolvedValue({ rows: servers.map(row => ({ ...row, available: true })), total: 1, enabledCount: 1, page: 1, pageSize: 24 });
     vi.mocked(api.post).mockReset().mockResolvedValueOnce({ preview: {
-      riskLevel: "critical", riskReasons: [], requiresApproval: true, canSelfApprove: true, requiresRiskAck: true,
+      previewVersion: "reviewed", riskLevel: "critical", riskReasons: [], requiresApproval: true, canSelfApprove: true, requiresRiskAck: true,
       targetCount: 1, targets: servers, hasRollbackCommand: true,
     } }).mockResolvedValueOnce({ deployment: { id: "run-1", status: "RUNNING" } });
     render(<DeploymentLaunchForm templates={templates} />);
@@ -202,6 +202,6 @@ describe("DeploymentLaunchForm", () => {
     expect(review.getAllByRole("checkbox")).toHaveLength(1);
     fireEvent.click(review.getByRole("button", { name: "立即部署" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(JSON.parse(vi.mocked(api.post).mock.calls[1]![1] as string)).toMatchObject({ autoApprove: true, acknowledgeRisk: true });
+    expect(JSON.parse(vi.mocked(api.post).mock.calls[1]![1] as string)).toMatchObject({ previewVersion: "reviewed", autoApprove: true, acknowledgeRisk: true });
   });
 });

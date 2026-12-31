@@ -138,6 +138,24 @@ describe("S1-P2-6: deployments are previewed, staged, and approved by those who 
     expect(createCommand).not.toHaveBeenCalled();
   });
 
+  it("pins the rendered template, rollback, targets, rollout and policy to the confirmation", async () => {
+    const { previewVersion } = await previewDeploymentSubmission(launch, approver);
+    const submit = (draft = launch) => createDeploymentRunFromTemplate({ ...draft, previewVersion }, approver);
+    db.commandTemplate.findFirst.mockResolvedValueOnce({ ...template, command: "echo changed" });
+    await expect(submit()).rejects.toMatchObject({ status: 409 });
+    db.commandTemplate.findFirst.mockResolvedValueOnce({ ...template, rollbackCommand: "echo changed" });
+    await expect(submit()).rejects.toMatchObject({ status: 409 });
+    await expect(submit({ ...launch, serverIds: ["b", "a"] })).rejects.toMatchObject({ status: 409 });
+    await expect(createDeploymentRunFromTemplate({ ...launch, previewVersion, rollout: { canaryFirst: true } }, approver))
+      .rejects.toMatchObject({ status: 409 });
+    policy.deploy = "never";
+    await expect(submit()).rejects.toMatchObject({ status: 409 });
+    expect(db.deploymentRun.create).not.toHaveBeenCalled();
+    policy.deploy = "always";
+    await submit();
+    expect(createCommand).toHaveBeenCalledTimes(1);
+  });
+
   it("applies a token's stricter review policy in preview and passes the verified session to the queue", async () => {
     policy.deploy = "never";
     bearer.mockImplementation(session => session === operator ? { approvalMode: "always" } : null);

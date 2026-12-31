@@ -1,6 +1,7 @@
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { SessionPayload } from "@/lib/auth/session";
 import { activeCustomerTeamWhere, serverTeamWhere } from "@/lib/auth/team-scope";
+import { approvalEndpointSelect, approvalReceiptId } from "@/lib/command/approval-identity";
 import { prisma } from "@/lib/db";
 import { ValidationError } from "@/lib/errors";
 import { apiCopy } from "@/lib/i18n/api-copy";
@@ -34,7 +35,7 @@ export async function loadDeploymentServersInScope(
     where: { id: { in: serverIds }, ...scope },
     select: {
       id: true,
-      name: true, host: true, port: true,
+      name: true, ...approvalEndpointSelect,
       enabled: true,
       ...OPERATION_TARGET_SELECT,
     },
@@ -63,7 +64,8 @@ export async function prepareDeploymentTargets(
   const shell: DeploymentShell = windows === 0 ? "posix" : windows === servers.length ? "cmd" : "mixed";
   const byId = new Map(servers.map(({ id, name, host, port }) => [id, { id, name, host, port }]));
   const targets = sessionHasPermission(session, "server:read") ? serverIds.map(id => byId.get(id)!) : [];
-  return { shell, targets };
+  const endpoints = new Map(servers.map(server => [server.id, approvalReceiptId(server.id, server)]));
+  return { shell, targets, endpoints };
 }
 
 type DeploymentTargetLists = {

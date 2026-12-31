@@ -7,6 +7,7 @@ import { extractVariables, previewCommand } from "@/lib/command-template/render"
 import { riskReasonKey } from "@/lib/command/risk-level";
 import { useIdempotencyKey } from "@/lib/hooks/use-idempotency-key";
 import { useApiResource } from "@/lib/hooks/use-api-resource";
+import { ApiError } from "@/lib/http/api-client-error";
 import { api } from "@/lib/http/api-client";
 import { UNSUCCESSFUL_DEPLOYMENT_STATUSES } from "@/lib/deployment/status";
 import type { DeploymentPreview } from "@/lib/deployment/service";
@@ -157,11 +158,7 @@ function useDeploymentLaunch({ templates: initialTemplates, nextCursor: initialC
         // Rollout only means something with more than one target.
         ...(staged ? rollout : {}),
       };
-      const { preview } = await api.post<{ preview: DeploymentPreview }>("/api/deployments/preview", {
-        templateId: draft.templateId,
-        serverIds: draft.serverIds,
-        variables: draft.variables,
-      });
+      const { preview } = await api.post<{ preview: DeploymentPreview }>("/api/deployments/preview", draft);
       setAutoApprove(false);
       setReview({ draft, templateName: selectedTemplate.name, templateCommand: selectedTemplate.command, preview });
     } catch (err) {
@@ -182,6 +179,7 @@ function useDeploymentLaunch({ templates: initialTemplates, nextCursor: initialC
     try {
       const body = JSON.stringify({
         ...review.draft,
+        previewVersion: review.preview.previewVersion,
         ...(selfApprove ? { autoApprove: true, ...(review.preview.requiresRiskAck ? { acknowledgeRisk: true } : {}) } : {}),
       });
       const result = await api.post<{ deployment?: { id: string; status?: string } }>("/api/deployments", body, {
@@ -194,7 +192,7 @@ function useDeploymentLaunch({ templates: initialTemplates, nextCursor: initialC
         addToast("error", message);
         return;
       }
-      addToast("success", t(review.preview.requiresApproval && !selfApprove ? "deploymentsPage.launch.toast.success" : "deploymentsPage.launch.toast.started"));
+      addToast("success", t(result?.deployment?.status === "PENDING" ? "deploymentsPage.launch.toast.success" : "deploymentsPage.launch.toast.started"));
       setReceipt(result?.deployment?.id ?? "");
       setReview(null);
       setValues({});
@@ -205,6 +203,10 @@ function useDeploymentLaunch({ templates: initialTemplates, nextCursor: initialC
       setTemplateId(templates[0]?.id ?? "");
       router.refresh();
     } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        setReview(null);
+        router.refresh();
+      }
       const msg = getErrorMessage(err, t("deploymentsPage.launch.errorFallback"));
       setError(msg);
       addToast("error", msg);

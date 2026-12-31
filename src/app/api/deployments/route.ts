@@ -11,7 +11,7 @@ import {
   listDeploymentTemplatePage,
   listDeploymentTemplates,
 } from "@/lib/deployment/service";
-import { rolloutConcurrencySchema } from "@/lib/command/schema";
+import { deploymentDraftSchema } from "./schema";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { requestLocale } from "@/lib/settings/request-locale";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
@@ -26,21 +26,10 @@ export const dynamic = "force-dynamic";
 
 const deploymentKey = z.string().trim().min(1).max(300);
 const templateLookup = z.object({ id: z.string().trim().min(1).max(128) });
-const createDeploymentSchema = z.object({
-  templateId: z.string().trim().min(1, "templateId is required"),
-  serverIds: z
-    .array(z.string().trim().min(1, "Target server is required"))
-    .min(1, "At least 1 target server must be selected"),
-  variables: z
-    .record(z.string().max(64), z.string().max(16_384))
-    .refine((obj) => Object.keys(obj).length <= 50)
-    .default({}),
+const createDeploymentSchema = deploymentDraftSchema.extend({
+  previewVersion: z.string().regex(/^[0-9a-f]{64}$/).optional(),
   reason: z.string().trim().max(500, "Reason must be at most 500 characters").optional(),
   idempotencyKey: deploymentKey.optional(),
-  // Rollout of a multi-server deployment (ignored for one target).
-  canaryFirst: z.boolean().optional(),
-  maxConcurrency: rolloutConcurrencySchema.optional(),
-  stopOnFailure: z.boolean().optional(),
   // The launcher approves what they launch. Only honoured where they may approve their own requests.
   autoApprove: z.boolean().optional(),
   acknowledgeRisk: z.boolean().optional(),
@@ -98,7 +87,7 @@ export async function POST(request: Request) {
       errorMessage: apiCopy("apiCopy.operation.failed.4e1af7c7"),
       bodySchema: createDeploymentSchema,
       // A launcher who may execute and approve commands can approve their own deployment (see the service).
-      optionalTokenPermissions: ["command:execute", "command:approve", "command:read"],
+      optionalTokenPermissions: ["command:execute", "command:approve", "command:read", "server:read"],
     },
     async ({ session, body }) => {
       const key = deploymentKey.optional().safeParse(request.headers.get("idempotency-key") ?? body.idempotencyKey);

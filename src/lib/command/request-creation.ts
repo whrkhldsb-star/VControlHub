@@ -300,6 +300,9 @@ export async function createCommandRequest(
   const { origin, policies, policyEvidence, scheduledTaskApproval, aiStandingApproval } = policy;
   let { assessment, requiresApproval, decisionSource, approvalReason } = policy;
 
+  if (internalOptions?.expectedPending !== undefined && internalOptions.expectedPending !== requiresApproval) {
+    throw new ConflictError(t("backend.deployment.previewChanged"));
+  }
   const approveOnCreate = !requiresApproval ? internalOptions?.approveOnCreate : undefined;
   const scheduledTaskGuard = internalOptions?.scheduledTaskGuard;
   let commandRequest: Awaited<ReturnType<typeof prisma.commandRequest.create>> & {
@@ -372,6 +375,10 @@ export async function createCommandRequest(
           select: { id: true, serverId: true, server: { select: approvalEndpointSelect } },
         });
         if (targets.length !== payload.serverIds.length) throw new ConflictError(t("backend.command.connectionChanged"));
+        const reviewed = internalOptions?.reviewedEndpoints;
+        if (reviewed && targets.some(target => reviewed.get(target.serverId) !== approvalReceiptId(target.serverId, target.server))) {
+          throw new ConflictError(t("backend.command.connectionChanged"));
+        }
         if (targets.length > 0) {
           await tx.executionLog.createMany({
             data: targets.map((target) => ({

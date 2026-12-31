@@ -20,6 +20,7 @@ import type { SessionScope } from "./run-scope";
  */
 export type DeploymentApprovalOptions = {
   autoApprove?: boolean;
+  reviewed?: { endpoints: Map<string, string>; requiresApproval: boolean };
   /** Required with `autoApprove` when the command is critical-risk or denylisted. */
   acknowledgeRisk?: boolean;
 };
@@ -113,6 +114,11 @@ export async function submitDeploymentCommand(
   // The queue needs the original verified session to apply the token's policy and record its identity.
   const tokenSession = session && verifiedBearerToken(session) ? session : undefined;
   const command = await createCommandRequest(input, tokenSession, undefined, recordCreation, {
+    ...(approval?.reviewed && {
+      reviewedEndpoints: approval.reviewed.endpoints,
+      expectedPending: approval.reviewed.requiresApproval && !approveOnCreate,
+      recordEndpointReceipts: true,
+    }),
     origin, ...(session && { submitterMayExecute: sessionHasPermission(session, "command:execute") }), ...(approveOnCreate && { approveOnCreate }),
   });
   // The approval is the launcher's own decision: it is on the audit trail like one made on the approvals page.
