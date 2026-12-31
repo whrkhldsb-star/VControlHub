@@ -80,12 +80,58 @@ async function searchHostedKnowledge(
   };
 }
 
+type QueryAction = { actionType: string; params: Record<string, unknown> };
+
+async function readHostedServer(action: QueryAction, scope: NonNullable<TeamScope>, locale: Locale): Promise<SafeActionResult> {
+  const { readScope: _receipt, ...params } = action.params;
+  const diagnosis = action.actionType === "get_server_diagnosis";
+  const input = (diagnosis ? diagnosisInput : serverInput).safeParse(params);
+  if (!input.success) return { success: false, data: null, error: t("backend.ai.invalidActionParameters", locale) };
+  const { findServer, serverSnapshot } = await import("@/lib/operations/server-inventory");
+  try {
+    const server = await findServer(scope, input.data.server);
+    if (diagnosis) {
+      const { getServerDiagnosis } = await import("@/lib/server/diagnosis");
+      const hours = "hours" in input.data && typeof input.data.hours === "number" ? input.data.hours : undefined;
+      return { success: true, data: await getServerDiagnosis(scope, server.id, hours) };
+    }
+    const data = await serverSnapshot(scope, server);
+    return { success: true, data: { ...data, serverId: server.id } };
+  } catch (error) {
+    // A failed name lookup must not copy candidate names or ids into an unbound chat turn.
+    if (!(error instanceof ValidationError || error instanceof NotFoundError)) throw error;
+    return { success: false, data: null, error: t("backend.ai.serverNotFound", locale) };
+  }
+}
+
+async function listHostedServers(action: QueryAction, scope: TeamScope): Promise<SafeActionResult> {
+  const visible = scope ? serverTeamWhere(scope) : { teamId: null };
+  const query = typeof action.params.query === "string" ? action.params.query.trim() : "";
+  const contains = escapeLikeLiteral(query);
+  const servers = await prisma.server.findMany({
+    where: query ? { AND: [visible, { OR: [
+      { id: query },
+      { name: { contains, mode: "insensitive" } },
+      { host: { contains, mode: "insensitive" } },
+    ] }] } : visible,
+    orderBy: [{ enabled: "desc" }, { name: "asc" }],
+    // The OS and management mode tell the model which tools a server supports (Windows: Agent-only).
+    select: { id: true, name: true, host: true, port: true, username: true, enabled: true, operatingSystem: true, managementMode: true },
+    take: 500,
+  });
+  if (scope && action.params.includeMetrics === true) {
+    const { withInventoryMetrics } = await import("@/lib/operations/server-inventory");
+    return { success: true, data: { servers: await withInventoryMetrics(scope, servers) } };
+  }
+  return { success: true, data: { servers } };
+}
+
 /**
  * Handle a serverless query action. Returns null when the actionType is not
  * one of the serverless queries (caller falls through to SSH execution).
  */
 export async function executeServerlessQuery(
-  action: { actionType: string; params: Record<string, unknown> },
+  action: QueryAction,
   scope: TeamScope,
   locale: Locale = "zh",
   budget?: KnowledgeBudget,
@@ -102,49 +148,9 @@ export async function executeServerlessQuery(
   }
 
   if (action.actionType === "get_server_snapshot" || action.actionType === "get_server_diagnosis") {
-    if (!scope) return scopeRequired(locale);
-    const { readScope: _receipt, ...params } = action.params;
-    const diagnosis = action.actionType === "get_server_diagnosis";
-    const input = (diagnosis ? diagnosisInput : serverInput).safeParse(params);
-    if (!input.success) return { success: false, data: null, error: t("backend.ai.invalidActionParameters", locale) };
-    const { findServer, serverSnapshot } = await import("@/lib/operations/server-inventory");
-    try {
-      const server = await findServer(scope, input.data.server);
-      if (diagnosis) {
-        const { getServerDiagnosis } = await import("@/lib/server/diagnosis");
-        const hours = "hours" in input.data && typeof input.data.hours === "number" ? input.data.hours : undefined;
-        return { success: true, data: await getServerDiagnosis(scope, server.id, hours) };
-      }
-      const data = await serverSnapshot(scope, server);
-      return { success: true, data: { ...data, serverId: server.id } };
-    } catch (error) {
-      // A failed name lookup must not copy candidate names or ids into an unbound chat turn.
-      if (!(error instanceof ValidationError || error instanceof NotFoundError)) throw error;
-      return { success: false, data: null, error: t("backend.ai.serverNotFound", locale) };
-    }
+    return scope ? readHostedServer(action, scope, locale) : scopeRequired(locale);
   }
-
-  if (action.actionType === "list_servers") {
-    const visible = scope ? serverTeamWhere(scope) : { teamId: null };
-    const query = typeof action.params.query === "string" ? action.params.query.trim() : "";
-    const contains = escapeLikeLiteral(query);
-    const servers = await prisma.server.findMany({
-      where: query ? { AND: [visible, { OR: [
-        { id: query },
-        { name: { contains, mode: "insensitive" } },
-        { host: { contains, mode: "insensitive" } },
-      ] }] } : visible,
-      orderBy: [{ enabled: "desc" }, { name: "asc" }],
-      // The OS and management mode tell the model which tools a server supports (Windows: Agent-only).
-      select: { id: true, name: true, host: true, port: true, username: true, enabled: true, operatingSystem: true, managementMode: true },
-      take: 500, // P2: server 总数有限
-    });
-    if (scope && action.params.includeMetrics === true) {
-      const { withInventoryMetrics } = await import("@/lib/operations/server-inventory");
-      return { success: true, data: { servers: await withInventoryMetrics(scope, servers) } };
-    }
-    return { success: true, data: { servers } };
-  }
+  if (action.actionType === "list_servers") return listHostedServers(action, scope);
 
   if (action.actionType === "list_backups") {
     const typeFilter =
