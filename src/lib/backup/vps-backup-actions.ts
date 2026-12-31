@@ -39,8 +39,9 @@ async function enqueueServerBackup(
   const teamId = session.currentTeamId ?? server.teamId ?? null;
   try {
     return await prisma.$transaction(async (tx) => {
+      const retry = "retryOf" in request;
       let intent: BackupIntent;
-      if ("retryOf" in request) {
+      if (retry) {
         // Serialize admission on the failed source row. The next statement sees the
         // retry committed by a concurrent request, including one already running.
         await tx.$queryRaw`SELECT id FROM vps_backup_records WHERE id = ${request.retryOf} AND "serverId" = ${serverId} FOR UPDATE`;
@@ -73,8 +74,8 @@ async function enqueueServerBackup(
       }, tx);
       const job = await enqueueJob({
         type: VPS_BACKUP_CREATE_JOB_TYPE,
-        title: `VPS backup${"retryOf" in request ? " retry" : ""}: ${intent.backupType} (${server.name})`,
-        payload: { recordId: created.id, serverId, teamId, ...paths, ...("retryOf" in request && { retryOf: request.retryOf }) },
+        title: retry ? `VPS backup retry: ${intent.backupType} (${server.name})` : `VPS backup: ${intent.backupType} (${server.name})`,
+        payload: { recordId: created.id, serverId, teamId, ...paths, ...(retry && { retryOf: request.retryOf }) },
         targetServerId: serverId,
         createdBy: session.userId, teamId, maxAttempts: 1,
       }, tx);
