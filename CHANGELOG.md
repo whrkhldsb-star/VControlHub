@@ -4,22 +4,36 @@ All notable changes to VControlHub are documented here. Versions follow Semantic
 
 ## [Unreleased]
 
-- **Personal API tokens** have three command review modes. The new database migration sets existing tokens to high-risk review. The owner's live permissions and target policy still apply.
-- **API and MCP** share a scoped REST directory. MCP groups operations under servers, services, commands, tasks and api. Older clients can still call individual tools. The server list and status are now also available through REST.
-- **Web chat** uses the same grouped operations for server work. Manual, automatic and time-limited full automation control when changes require confirmation. Ordinary conversation can proceed without a server.
-
-## [0.4.0] - Release candidate
+## [0.4.0] - 2026-12-31
 
 ### Upgrading from 0.3.0
 
 1. Take a full backup and save its `ENCRYPTION_KEY` separately. Allow time and disk space for index builds on large databases.
-2. Use the release installer or rebuild the Compose app with startup migrations enabled. Linux installs and upgrades default to stable tags. Use `UPGRADE_REF=main` for development builds.
-3. Sign in, check the installed version in Settings and verify the worker heartbeat.
+2. Use the release installer or rebuild the Compose app with startup migrations enabled. On Linux the current installer compares Git commits when versions match. If an earlier 0.4.0 build reports that it is current, run `sudo UPGRADE_REF=v0.4.0 bash deploy/upgrade.sh` from the installation directory.
+3. Sign in, check the installed version and revision in Settings and verify the worker heartbeat. Review token approval settings and the latest backup report.
 
-Four migrations add a nullable `generationExpiresAt` column for AI messages and indexes for traffic retention, unread notifications and server incidents. Rolling back the application leaves those migrations in place.
+The ten migrations are additive. Rolling back the application leaves them in place. To roll back the database, stop the services and restore the matching pre-upgrade snapshot with the previous release.
+
+| Migration | Effect |
+| --- | --- |
+| `20261226010000_renewable_chat_generations` | Adds a nullable generation lease expiry to AI messages. |
+| `20261226053000_traffic_snapshot_retention` | Indexes traffic snapshots by sample time for retention. |
+| `20261226062000_unread_notice_settlement` | Adds a partial index for pending and resolved notifications. |
+| `20261226222400_server_activity_incidents` | Indexes incidents by server, creation time and ID. |
+| `20261228025700_api_token_command_approval` | Adds `ApiTokenApprovalMode` and `api_tokens.approvalMode`. Existing tokens default to `high_risk`. |
+| `20261231131000_share_transfer_bytes` | Adds `share_access_logs.bytesSent`. Older receipts have an unknown byte count. |
+| `20261231131500_scheduled_backup_drills` | Adds `backup_schedules.drillAfterBackup`, disabled by default. |
+| `20261231133200_daily_resource_summary` | Stores daily CPU averages and peaks, memory peaks and disk peaks alongside uptime. Older rows have no resource readings. |
+| `20261231140000_deployment_dispatch_fingerprint` | Adds `deployment_runs.dispatchFingerprint` to match retried dispatches to the original deployment parameters. |
+| `20261231140100_metric_observation_time` | Adds `metric_snapshots.observedAt` to distinguish the observation time from the time the snapshot was stored. |
 
 ### Changes
 
+- **Personal API tokens** support three command review modes. Choose approval for all commands, high-risk commands or none. The owner's live permissions and target policy still apply.
+- **API, MCP and web chat.** Discover available operations and their inputs, distinguish stored server readings from live probes, preview commands and follow their receipts. The web assistant supports manual, automatic and time-limited full automation modes. Ordinary conversation can proceed without a server.
+- **Files and shares.** Upload directly in Shares, resume an interrupted upload with explicit confirmation, or share a completed single-file download. Choose expiry, password and download limits from the drive or downloads page. Copy batches of named links, open recent shares in the drive and review measured transfer bytes alongside access counts. Shared audio and video open in the browser player.
+- **Recovery.** Opt in to a recovery drill after a scheduled backup. Review per-server recovery points, estimated offsite storage and the effect of a restore before starting it. Startup checks cover the web service, gateway and workers.
+- **Monitoring.** Inspect daily resource peaks alongside deployments, incidents, logs and service activity. Follow alert automation through approval and a follow-up reading. The inbox and notification bell now share read and deletion updates.
 - **Backup drills.** Set `BACKUP_DRILL_DATABASE_URL` on the worker for an optional import into a disposable database on a separate PostgreSQL instance. The drill applies migrations, checks for a usable administrator account, verifies that credentials decrypt and checks file history for full backups. Offline recovery preserves the target database connection and local settings when installing the archived encryption key.
 - **Download privacy.** Downloads and Task Center retry by original task ID. The server rechecks permissions and retrieves the source. Ordinary accounts see only the site origin or `magnet:` in lists, including for older links.
 - **Operations.** Task Center shows queue age, scheduled work, expired leases and hourly outcomes. Server activity links commands, incidents and backups within the viewer’s permissions. Operators can review batch selections across pages.

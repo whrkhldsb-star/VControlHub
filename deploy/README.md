@@ -78,10 +78,10 @@ sudo APP_NAME="my-console" APP_SLUG=my-console SITE_NAME="我的控制台" APP_D
 
 #### Linux 预构建包
 
-GitHub Release 提供 Linux x64、glibc 2.35 及以上、Node.js 22（至少 22.22.2）的预构建包和同名 `.sha256` 文件。下载两者后，在同一目录校验并解压到独立的、由 root 管理的目录。以下示例使用 v0.3.0，请换成实际版本号。
+GitHub Release 提供 Linux x64、glibc 2.35 及以上、Node.js 22（至少 22.22.2）的预构建包和同名 `.sha256` 文件。下载两者后，在同一目录校验并解压到独立的、由 root 管理的目录。以下示例使用 v0.4.0，请换成实际版本号。
 
 ```bash
-name=vcontrolhub-v0.3.0-linux-x64-glibc-node22
+name=vcontrolhub-v0.4.0-linux-x64-glibc-node22
 sha256sum -c "$name.tar.gz.sha256"
 sudo install -d -m 755 /opt/vcontrolhub-releases
 sudo tar --no-same-owner -xzf "$name.tar.gz" -C /opt/vcontrolhub-releases
@@ -105,7 +105,7 @@ sudo APP_DIR=/opt/VControlHub ./deploy/upgrade.sh --prebuilt
 ```bash
 cd /opt/VControlHub
 ./deploy/package.sh
-# 默认输出示例：/opt/VControlHub/dist/vcontrolhub-v0.3.0.tar.gz
+# 默认输出示例：/opt/VControlHub/dist/vcontrolhub-v0.4.0.tar.gz
 # 自定义包名/根目录：APP_NAME="我的 控制台" APP_SLUG=my-console PACKAGE_ROOT_NAME=my-console-bundle ./deploy/package.sh
 ```
 
@@ -113,8 +113,8 @@ cd /opt/VControlHub
 
 ```bash
 sudo install -d -m 755 /opt/vcontrolhub-source
-sudo tar --no-same-owner -xzf my-console-v0.3.0.tar.gz -C /opt/vcontrolhub-source
-cd /opt/vcontrolhub-source/my-console-bundle   # 默认包则是 vcontrolhub-v0.3.0
+sudo tar --no-same-owner -xzf my-console-v0.4.0.tar.gz -C /opt/vcontrolhub-source
+cd /opt/vcontrolhub-source/my-console-bundle   # 默认包则是 vcontrolhub-v0.4.0
 sudo APP_NAME="我的控制台" APP_SLUG=my-console SITE_NAME="我的控制台" \
   SERVICE_PREFIX=my-console DOMAIN=your.example.com APP_DIR=/opt/my-console ./install.sh
 # 首次运行会创建 /opt/my-console/.env.local，自动生成密钥并继续安装完成。
@@ -228,7 +228,7 @@ Git 安装在菜单和 `deploy/upgrade.sh` 中使用同一套版本选择。下�
 | 选择 | 行为 |
 | --- | --- |
 | `latest-release`（默认） | 按版本号选远端最高的 `vX.Y.Z` 正式标签，跳过预发布和带构建后缀的标签。没有正式标签时停止并提示指定分支。已安装版本更高或当前历史已包含正式标签时结束。同版本的早期构建会快进到正式标签。 |
-| `v0.3.0` 等固定标签 | 选择该标签指向的提交。升级只允许快进，回退请按下文的恢复流程操作。 |
+| `v0.4.0` 等固定标签 | 选择该标签指向的提交。升级只允许快进，回退请按下文的恢复流程操作。 |
 | `main` 或其他分支 | 使用该分支的最新提交，可能包含尚未发布的改动。每次调用时都要指定。 |
 
 更新菜单从选定提交读取升级脚本和配套文件，随后构建同一提交。旧版安装器仅支持直接拉取当前分支时，重装会提示改选“Update”。`SKIP_PULL=1` 可在本地重建当前检出内容。压缩包安装可用 `SOURCE_DIR` 指向解包目录。
@@ -239,9 +239,26 @@ Git 安装在菜单和 `deploy/upgrade.sh` 中使用同一套版本选择。下�
 
 ### 从 0.3.0 升级到 0.4.0
 
-1. 先做完整备份，另行保管当时的 `ENCRYPTION_KEY`。四个增量迁移分别为 `ai_messages` 增加可空的 `generationExpiresAt`，为 `traffic_snapshots`、`notifications` 和 `alert_incidents` 建立索引。大表建索引会阻塞写入，请为维护窗口和磁盘空间留余量。
+1. 先做完整备份，另行保管当时的 `ENCRYPTION_KEY`。大表建索引会阻塞写入，请为维护窗口和磁盘空间留余量。
 2. Linux 使用上面的升级脚本。Windows 在目标版本目录以管理员身份运行 `.\deploy\windows\install.ps1`。Compose 在目标版本目录运行 `docker compose up -d --build app`，保留 `RUN_MIGRATIONS_ON_START=true`。手动管理数据库时，在已安装依赖、生成 Prisma Client 并加载目标环境的新版本目录执行 `node scripts/release-migrate.mjs --pre-migrate-backup --seed`。
-3. 登录后在设置中核对版本和构建提交（如有），检查 Worker 心跳、任务中心和备份演练报告。换回旧程序会保留已执行的迁移。需要回退数据库时，停服并用升级前的版本恢复配套快照。
+3. 登录后在设置中核对版本和构建提交（如有），检查 Worker 心跳、令牌审批模式、任务中心和备份演练报告。换回旧程序会保留已执行的迁移。需要回退数据库时，停服并用升级前的版本恢复配套快照。
+
+若已安装 0.4.0 的早期开发构建，旧脚本可能看到相同的版本号就结束。正式标签发布后，可在安装目录运行 `sudo UPGRADE_REF=v0.4.0 bash deploy/upgrade.sh`，也可通过最新的生命周期菜单更新。
+
+本次从 0.3.0 起共有十项增量迁移。已在开发构建上执行的迁移会由 Prisma 跳过。
+
+| 迁移目录 | 升级影响 |
+| --- | --- |
+| `20261226010000_renewable_chat_generations` | 为 `ai_messages` 增加可空的生成租约到期时间 `generationExpiresAt`。 |
+| `20261226053000_traffic_snapshot_retention` | 为 `traffic_snapshots.sampledAt` 建索引，加快过期采样清理。 |
+| `20261226062000_unread_notice_settlement` | 为 `notifications` 中待处理和已解决的未读通知建部分索引。 |
+| `20261226222400_server_activity_incidents` | 为 `alert_incidents` 建立按服务器、时间和 ID 查询的索引。 |
+| `20261228025700_api_token_command_approval` | 新增 `ApiTokenApprovalMode` 和 `api_tokens.approvalMode`。已有令牌默认采用高风险审批 `high_risk`。 |
+| `20261231131000_share_transfer_bytes` | 新增 `share_access_logs.bytesSent`。历史记录的传输字节数为空。 |
+| `20261231131500_scheduled_backup_drills` | 新增 `backup_schedules.drillAfterBackup`，已有计划默认关闭备份后演练。 |
+| `20261231133200_daily_resource_summary` | 为 `server_uptime_snapshots` 增加 CPU 日均值与峰值、内存和磁盘峰值。历史日期的新增指标为空。 |
+| `20261231140000_deployment_dispatch_fingerprint` | 新增可空的 `deployment_runs.dispatchFingerprint`，用于在重试时核对原始部署参数。 |
+| `20261231140100_metric_observation_time` | 新增可空的 `metric_snapshots.observedAt`，区分指标的实际观测时间和入库时间。 |
 
 ### 统一发布迁移（`scripts/release-migrate.mjs`）
 

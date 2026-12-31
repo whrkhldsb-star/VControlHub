@@ -22,10 +22,10 @@ npm -v
 
 ## 2. 获取代码与安装依赖
 
-自动选择最新正式版可使用[一行生命周期菜单](../deploy/README.md#快速部署)。手工部署时先选定一个已发布的标签，下例以 `v0.3.0` 为例。
+自动选择最新正式版可使用[一行生命周期菜单](../deploy/README.md#快速部署)。手工部署时先选定一个已发布的标签，下例以 `v0.4.0` 为例。
 
 ```bash
-git clone --branch v0.3.0 https://github.com/whrkhldsb-star/VControlHub.git /opt/VControlHub
+git clone --branch v0.4.0 https://github.com/whrkhldsb-star/VControlHub.git /opt/VControlHub
 cd /opt/VControlHub
 npm ci
 ```
