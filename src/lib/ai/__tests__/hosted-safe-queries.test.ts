@@ -204,6 +204,16 @@ describe("executeServerlessQuery", () => {
   });
 
   describe("query_traffic", () => {
+    it.each([["today", "2026-08-02T16:00:00Z"], ["24h", "2026-08-02T04:00:00Z"]])("starts %s at the requested boundary", async (period, start) => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        const now = new Date("2026-08-03T04:00:00Z");
+        vi.setSystemTime(now);
+        await call("query_traffic", { period });
+        expect(mocks.trafficAggregate.mock.calls[0]![0].where.sampledAt).toEqual({ gte: new Date(start), lte: now });
+      } finally { vi.useRealTimers(); }
+    });
+
     it("restricts snapshots to servers visible under the strict server filter", async () => {
       await call("query_traffic");
       // The same filter for the average and for the latest sample.

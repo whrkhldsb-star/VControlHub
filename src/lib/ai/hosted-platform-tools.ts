@@ -88,7 +88,7 @@ export const PLATFORM_RECORD_TOOLS: HostedTool[] = [
     parameters: {
       type: "object",
       properties: {
-        period: { type: "string", description: "Query period: today/7d/30d, default today" },
+        period: { type: "string", description: "Calendar days in the platform time zone: today (default), 7d or 30d. Use 24h for the last 24 hours." },
       },
       required: [],
     },

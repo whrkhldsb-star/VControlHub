@@ -5,6 +5,7 @@
  */
 
 import { Prisma, type CommandTemplate } from "@prisma/client";
+import { shiftAppTimeZoneDay } from "@/lib/datetime/time-zone";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import type { KnowledgeBudget } from "./knowledge";
 import type { SessionPayload } from "@/lib/auth/session";
@@ -25,17 +26,16 @@ function scopeRequired(locale: Locale) {
   return { success: false as const, data: null, error: t("backend.team.activeTeamRequired", locale) };
 }
 
-function periodToSince(periodRaw: unknown): { since: Date; period: string } {
+function periodToSince(periodRaw: unknown, now: Date): { since: Date; period: string } {
   const period = typeof periodRaw === "string" ? periodRaw.trim().toLowerCase() : "today";
-  const now = Date.now();
+  if (period === "24h") return { since: new Date(now.getTime() - 86_400_000), period };
   if (period === "7d" || period === "7days" || period === "week") {
-    return { since: new Date(now - 7 * 24 * 3600_000), period: "7d" };
+    return { since: shiftAppTimeZoneDay(now, -6), period: "7d" };
   }
   if (period === "30d" || period === "30days" || period === "month") {
-    return { since: new Date(now - 30 * 24 * 3600_000), period: "30d" };
+    return { since: shiftAppTimeZoneDay(now, -29), period: "30d" };
   }
-  // today (default): last 24h of samples
-  return { since: new Date(now - 24 * 3600_000), period: "today" };
+  return { since: shiftAppTimeZoneDay(now, 0), period: "today" };
 }
 
 async function searchHostedKnowledge(
@@ -169,10 +169,11 @@ export async function executeServerlessQuery(
 
   if (action.actionType === "query_traffic") {
     if (!scope) return scopeRequired(locale);
-    const { since, period } = periodToSince(action.params.period);
+    const asOf = new Date();
+    const { since, period } = periodToSince(action.params.period, asOf);
     const serverPredicate = { server: serverTeamWhere(scope) };
     const where = {
-      sampledAt: { gte: since },
+      sampledAt: { gte: since, lte: asOf },
       ...(seesAllCustomers(scope)
         ? { OR: [{ serverId: null }, serverPredicate] }
         : serverPredicate),
