@@ -1,7 +1,8 @@
 import { ButtonLink } from "@/components/action-button";
 import { Badge, Notice } from "@/components/ui-primitives";
 import { Disclosure } from "@/components/ui/disclosure";
-import { offsiteHistory } from "@/lib/backup/service";
+import type { TeamSession } from "@/lib/auth/team-scope";
+import { formatBackupSize, offsiteHistory } from "@/lib/backup/service";
 import { APP_TIME_ZONE, formatDateTime } from "@/lib/datetime/format";
 import { wallClockInAppTimeZone } from "@/lib/datetime/time-zone";
 import type { Locale, TFn } from "@/lib/i18n/core";
@@ -19,12 +20,12 @@ function nextPushWindow(hour: number) {
   return wallClockInAppTimeZone(next).hour === hour ? next : computeNextRun(cron, next);
 }
 
-export async function loadOffsitePanel() {
+export async function loadOffsitePanel(session: TeamSession) {
   try {
     const config = await loadOffsiteConfig();
     if (!config) return null;
     const nextPush = config.enabled ? nextPushWindow(config.dailyWindowHour) : null;
-    return { config, nextPush, ...await offsiteHistory(config) };
+    return { config, nextPush, ...await offsiteHistory(config, session) };
   } catch (error) {
     logger.warn("Failed to load offsite backup settings or history", error);
     return null;
@@ -63,6 +64,11 @@ export function OffsitePanel({ t, locale, state, canManageSettings, failures }: 
           <p>{t("backupsPage.offsite.retention", { days: config.retentionDays })}</p>
           {state.nextPush && <p>{t("backupsPage.offsite.nextPush", { time: formatDateTime(state.nextPush, locale) })}</p>}
           <p>{t("backupsPage.offsite.verified", { time: formatDateTime(state.verifiedAt, locale, t("backupsPage.overview.latestNone")) })}</p>
+          {state.usage && <>
+            <p>{t("backupsPage.offsite.usage", { count: state.usage.copies, size: formatBackupSize(state.usage.bytes) })}</p>
+            <p>{state.usage.projectedBytes === null ? t("backupsPage.offsite.noEstimate")
+              : t("backupsPage.offsite.estimate", { days: state.usage.sampleDays, retention: config.retentionDays, size: formatBackupSize(state.usage.projectedBytes) })}</p>
+          </>}
           {failures > 0 && <p className="text-[var(--danger)]">{t("backupsPage.failure.offsite.label")} · {t("backupsPage.failures.itemCount", { count: failures })}</p>}
         </div>
       ) : <Notice tone="danger" compact>{t("backupsPage.offsite.loadFailed")}</Notice>}

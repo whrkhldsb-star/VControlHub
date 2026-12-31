@@ -2,10 +2,12 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 
 import { auditUserAction } from "@/lib/auth/audit-log";
+import type { TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { publicOffsiteEndpoint } from "@/lib/settings/bindings";
 import type { OffsiteConfig } from "@/lib/settings/offsite-schema";
 import { latestVerifiedOffsiteCopy } from "./offsite-retention";
+import { offsiteUsage } from "./offsite-usage";
 import { offsiteProblems, type OffsiteTest } from "./offsite-status";
 import { platformOffsiteDestination } from "./service-types";
 
@@ -26,19 +28,21 @@ export async function recordOffsiteTest(userId: string, target: string, result: 
   await auditUserAction(userId, action, { target, ...result }, result.kind === "ok" ? "INFO" : "WARNING", null);
 }
 
-export async function offsiteHistory(config: OffsiteConfig) {
+export async function offsiteHistory(config: OffsiteConfig, session?: TeamSession) {
   const endpoint = publicOffsiteEndpoint(config.endpoint);
-  const [audit, verifiedAt] = await Promise.all([
+  const configured = endpoint && config.bucket && config.pathPrefix;
+  const [audit, verifiedAt, usage] = await Promise.all([
     prisma.auditLog.findFirst({
       where: { action, teamId: null, detail: { path: ["target"], equals: offsiteTestTarget(config) } },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       select: { createdAt: true, detail: true },
     }),
-    endpoint && config.bucket && config.pathPrefix
+    configured
       ? latestVerifiedOffsiteCopy(platformOffsiteDestination(config), config.pathPrefix)
       : null,
+    configured && session ? offsiteUsage(session, config) : null,
   ]);
   const parsed = testResult.safeParse(audit?.detail);
   const lastTest: OffsiteTest | null = audit && parsed.success ? { ...parsed.data, time: audit.createdAt.toISOString() } : null;
-  return { endpoint, verifiedAt, lastTest };
+  return { endpoint, verifiedAt, lastTest, usage };
 }

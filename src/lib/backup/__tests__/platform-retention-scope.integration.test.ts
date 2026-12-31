@@ -107,6 +107,39 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("platform ba
     }
   });
 
+  it("projects only matching platform and server receipts over complete days including gaps", async () => {
+    const { offsiteUsage } = await import("../offsite-usage");
+    const { offsiteDestination } = await import("@/lib/offsite");
+    const { platformOffsiteDestination } = await import("../service-types");
+    const { PLATFORM_RECEIPT_PREFIX } = await import("@/lib/settings/internal-keys");
+    const { parseConfigFromMap } = await import("@/lib/settings/offsite-schema");
+    const config = parseConfigFromMap({ "offsite.endpoint": "https://example.invalid", "offsite.bucket": prefix, "offsite.pathPrefix": prefix, "offsite.retentionDays": "30" });
+    const selected = { userId: prefix, currentTeamId: prefix, roles: ["admin" as const] };
+    const id = prefix + "-usage";
+    const key = PLATFORM_RECEIPT_PREFIX + id;
+    const now = new Date("2026-04-30T10:00:00Z");
+    const uploadedAt = new Date("2026-04-27T10:00:00Z");
+    const receipt = { destination: platformOffsiteDestination(config), key: prefix + "/backup", type: "FULL", uploadedAt, versionId: "v1" };
+    try {
+      await prisma.server.createMany({ data: [prefix, null].map((teamId, i) => ({ id: id + i, name: id + i, host: "vps.test", username: "root", teamId })) });
+      await prisma.setting.create({ data: { key, value: JSON.stringify(receipt) } });
+      await prisma.backupRecord.create({ data: { id, type: "FULL", status: "COMPLETED", filePath: "backups/" + id,
+        offsiteKey: receipt.key, offsiteSize: "100", offsiteUploadedAt: uploadedAt } });
+      expect(await offsiteUsage(selected, config, now)).toMatchObject({ copies: 1, bytes: "100", projectedBytes: null });
+      await prisma.vpsBackupRecord.createMany({ data: [1, 0, 5, 6].map((day, i) => ({
+        serverId: id + Number(i === 2), backupType: "full", status: "COMPLETED",
+        offsiteKey: (i === 3 ? prefix + "-old" : prefix) + "/vps-" + day, offsiteSize: "200",
+        offsiteDestination: offsiteDestination(config), offsiteUploadedAt: new Date(now.getTime() - day * 86_400_000),
+      })) });
+      expect(await offsiteUsage(selected, config, now)).toEqual({ copies: 3, bytes: "500", sampleDays: 3, projectedBytes: "3000" });
+      expect(await offsiteUsage(selected, { ...config, bucket: "other" }, now)).toEqual({ copies: 0, bytes: "0", sampleDays: 0, projectedBytes: null });
+    } finally {
+      await prisma.setting.deleteMany({ where: { key } });
+      await prisma.backupRecord.deleteMany({ where: { id } });
+      await prisma.server.deleteMany({ where: { id: { in: [id + "0", id + "1"] } } });
+    }
+  });
+
   it("aggregates more than 500 records across pages, separates inventory, and matches manual cleanup", async () => {
     const { getBackupPolicySummary } = await import("../policy-summary");
     const { pruneOldBackupRecordsNow } = await import("../service-runtime");

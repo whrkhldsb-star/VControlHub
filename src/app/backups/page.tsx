@@ -150,7 +150,7 @@ export default async function BackupsPage({ searchParams }: { searchParams?: Pro
   const [records, completed, offsiteState, coverageState, headline] = await Promise.all([
     listBackupRecords(session, pageSize + 1, (page - 1) * pageSize),
     canCreate ? listCompletedBackupOptions(session) : null,
-    canCreate ? loadOffsitePanel() : null,
+    canCreate ? loadOffsitePanel(session) : null,
     getLocalStorageBackupCoverage()
       .then((value) => ({ value, failed: false }))
       .catch((error): { value: LocalStorageBackupCoverage; failed: boolean } => {
