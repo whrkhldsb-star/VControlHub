@@ -1,5 +1,32 @@
-import { Eye } from "@/components/icons";
+import { ArrowLeft, Eye } from "@/components/icons";
+import { t, type Locale } from "@/lib/i18n/translations";
 import type { SharePreviewKind } from "@/lib/share-link/preview";
+
+export function isPlayable(kind: SharePreviewKind | null): kind is "audio" | "video" {
+  return kind === "audio" || kind === "video";
+}
+
+/** A sandboxed media document loses the unlock and view cookies on its range requests. Keep the player on the share origin. */
+export function SharePlayer({ name, kind, href, back, locale }: {
+  name: string;
+  kind: "audio" | "video";
+  href: string;
+  back: string;
+  locale: Locale;
+}) {
+  return (
+    <div className="grid min-h-screen place-items-center bg-[var(--page-bg)] px-4 py-12 text-[var(--text-primary)]">
+      <div className="w-full min-w-0 max-w-3xl space-y-4">
+        <a href={back} className="inline-flex items-center gap-2 text-sm text-[var(--accent)]">
+          <ArrowLeft aria-hidden="true" className="h-4 w-4" />
+          {t("sharePage.backToShare", locale)}
+        </a>
+        <h1 className="ui-title-page break-all">{name}</h1>
+        <SharePreview href={href} name={name} kind={kind} locale={locale} />
+      </div>
+    </div>
+  );
+}
 
 /**
  * The file of a link, shown in the page: of a preview-only one whatever the browser can show, of one that may be
@@ -11,13 +38,13 @@ export function SharePreview({
   href,
   name,
   kind,
-  openLabel,
+  locale,
   className,
 }: {
   href: string;
   name: string;
   kind: SharePreviewKind;
-  openLabel: string;
+  locale: Locale;
   className?: string;
 }) {
   if (kind === "image") {
@@ -30,13 +57,13 @@ export function SharePreview({
   }
   if (kind === "video") {
     return (
-      <video src={href} controls controlsList="nodownload" preload="metadata" className={`max-h-[70vh] w-full rounded-lg bg-black sm:max-h-[50vh] ${className ?? ""}`}>
+      <video src={href} aria-label={name} controls controlsList="nodownload" playsInline preload="metadata" className={`max-h-[70vh] w-full rounded-lg bg-black sm:max-h-[50vh] ${className ?? ""}`}>
         <track kind="captions" />
       </video>
     );
   }
   if (kind === "audio") {
-    return <audio src={href} controls controlsList="nodownload" preload="metadata" className={`w-full ${className ?? ""}`} />;
+    return <audio src={href} aria-label={name} controls controlsList="nodownload" preload="metadata" className={`w-full ${className ?? ""}`} />;
   }
   return (
     <a
@@ -49,7 +76,7 @@ export function SharePreview({
       className={`flex items-center justify-center gap-2 ${className ?? ""}`}
     >
       <Eye aria-hidden="true" className="h-4 w-4" />
-      {openLabel}
+      {t("sharePage.openPreview", locale)}
     </a>
   );
 }

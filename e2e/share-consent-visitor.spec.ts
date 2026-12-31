@@ -3,6 +3,49 @@ import path from "node:path";
 import { test, expect, prisma, csrf, switchCustomer, responseFor } from "./helpers/local-journey";
 
 test.use({ trace: "off", screenshot: "off" });
+
+function silentWav() {
+  // One second of mono 16-bit PCM at 8 kHz.
+  const samples = 8000, bytes = samples * 2;
+  const wav = Buffer.alloc(44 + bytes);
+  wav.write("RIFF", 0);
+  wav.writeUInt32LE(wav.length - 8, 4);
+  wav.write("WAVEfmt ", 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(samples, 24);
+  wav.writeUInt32LE(bytes, 28);
+  wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write("data", 36);
+  wav.writeUInt32LE(bytes, 40);
+  return wav;
+}
+
+test("opening shared audio plays in a new tab with the same download allowance", async ({ lab }) => {
+  const team = await lab.team("audio");
+  const owner = await lab.context(await lab.actor(team, "admin"));
+  const node = await lab.storage(team);
+  await writeFile(path.join(node.root, "silence.wav"), silentWav());
+  const created = await owner.request.post("/api/share-links", {
+    headers: await csrf(owner), data: { storageNodeId: node.id, path: "silence.wav", entryType: "FILE", maxDownloads: 1 },
+  });
+  expect(created.status()).toBe(201);
+  const { share, token } = await created.json();
+  const landing = await lab.page(await lab.context(), `/share/${token}`);
+  await expect(landing.locator("audio")).toHaveCount(0);
+  const opened = landing.waitForEvent("popup");
+  await landing.getByRole("link", { name: /打开文件|Open file/i }).click();
+  const player = await opened;
+  const audio = player.locator("audio[controls]");
+  await expect(audio).toHaveJSProperty("duration", 1);
+  await audio.evaluate(element => (element as HTMLAudioElement).play());
+  await player.reload();
+  await expect(audio).toHaveJSProperty("duration", 1);
+  expect((await prisma.shareLink.findUniqueOrThrow({ where: { id: share.id } })).accessCount).toBe(1);
+});
+
 test("anonymous share bytes, expiry and revoke; dirty edit and revision-bound All purge", async ({ lab }) => {
   const a = await lab.team("share-a"), b = await lab.team("share-b");
   const ctx = await lab.context(await lab.actor(a, "admin")), headers = await csrf(ctx);

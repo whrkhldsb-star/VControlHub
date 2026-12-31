@@ -10,12 +10,12 @@ import { getShareDownloadTicketCookieName, getShareViewPassCookieName, readShare
 import { shareDownloadLimitReached } from "@/lib/share-link/download-accounting";
 import { sharePreviewKind } from "@/lib/share-link/preview";
 import { SharePasswordGate } from "./share-password-gate";
-import { SharePreview } from "./share-preview";
+import { isPlayable, SharePlayer, SharePreview } from "./share-preview";
 import { ShareDownloadLink } from "./share-download-link";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { checkRateLimitAsync, getClientIp, rateLimitIpKey } from "@/lib/rate-limit";
 import { Notice } from "@/components/ui-primitives";
-import { ShareDirectory } from "./share-directory";
+import { findDirectoryMedia, ShareDirectory } from "./share-directory";
 
 export const dynamic = "force-dynamic";
 
@@ -110,13 +110,25 @@ export default async function SharePage({
   // What a preview-only file link can show: it used to show nothing but "downloads are disabled".
   const sharedFileName = share ? (share.path ?? "").split("/").filter(Boolean).pop() || share.name || "" : "";
   const filePreviewKind = share && share.entryType !== "DIRECTORY" ? sharePreviewKind(sharedFileName) : null;
+  const shareUrl = `/share/${encodeURIComponent(token)}`;
+  const inlineUrl = `/api/share/${encodeURIComponent(token)}?inline=1`;
+  const play = typeof query?.play === "string" ? query.play : "";
+  if (share && !errorMessage && !share.locked && play) {
+    if (share.entryType === "DIRECTORY") {
+      const media = findDirectoryMedia({ token, root: share.path, folder, after, files, play });
+      if (media) return <SharePlayer {...media} locale={locale} />;
+    } else if (play === "1" && isPlayable(filePreviewKind)) {
+      return <SharePlayer name={share.name || sharedFileName} kind={filePreviewKind} href={inlineUrl} back={shareUrl} locale={locale} />;
+    }
+  }
   // A picture, a video or a sound is shown here as well when it may be downloaded. Under a download limit it waits for
   // a press: looking at the file counts as one.
-  const shownHere = !isPreviewOnly && share && !share.locked && share.maxDownloads == null && (filePreviewKind === "image" || filePreviewKind === "video" || filePreviewKind === "audio");
+  const shownHere = !isPreviewOnly && share && !share.locked && share.maxDownloads == null && (filePreviewKind === "image" || isPlayable(filePreviewKind));
   // `locked` is true until this visitor holds a valid ticket; `hasPassword`
   // stays true after the password was given, so it must not keep the gate up.
   const isLocked = Boolean(share?.locked);
   const guarded = Boolean(share && (share.hasPassword || (!share.locked && share.maxDownloads != null)));
+  const unlockPage = Boolean(play) || share?.entryType === "DIRECTORY";
 
   return (
     <div className="min-h-screen bg-[var(--page-bg)] px-4 py-12 text-[var(--text-primary)] sm:py-16">
@@ -152,12 +164,12 @@ export default async function SharePage({
               <SharePasswordGate
                 token={token}
                 entryType={share.entryType}
-                // For a folder the password opens the list of its files, and nothing is downloaded yet.
-                label={t(share.entryType === "DIRECTORY" ? "sharePage.passwordRequiredFolder" : "sharePage.passwordRequired", locale)}
+                resumePlayback={Boolean(play)}
+                label={t(play ? "sharePage.passwordRequiredPlayback" : unlockPage ? "sharePage.passwordRequiredFolder" : "sharePage.passwordRequired", locale)}
                 placeholder="••••••"
-                submitLabel={t(share.entryType === "DIRECTORY" ? "sharePage.unlock" : "sharePage.downloadFile", locale)}
-                failedLabel={t(share.entryType === "DIRECTORY" ? "sharePage.unlockFailed" : "sharePage.downloadFailed", locale)}
-                failedStatusTemplate={t(share.entryType === "DIRECTORY" ? "sharePage.unlockFailedStatus" : "sharePage.downloadFailedStatus", locale, { status: "{status}" })}
+                submitLabel={t(unlockPage ? "sharePage.unlock" : "sharePage.downloadFile", locale)}
+                failedLabel={t(unlockPage ? "sharePage.unlockFailed" : "sharePage.downloadFailed", locale)}
+                failedStatusTemplate={t(unlockPage ? "sharePage.unlockFailedStatus" : "sharePage.downloadFailedStatus", locale, { status: "{status}" })}
                 networkLabel={t("common.networkError", locale)}
               />
             )}
@@ -200,10 +212,10 @@ export default async function SharePage({
                 filePreviewKind ? (
                   <div className="space-y-3">
                     <SharePreview
-                      href={`/api/share/${encodeURIComponent(token)}?inline=1`}
+                      href={inlineUrl}
                       name={sharedFileName}
                       kind={filePreviewKind}
-                      openLabel={t("sharePage.openPreview", locale)}
+                      locale={locale}
                     />
                     <p className="text-center text-xs text-[var(--text-muted)]">{t("sharePage.previewOnlyFile", locale)}</p>
                   </div>
@@ -217,13 +229,13 @@ export default async function SharePage({
                   {shownHere && filePreviewKind ? (
                     <SharePreview
                       className="sm:col-span-2"
-                      href={`/api/share/${encodeURIComponent(token)}?inline=1`}
+                      href={inlineUrl}
                       name={sharedFileName}
                       kind={filePreviewKind}
-                      openLabel={t("sharePage.openPreview", locale)}
+                      locale={locale}
                     />
                   ) : null}
-                  <a href={`/api/share/${encodeURIComponent(token)}?inline=1`} target="_blank" rel="noreferrer" data-action-button data-size="lg" data-variant="primary" className="flex items-center justify-center gap-2">
+                  <a href={isPlayable(filePreviewKind) ? shareUrl + "?play=1" : inlineUrl} target="_blank" rel="noreferrer" data-action-button data-size="lg" data-variant="primary" className="flex items-center justify-center gap-2">
                     <LinkIcon aria-hidden="true" className="h-4 w-4" />
                     {t("sharePage.openFile", locale)}
                   </a>
@@ -241,7 +253,7 @@ export default async function SharePage({
                 locale={locale}
                 root={share.path}
                 folder={folder}
-                hasCursor={Boolean(after)}
+                after={after}
                 files={files}
                 previewOnly={isPreviewOnly}
                 guarded={guarded}

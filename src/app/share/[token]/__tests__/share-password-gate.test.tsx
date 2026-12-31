@@ -42,6 +42,18 @@ describe("SharePasswordGate", () => {
     expect(assign).toHaveBeenCalledWith(entryType ? "/share/share-token-12345" : "/api/share/share-token-12345");
   });
 
+  it("returns to the selected player when the unlock was renewed there", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true }));
+    const reload = vi.fn();
+    Object.defineProperty(window, "location", { value: { reload }, writable: true });
+    render(<SharePasswordGate token="share-token-12345" resumePlayback label="密码" placeholder="••••••"
+      submitLabel="解锁" failedLabel="解锁失败" failedStatusTemplate="解锁失败（{status}）" />);
+    await user.type(screen.getByLabelText("密码"), "password");
+    await user.click(screen.getByRole("button", { name: "解锁" }));
+    expect(reload).toHaveBeenCalledOnce();
+  });
+
   it("renders the localized failure fallback when the API rejects without a message", async () => {
     const user = userEvent.setup();
     const fetchMock = vi.fn().mockResolvedValue({ ok: false, status: 429, json: () => Promise.resolve({}) });

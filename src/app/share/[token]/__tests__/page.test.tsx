@@ -64,6 +64,7 @@ const directoryShare = {
 describe("share page", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.readShareViewPass.mockReturnValue(null);
     mocks.requestHeaders = { "x-forwarded-for": "203.0.113.9" };
     mocks.listShareDirectoryFiles.mockResolvedValue([
       { id: "f-1", name: "a.jpg", relativePath: "team/photos/a.jpg", size: BigInt(10), mimeType: "image/jpeg", updatedAt: new Date("2026-10-18T00:00:00Z") },
@@ -101,6 +102,75 @@ describe("share page", () => {
       expect(screen.queryByRole("img")).toBeNull();
       other.unmount();
     }
+  });
+
+  it("opens audio in a same-origin player and waits for a click under a download limit", async () => {
+    const params = Promise.resolve({ token: "tok" });
+    const file = { ...directoryShare, entryType: "FILE", locked: false, name: "Talk", path: "private/talk.mp3", accessCount: 0 };
+    mocks.peekShareToken.mockResolvedValue({ ...file, maxDownloads: null });
+    const initial = render(await SharePage({ params }));
+    expect(document.querySelector("audio")).toHaveAttribute("src", "/api/share/tok?inline=1");
+    expect(screen.getByRole("link", { name: "打开文件" })).toHaveAttribute("href", "/share/tok?play=1");
+    initial.unmount();
+
+    mocks.peekShareToken.mockResolvedValue({ ...file, maxDownloads: 1 });
+    const limited = render(await SharePage({ params }));
+    expect(document.querySelector("audio, video")).toBeNull();
+    expect(screen.getByRole("link", { name: "打开文件" })).toHaveAttribute("href", "/share/tok?play=1");
+    limited.unmount();
+
+    render(await SharePage({ params, searchParams: Promise.resolve({ play: "1" }) }));
+    expect(document.querySelector("audio[controls]")).toHaveAttribute("src", "/api/share/tok?inline=1");
+    expect(document.querySelector("video")).toBeNull();
+    expect(screen.getByRole("link", { name: "返回分享页" })).toHaveAttribute("href", "/share/tok");
+    expect(document.body.innerHTML).not.toContain("private/");
+  });
+
+  it("keeps playback behind the password gate when the unlock expires", async () => {
+    mocks.peekShareToken.mockResolvedValue({ ...directoryShare, entryType: "FILE", locked: true, name: "talk.mp3", path: "" });
+    render(await SharePage({ params: Promise.resolve({ token: "tok" }), searchParams: Promise.resolve({ play: "1" }) }));
+    expect(screen.getByTestId("password-gate").dataset.submit).toBe("解锁");
+    expect(document.querySelector("audio, video")).toBeNull();
+  });
+
+  it("plays only visible folder media and preserves the folder and cursor in both directions", async () => {
+    const params = Promise.resolve({ token: "tok" });
+    const query = { folder: "day 1", after: "cursor" };
+    const name = "a&b.mp4", child = query.folder + "/" + name;
+    mocks.peekShareToken.mockResolvedValue({ ...directoryShare, locked: false, permissionLevel: "preview" });
+    mocks.listShareDirectoryFiles.mockResolvedValue([{ id: "clip", name, entryType: "FILE", relativePath: "team/photos/" + child, size: BigInt(10) }]);
+    const folder = render(await SharePage({ params, searchParams: Promise.resolve(query) }));
+    expect(screen.getByRole("link", { name: "查看" })).toHaveAttribute("href", "/share/tok?folder=day+1&after=cursor&play=day+1%2Fa%26b.mp4");
+    folder.unmount();
+
+    const tab = render(await SharePage({ params, searchParams: Promise.resolve({ ...query, play: child }) }));
+    expect(document.querySelector("video[controls]")).toHaveAttribute("src", "/api/share/tok/files?file=day%201%2Fa%26b.mp4&inline=1");
+    expect(screen.getByRole("link", { name: "返回分享页" })).toHaveAttribute("href", "/share/tok?folder=day+1&after=cursor");
+    expect(document.querySelector("a[download]")).toBeNull();
+    expect(document.body.innerHTML).not.toMatch(/team(?:\/|%2F)photos/i);
+    tab.unmount();
+
+    render(await SharePage({ params, searchParams: Promise.resolve({ ...query, play: "other.mp3" }) }));
+    expect(document.querySelector("audio, video")).toBeNull();
+  });
+
+  it.each(["", "TEAM/PHOTOS/"])("reopens only counted media in a spent folder rooted at '%s'", async path => {
+    const params = Promise.resolve({ token: "tok" });
+    const prefix = path.toLowerCase();
+    mocks.peekShareToken.mockResolvedValue({ ...directoryShare, path, locked: false, maxDownloads: 1, accessCount: 1 });
+    mocks.listShareDirectoryFiles.mockResolvedValue(["a.wav", "b.wav"].map(name => ({
+      id: name, name, entryType: "FILE", relativePath: prefix + name, size: BigInt(10),
+    })));
+    mocks.readShareViewPass.mockReturnValue({
+      shareId: "share-1", paths: ["a"], covers: (_id: string, target: string) => target === prefix + "a.wav",
+    });
+    const tab = render(await SharePage({ params, searchParams: Promise.resolve({ play: "a.wav" }) }));
+    expect(document.querySelector("audio")).toHaveAttribute("src", "/api/share/tok/files?file=a.wav&inline=1");
+    tab.unmount();
+    render(await SharePage({ params, searchParams: Promise.resolve({ play: "b.wav" }) }));
+    expect(document.querySelector("audio")).toBeNull();
+    expect(screen.getByRole("link", { name: "打开文件" })).toHaveAttribute("href", "/share/tok?play=a.wav");
+    expect(screen.queryByText("b.wav")).toBeNull();
   });
 
   it("limits a spent folder to the child this browser already opened", async () => {

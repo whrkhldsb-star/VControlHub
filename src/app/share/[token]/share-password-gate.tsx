@@ -19,6 +19,7 @@ interface SharePasswordGateProps {
   failedStatusTemplate: string;
   /** DIRECTORY shares need archive=1 (or a child path) after password auth. */
   entryType?: string;
+  resumePlayback?: boolean;
 }
 
 /**
@@ -32,7 +33,7 @@ interface SharePasswordGateProps {
  * user-visible fallback string arrives translated from the server page (which
  * owns t() + locale) — no English fallbacks live here.
  */
-export function SharePasswordGate({ token, label, placeholder, submitLabel, failedLabel, networkLabel, failedStatusTemplate, entryType }: SharePasswordGateProps) {
+export function SharePasswordGate({ token, label, placeholder, submitLabel, failedLabel, networkLabel, failedStatusTemplate, entryType, resumePlayback }: SharePasswordGateProps) {
   const [pw, setPw] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -59,7 +60,8 @@ export function SharePasswordGate({ token, label, placeholder, submitLabel, fail
         setError(body.message || body.error || failedStatusTemplate.replace("{status}", String(res.status)));
         return;
       }
-      window.location.assign(entryType === "DIRECTORY" ? `/share/${encodeURIComponent(token)}` : url);
+      if (resumePlayback) window.location.reload();
+      else window.location.assign(entryType === "DIRECTORY" ? `/share/${encodeURIComponent(token)}` : url);
     } catch (err) {
       // No answer at all: fetch throws a TypeError whose message is the browser's own English ("Failed to
       // fetch", "Load failed"), which is not for a visitor to read.

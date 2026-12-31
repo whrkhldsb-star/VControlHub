@@ -7,34 +7,59 @@ import { t, type Locale } from "@/lib/i18n/translations";
 import { sharePreviewKind } from "@/lib/share-link/preview";
 import { SHARE_DIRECTORY_LIST_LIMIT, type listShareDirectoryFiles } from "@/lib/share-link/service";
 import { ShareDownloadLink } from "./share-download-link";
+import { isPlayable } from "./share-preview";
 
 type Props = {
   token: string;
   locale: Locale;
   root: string;
   folder: string;
-  hasCursor: boolean;
+  after?: string;
   files: Awaited<ReturnType<typeof listShareDirectoryFiles>>;
   previewOnly: boolean;
   guarded: boolean;
   canArchive: boolean;
 };
 
-function folderHref(token: string, folder: string, after?: string) {
+function folderHref(token: string, folder: string, after?: string, play?: string) {
   const params = new URLSearchParams();
   if (folder) params.set("folder", folder);
   if (after) params.set("after", after);
+  if (play) params.set("play", play);
   return `/share/${encodeURIComponent(token)}${params.size ? "?" + params : ""}`;
 }
 
-function FileActions({ token, locale, previewOnly, guarded, child, name }:
-  Pick<Props, "token" | "locale" | "previewOnly" | "guarded"> & { child: string; name: string }) {
-  if (previewOnly && !sharePreviewKind(name)) return null;
-  const href = `/api/share/${encodeURIComponent(token)}/files?file=${encodeURIComponent(child)}`;
+function childHref(token: string, child: string) {
+  return `/api/share/${encodeURIComponent(token)}/files?file=${encodeURIComponent(child)}`;
+}
+
+/** Compare by depth so the share root can be empty or have a different spelling on a case-insensitive node. */
+function shareRelativePath(root: string, path: string) {
+  const rootDepth = root.split("/").filter(Boolean).length;
+  return path.split("/").slice(rootDepth).join("/");
+}
+
+/** Resolve playback only from the current listing, which may be limited to files covered by a view pass. */
+export function findDirectoryMedia({ token, root, folder, after, files, play }:
+  Pick<Props, "token" | "root" | "folder" | "after" | "files"> & { play: string }) {
+  const file = files.slice(0, SHARE_DIRECTORY_LIST_LIMIT).find(entry =>
+    entry.entryType === "FILE" && shareRelativePath(root, entry.relativePath) === play);
+  if (!file) return null;
+  const kind = sharePreviewKind(file.name);
+  if (!isPlayable(kind)) return null;
+  return { name: file.name, kind, href: childHref(token, play) + "&inline=1", back: folderHref(token, folder, after) };
+}
+
+function FileActions({ token, locale, previewOnly, guarded, child, name, folder, after }:
+  Pick<Props, "token" | "locale" | "previewOnly" | "guarded" | "folder" | "after"> & { child: string; name: string }) {
+  const kind = sharePreviewKind(name);
+  if (previewOnly && !kind) return null;
+  const href = childHref(token, child);
+  const open = isPlayable(kind) ? folderHref(token, folder, after, child) : href + "&inline=1";
   const Icon = previewOnly ? Eye : LinkIcon;
   return (
     <div className="flex shrink-0 gap-2">
-      <a href={href + "&inline=1"} target="_blank" rel="noreferrer" data-action-button data-size="sm" data-variant="secondary">
+      <a href={open} target="_blank" rel="noreferrer" data-action-button data-size="sm" data-variant="secondary">
         <Icon aria-hidden="true" className="h-3.5 w-3.5" />
         {t(previewOnly ? "sharePage.view" : "sharePage.openFile", locale)}
       </a>
@@ -48,8 +73,7 @@ function FileActions({ token, locale, previewOnly, guarded, child, name }:
   );
 }
 
-export function ShareDirectory({ token, locale, root, folder, hasCursor, files, previewOnly, guarded, canArchive }: Props) {
-  const rootDepth = root.split("/").filter(Boolean).length;
+export function ShareDirectory({ token, locale, root, folder, after, files, previewOnly, guarded, canArchive }: Props) {
   const page = files.slice(0, SHARE_DIRECTORY_LIST_LIMIT);
   const last = files.length > page.length ? page.at(-1) : null;
   const parent = folder.split("/").slice(0, -1).join("/");
@@ -73,7 +97,7 @@ export function ShareDirectory({ token, locale, root, folder, hasCursor, files, 
       {page.length === 0 && <EmptyState text={t("sharePage.noFiles", locale)} />}
       <div className="divide-y divide-[var(--border)]">
         {page.map(file => {
-          const child = file.relativePath.split("/").slice(rootDepth).join("/");
+          const child = shareRelativePath(root, file.relativePath);
           if (file.entryType === "DIRECTORY") {
             // Following a folder link performs a storage scan and consumes one public page request.
             return (
@@ -91,14 +115,14 @@ export function ShareDirectory({ token, locale, root, folder, hasCursor, files, 
                   {formatBytes(file.size, { fallback: t("sharePage.sizeUnknown", locale) })}
                 </div>
               </div>
-              <FileActions token={token} locale={locale} previewOnly={previewOnly} guarded={guarded} child={child} name={file.name} />
+              <FileActions token={token} locale={locale} previewOnly={previewOnly} guarded={guarded} child={child} name={file.name} folder={folder} after={after} />
             </div>
           );
         })}
       </div>
-      {(hasCursor || last) && (
+      {(after || last) && (
         <div className="mt-3 flex justify-end gap-2">
-          {hasCursor && <a href={folderHref(token, folder)} data-action-button data-variant="outline" data-size="sm">{t("sharePage.first", locale)}</a>}
+          {after && <a href={folderHref(token, folder)} data-action-button data-variant="outline" data-size="sm">{t("sharePage.first", locale)}</a>}
           {last && (
             <a href={folderHref(token, folder, encodePageCursor({ name: last.name, id: last.id }))} data-action-button data-variant="outline" data-size="sm">
               {t("sharePage.next", locale)}

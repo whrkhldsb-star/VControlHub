@@ -16,8 +16,9 @@ type FileHeaderInput = {
 
 export function fileHeaders(input: FileHeaderInput) {
   const headers = new Headers();
-  // A preview-only link shows a text-like file as plain text: a shared .html is its source, never a page.
-  const contentType = (input.preview ? sharePreviewContentType(input.fileName) : null) ?? guessContentType(input.fileName);
+  // Both kinds of link use the player's media types. Only preview-only links turn text-like files into plain text.
+  const previewType = input.inline ? sharePreviewContentType(input.fileName) : null;
+  const contentType = previewType && (input.preview || !previewType.startsWith("text/")) ? previewType : guessContentType(input.fileName);
   headers.set("content-type", contentType);
   if (input.size !== undefined) {
     headers.set("accept-ranges", "bytes");

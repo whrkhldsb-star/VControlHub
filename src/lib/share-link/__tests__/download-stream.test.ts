@@ -2,6 +2,7 @@
 import { PassThrough } from "node:stream";
 import { afterEach, expect, it, vi } from "vitest";
 import { canArchiveShare, openShareResponse } from "../download-stream";
+import { fileHeaders } from "../download-response";
 import type { ResolvedShare } from "../download-access";
 
 const mocks = vi.hoisted(() => ({ connect: vi.fn(), stat: vi.fn(), stream: vi.fn() }));
@@ -11,6 +12,18 @@ vi.mock("@/lib/storage/remote-containment", () => ({ assertRemotePathContained: 
 vi.mock("@/lib/storage/agent-file-client", () => ({ createRemoteStorageClient: () => ({ stat: mocks.stat, stream: mocks.stream }) }));
 vi.mock("@/lib/storage/file-content", () => ({ streamStorageFile: mocks.stream }));
 vi.mock("../service", () => ({ assertShareTargetNotDeleted: async () => {} }));
+
+it.each([["talk.opus", "audio/ogg"], ["talk.oga", "audio/ogg"], ["clip.m4v", "video/mp4"], ["clip.ogv", "video/ogg"]])(
+  "serves %s with the same inline media type on preview and download links", (fileName, expected) => {
+    for (const preview of [true, false]) {
+      const headers = fileHeaders({ fileName, inline: true, preview, size: 4, range: { start: 1, end: 2 } });
+      expect(headers.get("content-type")).toBe(expected);
+      expect(headers.get("content-disposition")).toMatch(/^inline/);
+      expect(headers.get("content-security-policy")).toContain("sandbox");
+      expect(headers.get("content-range")).toBe("bytes 1-2/4");
+    }
+  },
+);
 
 it("offers archives only for local storage and a matching direct Linux SSH endpoint", async () => {
   const archive = (driver: string, operatingSystem = "LINUX", port = 22) => canArchiveShare({
