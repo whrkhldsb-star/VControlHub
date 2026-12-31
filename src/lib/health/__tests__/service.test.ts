@@ -225,7 +225,7 @@ describe("evaluateAlerts", () => {
 
     vi.setSystemTime(new Date("2026-05-25T00:01:01.000Z"));
     prismaMock.alertRule.updateMany.mockClear();
-    prismaMock.alertRule.findMany.mockResolvedValueOnce([
+    prismaMock.alertRule.findMany.mockResolvedValue([
       {
         id: "rule1",
         name: "CPU high for a while",
@@ -245,7 +245,15 @@ describe("evaluateAlerts", () => {
     ]);
 
     await evaluateAlerts();
+    // The wall clock has advanced, but the Agent returned the same report.
+    expect(createNotificationMock).not.toHaveBeenCalled();
+    expect(prismaMock.alertIncident.create).not.toHaveBeenCalled();
+    collectServerMetricsMock.mockResolvedValueOnce({ ...cpuMetrics(95), timestamp: "2026-05-24T23:59:59.000Z" });
+    await evaluateAlerts();
+    expect(prismaMock.alertIncident.create).not.toHaveBeenCalled();
 
+    collectServerMetricsMock.mockResolvedValue(cpuMetrics(95));
+    await evaluateAlerts();
     expect(createNotificationMock).toHaveBeenCalledWith(expect.objectContaining({ userId: "admin1", type: "server_alert" }));
     expect(prismaMock.alertRule.updateMany).toHaveBeenCalledWith({
       where: { id: "rule1" },

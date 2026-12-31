@@ -68,7 +68,7 @@ type RulePass = {
   claim?: SamplingClaim;
 };
 
-type AlertEvaluation = Parameters<typeof resolveAlertIncident>[0]["evaluation"];
+type AlertEvaluation = NonNullable<Parameters<typeof resolveAlertIncident>[0]["evaluation"]>;
 
 /** The sampled value a rule's metric reads from one server; undefined when the server reports none. */
 export function alertMetricValue(metric: string, server: HealthServer): number | undefined {
@@ -143,18 +143,20 @@ async function recoverServer(pass: RulePass, server: HealthServer, evaluation: A
 /** A server past the threshold: wait out the rule's duration, then open or refresh its incident. */
 async function fireServer(pass: RulePass, server: HealthServer, evaluation: AlertEvaluation, value: number) {
   const { rule, matchState } = pass;
-  const now = new Date();
+  // An Agent report can be returned by several polling passes. Only a later observation
+  // advances the threshold timer, regardless of how long evaluation or delivery took.
+  const observedAt = evaluation.sampledAt;
   // One failed login is not yet a server out of reach: an unmanageable one waits for a second sample in a row.
   const unmanageable = rule.metric === "server_offline" && isUnmanageable(server);
   if ((rule.durationSeconds > 0 || unmanageable) && !pass.openFingerprints.has(buildAlertFingerprint(rule.id, server.serverId, rule.metric))) {
     const started = matchStartedAtForServer(matchState, server.serverId);
     if (!started) {
-      matchState[server.serverId] = now.toISOString();
+      matchState[server.serverId] = observedAt.toISOString();
       pass.dirty = true;
       return;
     }
-    const matchedForMs = now.getTime() - started.getTime();
-    if (matchedForMs < rule.durationSeconds * 1000) return;
+    const matchedForMs = observedAt.getTime() - started.getTime();
+    if (matchedForMs <= 0 || matchedForMs < rule.durationSeconds * 1000) return;
   }
 
   // Do not gate multi-host fires on rule.lastTriggeredAt — that stamp is
@@ -199,12 +201,12 @@ async function fireServer(pass: RulePass, server: HealthServer, evaluation: Aler
   // The opening already queued any remediation. Stamp it even if delivery failed.
   if (fire.fired) {
     pass.fired = true;
-    pass.latestFireAt = now;
+    pass.latestFireAt = new Date();
   }
 
   // Keep the original crossing even when a notification is retried.
   if (!matchState[server.serverId]) {
-    matchState[server.serverId] = now.toISOString();
+    matchState[server.serverId] = observedAt.toISOString();
     pass.dirty = true;
   }
 }
@@ -213,7 +215,7 @@ async function evaluateServer(pass: RulePass, server: HealthServer) {
   const { rule } = pass;
   const evaluation = { version: rule.version, sampledAt: new Date(server.lastCheck), claim: pass.claim, [sampledEndpoint]: server[sampledEndpoint] };
   const value = alertMetricValue(rule.metric, server);
-  if (value === undefined || !Number.isFinite(value)) {
+  if (value === undefined || !Number.isFinite(value) || !Number.isFinite(evaluation.sampledAt.getTime())) {
     // Missing evidence interrupts a pending duration. Only a measured recovery can close an incident.
     const fingerprint = buildAlertFingerprint(rule.id, server.serverId, rule.metric);
     if (pass.matchState[server.serverId] && !pass.openFingerprints.has(fingerprint)) {
