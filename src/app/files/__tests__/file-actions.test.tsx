@@ -328,6 +328,7 @@ describe("FileActionsProvider", () => {
       });
       expect(within(dialog).getByRole("button", { name: "复制链接" })).toBeVisible();
       expect(within(dialog).getByText("分享链接已生成")).toBeVisible();
+      expect(within(dialog).getByText("复制失败，请选择并复制链接")).toBeVisible();
       expect(within(dialog).getByText(url)).toBeVisible();
     } finally {
       if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);

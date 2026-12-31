@@ -9,7 +9,7 @@ import { Notice } from "@/components/ui-primitives";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
-import { copyText } from "@/lib/ui/clipboard";
+import { useCopyFeedback } from "@/lib/hooks/use-copy-feedback";
 import { QUICK_SHARE_DEFAULT_EXPIRY_HOURS, SHARE_BATCH_MAX } from "@/lib/share-link/policy";
 import type { FileActionTarget } from "./file-actions";
 
@@ -26,16 +26,12 @@ export function ShareDialog({ targets, onClose }: { targets: FileActionTarget[];
   const busy = busyKey !== null;
   const [created, setCreated] = useState<CreatedShare[]>([]);
   const [partialIndex, setPartialIndex] = useState(false);
-  /** What the clipboard holds: "all", the URL of one link, or nothing. */
-  const [copied, setCopied] = useState("");
+  const { copy, feedback } = useCopyFeedback();
+  const copied = feedback?.outcome === "copied" ? feedback.key : undefined;
   const single = targets.length === 1 ? targets[0]! : null;
+  const copyKey = (index: number) => single ? "all" : String(index);
   const tooMany = targets.length > SHARE_BATCH_MAX;
   const count = targets.length;
-
-  async function copy(text: string, what: string) {
-    // Not copied (a browser that refuses): the links stay on screen to copy by hand.
-    setCopied((await copyText(text)) ? what : "");
-  }
 
   /** Every link under the name of its file, as it reads when pasted into a message. */
   const everything = (shares: CreatedShare[]) => shares.map((share) => `${share.name}\n${share.url}`).join("\n\n");
@@ -101,18 +97,19 @@ export function ShareDialog({ targets, onClose }: { targets: FileActionTarget[];
           </p>
           {partialIndex && <Notice tone="warning">{t("sharesPage.picker.indexPartial")}</Notice>}
           <ul className="flex max-h-[45vh] min-w-0 flex-col gap-2 overflow-y-auto">
-            {created.map((share) => (
+            {created.map((share, index) => (
               <li key={share.url} className="flex min-w-0 flex-col gap-1">
                 {created.length > 1 ? <span className="truncate text-xs font-medium text-[var(--text-primary)]" title={share.name}>{share.name}</span> : null}
                 <div className="flex min-w-0 items-center gap-2">
-                  <code className="min-w-0 flex-1 break-all rounded-[var(--radius-control)] bg-[var(--surface-subtle)] px-3 py-2 text-xs text-[var(--text-secondary)]">{share.url}</code>
-                  <ActionButton variant="secondary" icon={<Copy aria-hidden />} onClick={() => void copy(share.url, created.length === 1 ? "all" : share.url)}>
-                    {t((created.length === 1 ? copied === "all" : copied === share.url) ? "sharesPage.button.copied" : "sharesPage.button.copy")}
+                  <code className="min-w-0 flex-1 select-all break-all rounded-[var(--radius-control)] bg-[var(--surface-subtle)] px-3 py-2 text-xs text-[var(--text-secondary)]">{share.url}</code>
+                  <ActionButton variant="secondary" icon={<Copy aria-hidden />} onClick={() => void copy(share.url, copyKey(index))}>
+                    {t(copied === copyKey(index) ? "sharesPage.button.copied" : "sharesPage.button.copy")}
                   </ActionButton>
                 </div>
               </li>
             ))}
           </ul>
+          {feedback?.outcome === "failed" && <Notice tone="danger" compact>{t("sharesPage.picker.copyError")}</Notice>}
           <p className="text-xs text-[var(--text-muted)]">
             {t(created.length === 1 ? "sharesPage.button.expiresIn" : "sharesPage.button.expireIn", { hours: QUICK_SHARE_DEFAULT_EXPIRY_HOURS })}{" "}
             {t("filesPage.drive.shareManageHint")}{" "}
