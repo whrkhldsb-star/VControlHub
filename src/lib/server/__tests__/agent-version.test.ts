@@ -21,7 +21,7 @@ const fingerprint = (script: string) => createHash("sha256").update(script.repla
  * fails, raise that version (agent-version.ts) and record the new fingerprint here.
  */
 const RECORDED = {
-  linux: { version: "1.5.8", fingerprint: "f98379a0292df46a" },
+  linux: { version: "1.5.9", fingerprint: "47a30f2837e8846c" },
   windows: { version: "1.5.7", fingerprint: "f89c330aa0565343" },
 };
 
