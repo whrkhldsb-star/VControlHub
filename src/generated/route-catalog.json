@@ -1,11 +1,11 @@
 {
-  "generatedAt": "2026-12-31T09:50:44.058Z",
+  "generatedAt": "2026-12-31T14:18:45.903Z",
   "summary": {
     "sidebarMain": 28,
     "sidebarSystem": 11,
     "sidebarMobile": 4,
     "pages": 60,
-    "apiRoutes": 239,
+    "apiRoutes": 240,
     "permissionsDefined": 54
   },
   "sidebar": {
@@ -401,6 +401,7 @@
       "inSidebarMain": true,
       "inSidebarSystem": false,
       "declaredPermissions": [
+        "share:create",
         "storage:manage-node",
         "storage:read",
         "storage:write"
@@ -1627,7 +1628,11 @@
       ],
       "guardMode": "withApiRoute",
       "declaredPermissions": [
-        "notification:manage"
+        "notification:manage",
+        "playbook:read",
+        "server:read",
+        "task:read",
+        "team:manage"
       ],
       "methodPermissions": {
         "GET": [
@@ -2390,12 +2395,14 @@
       "declaredPermissions": [
         "backup:create",
         "backup:read",
-        "backup:restore"
+        "backup:restore",
+        "server:read"
       ],
       "methodPermissions": {
         "GET": [
           "backup:read",
-          "backup:restore"
+          "backup:restore",
+          "server:read"
         ],
         "POST": [
           "backup:create"
@@ -2492,11 +2499,7 @@
         "GET"
       ],
       "guardMode": "withApiRoute",
-      "declaredPermissions": [
-        "command:approve",
-        "command:read",
-        "server:read"
-      ],
+      "declaredPermissions": [],
       "methodPermissions": {
         "GET": [
           "command:read"
@@ -2545,13 +2548,7 @@
         "POST"
       ],
       "guardMode": "withApiRoute",
-      "declaredPermissions": [
-        "command:approve",
-        "command:create",
-        "command:execute",
-        "server:read",
-        "user:manage"
-      ],
+      "declaredPermissions": [],
       "methodPermissions": {
         "POST": [
           "command:create"
@@ -2599,8 +2596,6 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "command:approve",
-        "command:create",
-        "command:execute",
         "command:read",
         "server:read"
       ],
@@ -4371,6 +4366,10 @@
       ],
       "guardMode": "withApiRoute",
       "declaredPermissions": [
+        "command:read",
+        "notification:manage",
+        "playbook:read",
+        "server:read",
         "storage:manage-node",
         "storage:read",
         "task:read",
@@ -4671,18 +4670,7 @@
         "GET"
       ],
       "guardMode": "withApiRoute",
-      "declaredPermissions": [
-        "backup:read",
-        "command:approve",
-        "command:read",
-        "deploy:read",
-        "server:read",
-        "server:ssh",
-        "storage:manage-node",
-        "storage:read",
-        "task:read",
-        "team:manage"
-      ],
+      "declaredPermissions": [],
       "methodPermissions": {
         "GET": [
           "task:read"
@@ -5164,6 +5152,27 @@
       }
     },
     {
+      "path": "/api/servers/[id]/diagnosis",
+      "file": "src/app/api/servers/[id]/diagnosis/route.ts",
+      "methods": [
+        "GET"
+      ],
+      "guardMode": "withApiRoute",
+      "declaredPermissions": [],
+      "methodPermissions": {
+        "GET": [
+          "server:read"
+        ]
+      },
+      "methodPermissionGroups": {
+        "GET": [
+          [
+            "server:read"
+          ]
+        ]
+      }
+    },
+    {
       "path": "/api/servers/[id]/direct-gateway",
       "file": "src/app/api/servers/[id]/direct-gateway/route.ts",
       "methods": [
@@ -5326,8 +5335,6 @@
       ],
       "guardMode": "withApiRoute",
       "declaredPermissions": [
-        "command:read",
-        "server:read",
         "server:write"
       ],
       "methodPermissions": {
@@ -5366,10 +5373,7 @@
         "GET"
       ],
       "guardMode": "withApiRoute",
-      "declaredPermissions": [
-        "command:read",
-        "server:read"
-      ],
+      "declaredPermissions": [],
       "methodPermissions": {
         "GET": [
           "server:read"
@@ -5391,11 +5395,7 @@
         "POST"
       ],
       "guardMode": "withApiRoute",
-      "declaredPermissions": [
-        "command:create",
-        "command:execute",
-        "server:read"
-      ],
+      "declaredPermissions": [],
       "methodPermissions": {
         "GET": [
           "server:read"
@@ -5965,7 +5965,6 @@
       ],
       "guardMode": "withApiRoute",
       "declaredPermissions": [
-        "server:read",
         "server:write"
       ],
       "methodPermissions": {

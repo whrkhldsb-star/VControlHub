@@ -123,7 +123,7 @@
     "query": "{ countOnly?: \"0\" | \"1\"; cursorCreatedAt?: string; cursorId?: string; limit?: number; offset?: number; unreadFirst?: \"0\" | \"1\" }"
   },
   "GET /api/operation-tasks": {
-    "query": "{ awaitingApproval?: \"0\" | \"1\" | \"false\" | \"true\"; format?: \"csv\" | \"json\"; limit?: number; q?: string; sort?: \"attention\" | \"recent\"; source?: string; status?: string; taskType?: string }"
+    "query": "{ apiTokenId?: string; awaitingApproval?: \"0\" | \"1\" | \"false\" | \"true\"; format?: \"csv\" | \"json\"; limit?: number; q?: string; sort?: \"attention\" | \"recent\"; source?: string; status?: string; taskType?: string }"
   },
   "GET /api/playbooks": {
     "query": "{ after?: string }"
@@ -143,6 +143,9 @@
   "GET /api/servers": {
     "query": "{ mode?: \"AGENT\" | \"DIRECT\" | \"all\"; operatingSystem?: \"LINUX\" | \"WINDOWS\" | \"all\"; page?: number; query?: string; status?: \"all\" | \"disabled\" | \"enabled\" | \"offline\" | \"online\" | \"unchecked\" | \"unmanageable\" }"
   },
+  "GET /api/servers/[id]/diagnosis": {
+    "query": "{ hours?: number }"
+  },
   "GET /api/servers/[id]/services/log": {
     "query": "{ name: string }"
   },
@@ -156,10 +159,10 @@
     "query": "{ kind: \"batch\" | \"command\" | \"deployment\"; page?: number; query?: string }"
   },
   "GET /api/share-links": {
-    "query": "{ page?: number; pageSize?: number; q?: string; status?: \"active\" | \"exhausted\" | \"expired\" | \"revoked\" } | { previewPurge: \"expired\" | \"inactive\" | \"revoked\" }"
+    "query": "{ page?: number; pageSize?: number; q?: string; requestId?: string; status?: \"active\" | \"exhausted\" | \"expired\" | \"revoked\" } | { previewPurge: \"expired\" | \"inactive\" | \"revoked\" }"
   },
   "GET /api/shares/access-report": {
-    "query": "{ action?: \"all\" | \"download\" | \"password_attempt\" | \"view\"; days?: number; format?: \"csv\" | \"json\"; limit?: number }"
+    "query": "{ action?: \"all\" | \"download\" | \"password_attempt\" | \"stream\" | \"view\"; days?: number; format?: \"csv\" | \"json\"; limit?: number }"
   },
   "GET /api/snippets": {
     "query": "{ id?: string; language?: string; osDialect?: \"ANY\" | \"LINUX\" | \"WINDOWS\"; q?: string; showAllOs?: \"0\" | \"1\" | \"false\" | \"true\" | boolean; targetOs?: \"LINUX\" | \"WINDOWS\" }"
@@ -276,13 +279,13 @@
     "body": "{ month?: string }"
   },
   "POST /api/deployments": {
-    "body": "{ serverIds: string[]; templateId: string; acknowledgeRisk?: boolean; autoApprove?: boolean; canaryFirst?: boolean; idempotencyKey?: string; maxConcurrency?: number; reason?: string; stopOnFailure?: boolean; variables?: Record<string, string> }"
+    "body": "{ serverIds: string[]; templateId: string; acknowledgeRisk?: boolean; autoApprove?: boolean; canaryFirst?: boolean; idempotencyKey?: string; maxConcurrency?: number; previewVersion?: string; reason?: string; stopOnFailure?: boolean; variables?: Record<string, string> }"
   },
   "POST /api/deployments/[id]/rollback": {
     "body": "{ acknowledgeRisk?: boolean; autoApprove?: boolean; reason?: string }"
   },
   "POST /api/deployments/preview": {
-    "body": "{ serverIds: string[]; templateId: string; variables?: Record<string, string> }"
+    "body": "{ serverIds: string[]; templateId: string; canaryFirst?: boolean; maxConcurrency?: number; stopOnFailure?: boolean; variables?: Record<string, string> }"
   },
   "POST /api/docker/compose": {
     "body": "{ action: \"down\" | \"ps\" | \"restart\" | \"start\" | \"stop\" | \"up\"; project: string; confirmSelfTarget?: boolean; removeVolumes?: boolean; serverId?: null | string }"
@@ -345,7 +348,7 @@
     "body": "{ command: string; name: string; acknowledgeRisk?: boolean; approvalRequired?: boolean; cron?: string; cronExpression?: string; description?: string; plan?: string; reason?: string; rollbackCommand?: string; runAt?: string; scheduleType?: \"CRON\" | \"ONCE\"; serverId?: string; serverIds?: string[]; templateId?: null | string; verificationCommand?: string }"
   },
   "POST /api/servers/[id]/services": {
-    "body": "{ action: \"disable\" | \"enable\" | \"restart\" | \"start\" | \"stop\"; name: string; acknowledgeRisk?: boolean }"
+    "body": "{ action: \"disable\" | \"enable\" | \"restart\" | \"start\" | \"stop\"; name: string; acknowledgeRisk?: boolean; idempotencyKey?: string; reason?: string }"
   },
   "POST /api/servers/[id]/services/watches": {
     "body": "{ name: string }"
@@ -372,7 +375,7 @@
     "body": "{ serverIds: string[]; enabled?: boolean }"
   },
   "POST /api/share-links": {
-    "body": "{ entryType?: \"DIRECTORY\" | \"FILE\"; expiresIn?: number; expiresInHours?: number; fileEntryId?: string; fileEntryIds?: string[]; maxDownloads?: null | number; name?: string; password?: string; path?: string; permissionLevel?: \"download\" | \"preview\"; quick?: boolean; storageNodeId?: string }"
+    "body": "{ downloadTaskId?: string; entryType?: \"DIRECTORY\" | \"FILE\"; expiresIn?: number; expiresInHours?: number; fileEntryId?: string; fileEntryIds?: string[]; maxDownloads?: null | number; name?: string; password?: string; path?: string; permissionLevel?: \"download\" | \"preview\"; quick?: boolean; requestId?: string; storageNodeId?: string }"
   },
   "POST /api/snippets": {
     "body": "{ content: string; title: string; description?: string; isPrivate?: boolean; language?: string; osDialect?: \"ANY\" | \"LINUX\" | \"WINDOWS\"; tags?: string[] }"

@@ -117,6 +117,7 @@ export const mcpRoutes: Record<string, Handler> = {
   "GET /api/search": async (request) => (await import("@/app/api/search/route")).GET(request),
   "GET /api/servers/[id]/activity": async (request, params) => (await import("@/app/api/servers/[id]/activity/route")).GET(request, { params: Promise.resolve({ id: params.id! }) }),
   "POST /api/servers/[id]/detect-os": async (request, params) => (await import("@/app/api/servers/[id]/detect-os/route")).POST(request, { params: Promise.resolve({ id: params.id! }) }),
+  "GET /api/servers/[id]/diagnosis": async (request, params) => (await import("@/app/api/servers/[id]/diagnosis/route")).GET(request, { params: Promise.resolve({ id: params.id! }) }),
   "GET /api/servers/[id]/file-proxy": async (request, params) => (await import("@/app/api/servers/[id]/file-proxy/route")).GET(request, { params: Promise.resolve({ id: params.id! }) }),
   "GET /api/servers/[id]/rdp-probe": async (request, params) => (await import("@/app/api/servers/[id]/rdp-probe/route")).GET(request, { params: Promise.resolve({ id: params.id! }) }),
   "GET /api/servers/[id]": async (request, params) => (await import("@/app/api/servers/[id]/route")).GET(request, { params: Promise.resolve({ id: params.id! }) }),
