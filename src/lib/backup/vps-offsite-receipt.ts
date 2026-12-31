@@ -17,14 +17,21 @@ export async function openVpsOffsiteReceipt(record: VpsOffsiteReceipt) {
   return { client: new S3Client(config), versionId: record.offsiteVersionId };
 }
 
-/** A new version at a formerly unversioned key is a replacement, even if its size and timestamp match. */
-export function matchesUnversionedReceipt(
-  record: VpsOffsiteReceipt & { checksumSha256?: string | null },
+/** Check the response itself for both the recovery-point HEAD and the download GET. */
+export function matchesVpsOffsiteReceipt(
+  record: VpsOffsiteReceipt & Partial<Pick<VpsBackupRecord, "fileSize" | "checksumSha256">>,
   object: Omit<S3Object, "key"> & { versionId: string | null; checksumSha256: string | null },
 ) {
-  if (receiptVersionId(object.versionId) || !object.etag || String(object.size) !== record.offsiteSize) return false;
-  if (!isUploadedObject({ uploadedAt: record.offsiteUploadedAt, etag: record.offsiteEtag, modifiedAt: record.offsiteModifiedAt }, object)) return false;
-  return !record.checksumSha256 || object.checksumSha256 == null || object.checksumSha256 === record.checksumSha256.toLowerCase();
+  const size = String(object.size);
+  if (record.fileSize != null && size !== record.fileSize) return false;
+  if (record.checksumSha256 && object.checksumSha256 != null && object.checksumSha256.toLowerCase() !== record.checksumSha256.toLowerCase()) return false;
+  if (record.offsiteVersionId) {
+    // A legacy versioned receipt can still be checked against the original archive's size.
+    return object.versionId === record.offsiteVersionId && size === (record.offsiteSize ?? record.fileSize);
+  }
+  // A new version at a formerly unversioned key is a replacement, even when size and timestamp match.
+  if (receiptVersionId(object.versionId) || !object.etag || size !== record.offsiteSize) return false;
+  return isUploadedObject({ uploadedAt: record.offsiteUploadedAt, etag: record.offsiteEtag, modifiedAt: record.offsiteModifiedAt }, object);
 }
 
 export async function deleteVpsOffsiteCopy(key: string, record: VpsOffsiteReceipt) {
@@ -37,7 +44,7 @@ export async function deleteVpsOffsiteCopy(key: string, record: VpsOffsiteReceip
   // Reject a replacement and bind DELETE to the object we just checked.
   const object = await client.headObject(key);
   if (!object) return;
-  if (!matchesUnversionedReceipt(record, object)) {
+  if (!matchesVpsOffsiteReceipt(record, object)) {
     throw new ConflictError(t("vpsBackupApi.errorOffsiteDestination"));
   }
   return client.deleteObject(key, null, object.etag);

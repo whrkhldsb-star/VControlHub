@@ -7,7 +7,7 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 import { getServerLocale } from "@/lib/i18n/server-locale-cookie";
 import { t } from "@/lib/i18n/service-translations";
 import { createLogger } from "@/lib/logging";
-import { matchesUnversionedReceipt, openVpsOffsiteReceipt, type VpsOffsiteReceipt } from "./vps-offsite-receipt";
+import { matchesVpsOffsiteReceipt, openVpsOffsiteReceipt, type VpsOffsiteReceipt } from "./vps-offsite-receipt";
 import { vpsBackupArtifactExtension } from "./vps-backup-presets";
 import { resolveVpsBackupFilePath } from "./vps-backup-service";
 
@@ -15,7 +15,7 @@ const logger = createLogger("api:servers:vps-backup:download");
 
 /** Use only the recorded destination and object version if the local archive is missing. */
 async function streamOffsiteFallback(
-  record: VpsOffsiteReceipt & Pick<VpsBackupRecord, "offsiteKey" | "checksumSha256">,
+  record: VpsOffsiteReceipt & Pick<VpsBackupRecord, "offsiteKey" | "fileSize" | "checksumSha256">,
 ) {
   const { offsiteKey } = record;
   if (!offsiteKey || !record.offsiteDestination) return null;
@@ -24,7 +24,7 @@ async function streamOffsiteFallback(
     if (!receipt) return null;
     const object = await receipt.client.getObject(offsiteKey, receipt.versionId);
     if (!object) return null;
-    if (!receipt.versionId && !matchesUnversionedReceipt(record, object)) {
+    if (!matchesVpsOffsiteReceipt(record, object)) {
       await object.body.cancel();
       return null;
     }

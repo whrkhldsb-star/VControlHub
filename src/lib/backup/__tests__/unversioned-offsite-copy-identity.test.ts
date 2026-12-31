@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { isUploadedObject, readUploadedObject } from "@/lib/offsite/destination";
-import { matchesUnversionedReceipt } from "../vps-offsite-receipt";
+import { matchesVpsOffsiteReceipt } from "../vps-offsite-receipt";
 
 /**
  * An unversioned bucket keeps one object per key, so a receipt must tell the uploaded object from a later
@@ -39,9 +39,9 @@ describe("the object an unversioned offsite receipt names", () => {
       offsiteEtag: reported.etag, offsiteModifiedAt: reported.modifiedAt, checksumSha256: "AB",
     };
     const object = { size: 42, etag: "upload", lastModified: "Thu, 01 Jan 2026 00:00:05 GMT", versionId: null, checksumSha256: "ab" };
-    expect(matchesUnversionedReceipt(record, object)).toBe(true);
+    expect(matchesVpsOffsiteReceipt(record, object)).toBe(true);
     for (const changed of [{ size: 43 }, { etag: "other" }, { versionId: "v2" }, { checksumSha256: "cd" }, { lastModified: "Thu, 01 Jan 2026 00:00:09 GMT" }]) {
-      expect(matchesUnversionedReceipt(record, { ...object, ...changed }), JSON.stringify(changed)).toBe(false);
+      expect(matchesVpsOffsiteReceipt(record, { ...object, ...changed }), JSON.stringify(changed)).toBe(false);
     }
   });
 });

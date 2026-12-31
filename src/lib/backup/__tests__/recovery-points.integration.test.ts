@@ -64,10 +64,13 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("server reco
     vi.spyOn(settings, "loadOffsiteConfig").mockResolvedValue(config);
     const head = vi.spyOn(S3Client.prototype, "headObject").mockImplementation(async key => {
       if (key === "outage") throw new Error("unavailable");
-      return { size: 64, versionId: key, etag: "etag", lastModified: "", contentType: "application/gzip", checksumSha256: null };
+      return {
+        size: key === "short" ? 63 : 64, versionId: key === "replacement" ? "replacement" : "v1",
+        etag: "etag", lastModified: "", contentType: "application/gzip", checksumSha256: key === "corrupt" ? "b".repeat(64) : null,
+      };
     });
-    await prisma.vpsBackupRecord.createMany({ data: ["v1", "replacement", "outage", "other"].map((key, i) => ({
-      ...backup, serverId: serverId(i + 1), offsiteVersionId: "v1", offsiteKey: key, offsiteSize: "64",
+    await prisma.vpsBackupRecord.createMany({ data: ["v1", "replacement", "outage", "other", "short", "corrupt", "legacy"].map((key, i) => ({
+      ...backup, serverId: serverId(i + 1), offsiteVersionId: "v1", offsiteKey: key, offsiteSize: key === "legacy" ? null : "64",
       offsiteDestination: key === "other" ? "other" : offsiteDestination(config),
     })) });
     const { rows } = await listRecoveryPoints(session, 1);
@@ -77,5 +80,8 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("server reco
     expect(rows[2]).toMatchObject({ point: null, incomplete: false });
     expect(rows[3]).toMatchObject({ point: null, incomplete: true });
     expect(rows[4]).toMatchObject({ point: null, incomplete: false });
+    expect(rows[5]).toMatchObject({ point: null, incomplete: false });
+    expect(rows[6]).toMatchObject({ point: null, incomplete: false });
+    expect(rows[7]).toMatchObject({ point: { source: "offsite" } });
   });
 });

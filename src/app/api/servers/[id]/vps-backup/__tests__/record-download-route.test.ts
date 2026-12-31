@@ -90,21 +90,24 @@ describe("GET /api/servers/[id]/vps-backup/records/[recordId]/download", () => {
   });
 
   // The upgrade records no version for receipts that stored the store's "null" version, so a receipt has a real id or none.
-  it("checks the GET response before serving an offsite receipt without a version", async () => {
-    const offsiteVersionId = null;
+  it.each([null, "v1"])("checks the GET response before serving offsite version %s", async offsiteVersionId => {
     const checksumSha256 = "a".repeat(64);
     const config = { enabled: true, provider: "s3", endpoint: "https://backup.example", region: "us-east-1", bucket: "backup",
       accessKeyId: "key", secretAccessKey: "secret", fetchImpl: vi.fn() };
-    mocks.recordFindFirst.mockResolvedValue({
+    const record = {
       // The local path exists but its length no longer matches the backup.
       localPath: "full.tar.gz", fileSize: "7", backupType: "FULL", status: "COMPLETED", checksumSha256, offsiteKey: "rec_1.tar.gz",
       offsiteDestination: JSON.stringify([config.provider, config.endpoint, config.region, config.bucket]),
       offsiteVersionId, offsiteSize: "7", offsiteUploadedAt: new Date("2026-01-01T00:00:01Z"),
-    });
-    const original = { etag: '"original"', "last-modified": "Thu, 01 Jan 2026 00:00:00 GMT", "content-length": "7" };
+    };
+    mocks.recordFindFirst.mockResolvedValue(record);
+    const original = {
+      etag: '"original"', "last-modified": "Thu, 01 Jan 2026 00:00:00 GMT", "content-length": "7",
+      "x-amz-version-id": offsiteVersionId ?? "null",
+    };
     for (const changed of [
       { "x-amz-version-id": "replacement" }, { "x-amz-meta-sha256": "b".repeat(64) }, { "content-length": "8" },
-      { "last-modified": "Fri, 02 Jan 2026 00:00:00 GMT" }, { etag: "" },
+      ...(offsiteVersionId ? [{ "x-amz-version-id": "null" }] : [{ "last-modified": "Fri, 02 Jan 2026 00:00:00 GMT" }, { etag: "" }]),
     ]) {
       const cancel = vi.fn();
       mocks.loadOffsiteConfig.mockResolvedValueOnce(config);
@@ -114,10 +117,17 @@ describe("GET /api/servers/[id]/vps-backup/records/[recordId]/download", () => {
       expect((await get()).status).toBe(404);
       expect(cancel).toHaveBeenCalledOnce();
     }
+    mocks.recordFindFirst.mockResolvedValueOnce({ ...record, fileSize: "8" });
     mocks.loadOffsiteConfig.mockResolvedValueOnce(config);
-    config.fetchImpl.mockResolvedValueOnce(new Response("archive", { headers: { ...original, "x-amz-version-id": "null" } }));
+    config.fetchImpl.mockResolvedValueOnce(new Response("archive", { headers: original }));
+    expect((await get()).status).toBe(404);
+
+    if (offsiteVersionId) mocks.recordFindFirst.mockResolvedValueOnce({ ...record, offsiteSize: null });
+    mocks.loadOffsiteConfig.mockResolvedValueOnce(config);
+    config.fetchImpl.mockResolvedValueOnce(new Response("archive", { headers: original }));
     const response = await get();
     expect(response.status).toBe(200);
+    expect(new URL(config.fetchImpl.mock.lastCall![0]).searchParams.get("versionId")).toBe(offsiteVersionId);
     expect(response.headers.get("x-vch-backup-source")).toBe("offsite");
     expect(await response.text()).toBe("archive");
   });

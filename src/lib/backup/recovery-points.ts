@@ -7,7 +7,7 @@ import { offsiteDestination, S3Client, validateOffsiteConfigForUse } from "@/lib
 import { loadOffsiteConfig } from "@/lib/settings/offsite";
 import { hasBackupContent } from "./artifact";
 import { resolveVpsBackupFilePath } from "./vps-backup-artifacts";
-import { matchesUnversionedReceipt, type VpsOffsiteReceipt } from "./vps-offsite-receipt";
+import { matchesVpsOffsiteReceipt, type VpsOffsiteReceipt } from "./vps-offsite-receipt";
 
 const pageSize = 10;
 const batchSize = 8;
@@ -75,10 +75,7 @@ async function remoteCopy(record: Candidate, site: Awaited<ReturnType<typeof ope
   return limitHead(async () => {
     signal.throwIfAborted();
     const object = await site.client.headObject(offsiteKey, offsiteVersionId ?? undefined);
-    if (!object || String(object.size) !== record.fileSize || record.offsiteSize !== record.fileSize) return false;
-    if (!offsiteVersionId) return matchesUnversionedReceipt(record, object);
-    return object.versionId === offsiteVersionId &&
-      (!object.checksumSha256 || object.checksumSha256 === record.checksumSha256?.toLowerCase());
+    return object !== null && matchesVpsOffsiteReceipt(record, object);
   });
 }
 
