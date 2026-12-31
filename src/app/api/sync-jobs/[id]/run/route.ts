@@ -9,6 +9,7 @@ import { claimSyncJob, previewSyncRun, recordRefusedSyncStart } from "@/lib/sync
 import { effectiveDeleteOrphans } from "@/lib/sync/bidirectional";
 import { SyncEndpointError } from "@/lib/sync/endpoint-failure";
 import { jsonResponse } from "@/lib/http/json-response";
+import { mirrorConfirmation, readConfirmation } from "@/lib/operations/confirmation";
 
 export const dynamic = "force-dynamic";
 
@@ -42,10 +43,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     }
     let mirrorConsent;
     if (effectiveDeleteOrphans(job.syncType, job.deleteOrphans)) {
-      const revision = request.headers.get("x-mirror-revision") ?? "";
+      const { revision, acknowledged } = readConfirmation(mirrorConfirmation, request.headers);
       if (!/^[a-f0-9]{64}$/.test(revision)) throw new ConflictError(t("filesPage.syncJobs.previewChanged", locale));
       // The run compares the plan it finds with this one before it deletes anything.
-      mirrorConsent = { revision, highLoss: request.headers.get("x-mirror-high-loss") === "1" };
+      mirrorConsent = { revision, highLoss: acknowledged };
     }
     // Claimed first: from here every tab and the schedule see the job running, and a second start is refused.
     const run = await claimSyncJob(id, { actor: session, ...(mirrorConsent && { mirrorConsent }), expectedOccurrence: { updatedAt: job.updatedAt, schedule: job.schedule, lastSyncAt: job.lastSyncAt } });

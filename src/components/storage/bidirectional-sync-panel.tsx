@@ -9,6 +9,7 @@ import { Notice } from "@/components/ui-primitives";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { api } from "@/lib/http/api-client";
 import { useResourcePolling } from "@/lib/http/use-resource-polling";
+import { confirmationHeaders, mirrorConfirmation } from "@/lib/operations/confirmation";
 import { clearIfUnchanged } from "@/lib/ui/form-draft";
 import {
   directionKey, useSyncJobLabels, type MirrorPreview, type ReportPayload,
@@ -96,9 +97,9 @@ function useSyncJobManager(servers: ServerOption[]) {
   const runJob = async (id: string, preview?: MirrorPreview) => {
     await run(id, async () => {
       try {
-        if (preview) await api.post(`/api/sync-jobs/${id}/run`, undefined, { headers: {
-          "x-mirror-revision": preview.revision, "x-mirror-high-loss": preview.highLoss ? "1" : "0",
-        } });
+        if (preview) await api.post(`/api/sync-jobs/${id}/run`, undefined, {
+          headers: confirmationHeaders(mirrorConfirmation, preview.revision, preview.highLoss),
+        });
         else await api.post(`/api/sync-jobs/${id}/run`);
       } finally {
         await load();

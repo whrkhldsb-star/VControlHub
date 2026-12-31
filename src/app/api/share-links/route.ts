@@ -22,6 +22,7 @@ import { auditUserAction } from "@/lib/auth/audit-log";
 import { currentApiRequestLocale } from "@/lib/i18n/api-copy";
 import { getServerLocale, t } from "@/lib/i18n/translations";
 import { jsonResponse } from "@/lib/http/json-response";
+import { purgeConfirmation, readConfirmation } from "@/lib/operations/confirmation";
 
 // Looked up when the body is checked, inside the request: as plain strings the messages below were read once,
 // when the module loaded, and were Chinese for every caller.
@@ -185,9 +186,8 @@ export async function DELETE(request: Request) {
     async ({ session }) => {
       const query = parseSearchParams(request, shareLinkDeleteQuerySchema);
       if (query.purge) {
-        const result = await purgeInactiveShareLinks(session, query.purge, {
-          revision: request.headers.get("x-purge-revision") ?? "", allCustomers: request.headers.get("x-confirm-all-customers") === "1",
-        });
+        const { revision, acknowledged } = readConfirmation(purgeConfirmation, request.headers);
+        const result = await purgeInactiveShareLinks(session, query.purge, { revision, allCustomers: acknowledged });
         return jsonResponse(result);
       }
       const id = query.id!;

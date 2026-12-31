@@ -99,6 +99,12 @@ describe("GET /api/docs/openapi", () => {
     expect(paths["/quick-services/{slug}"].patch[hint].body).toContain('"start"');
     expect(paths["/quick-services/{slug}"].patch[hint].body).not.toMatch(/reveal|reset_credentials/);
     expect(paths["/commands/review"].post[hint]).toBeUndefined();
+    expect(paths["/share-links"].delete[hint].confirmation).toMatchObject({ kind: "purge", acknowledgement: "allCustomers" });
+    expect(paths["/share-links"].delete.parameters).toContainEqual(expect.objectContaining({ in: "header", name: "x-purge-revision" }));
+    const mirror = paths["/sync-jobs/{id}/run"].post;
+    expect(mirror[hint].confirmation).toMatchObject({ kind: "mirror", acknowledgement: "highLoss" });
+    expect(mirror.parameters).toContainEqual(expect.objectContaining({ in: "path", name: "id" }));
+    expect(mirror.parameters).toContainEqual(expect.objectContaining({ in: "header", name: "x-mirror-high-loss" }));
     expect(paths["/docker/containers"].get["x-vcontrolhub-token-approval-mode"]).toBeUndefined();
     expect(paths["/servers/{id}/sftp/upload"].post[scopes]).toEqual([["server:ssh"]]);
     for (const operation of listTokenOperations()) {

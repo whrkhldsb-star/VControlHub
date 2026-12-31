@@ -5,6 +5,8 @@ const mocks = vi.hoisted(() => ({
   loadApiTokenOwnerSession: vi.fn(),
   getServerInventory: vi.fn(),
   metricRows: vi.fn(),
+  purge: vi.fn(),
+  claim: vi.fn(),
 }));
 
 vi.mock("@/lib/auth/api-token-verification", async (original) => ({
@@ -19,6 +21,20 @@ vi.mock("@/lib/http/rate-limit-presets", async (original) => ({
   withRateLimit: async () => ({ allowed: true, retryAfterMs: 0, remaining: 99 }),
 }));
 vi.mock("@/lib/server/inventory", () => ({ getServerInventory: mocks.getServerInventory }));
+vi.mock("@/lib/share-link/service", () => ({
+  SHARE_LINK_MAX_PAGE_SIZE: 200, SHARE_LINK_STATUS_FILTERS: ["active", "revoked", "expired"],
+  previewInactiveSharePurge: async () => ({ links: 3, revision: "a".repeat(64) }),
+  purgeInactiveShareLinks: mocks.purge,
+}));
+vi.mock("next/server", async original => ({ ...await original<typeof import("next/server")>(), after: vi.fn() }));
+vi.mock("@/lib/sync/service-crud", () => ({
+  getSyncJob: async () => ({ id: "mirror-job", syncType: "MIRROR", deleteOrphans: true }),
+  assertExistingSyncJobReach: vi.fn(),
+}));
+vi.mock("@/lib/sync/service-runtime", () => ({
+  previewSyncRun: async () => ({ revision: "b".repeat(64), highLoss: true }),
+  claimSyncJob: mocks.claim,
+}));
 vi.mock("@/lib/db", () => ({ prisma: { serverMetricLatest: { findMany: mocks.metricRows } } }));
 
 const route = await import("../route");
@@ -230,6 +246,41 @@ describe("POST /api/mcp", () => {
     expect(missing).toMatchObject({ isError: true });
     expect(JSON.parse(missing.content[0].text)).toMatchObject({ status: 404, data: { code: "NOT_FOUND" } });
     expect(mocks.getServerInventory).toHaveBeenLastCalledWith(expect.anything(), { serverId: "missing" });
+  });
+
+  it("passes only the matching review receipt through the real purge and mirror routes", async () => {
+    const permissions = ["share:manage", "storage:read", "storage:write", "storage:delete"];
+    presentToken(permissions, permissions);
+    const api = async (input: unknown, action = "call") => {
+      const response = await route.POST(post(rpc("tools/call", { name: "api", arguments: { action, input } })));
+      const { result, error } = await response.json();
+      if (error || result.isError) return { error: error?.code ?? result.content[0].text };
+      return JSON.parse(result.content[0].text);
+    };
+    const path = "/api/share-links";
+    const { operations } = await api({ search: path, method: "DELETE", details: true }, "list");
+    expect(operations[0]?.inputHint.confirmation).toMatchObject({ kind: "purge", preview: { method: "GET" } });
+    const preview = await api({ method: "GET", path, query: { previewPurge: "expired" } });
+    const purge = { method: "DELETE", path, query: { purge: "expired" } };
+    const confirmation = { kind: "purge", revision: preview.data.revision };
+    expect(await api({ ...purge, headers: {} })).toEqual({ error: -32602 });
+    expect(await api({ ...purge, confirmation: { ...confirmation, highLoss: true } })).toEqual({ error: -32602 });
+    expect(await api({ ...purge, confirmation: { ...confirmation, revision: "invalid" } })).toEqual({ error: -32602 });
+    expect(await api({ ...purge, query: { id: "single" }, confirmation })).toHaveProperty("error");
+    expect(mocks.purge).not.toHaveBeenCalled();
+    mocks.purge.mockResolvedValueOnce({ deleted: 3 });
+    expect(await api({ ...purge, confirmation })).toEqual({ status: 200, data: { deleted: 3 } });
+    expect(mocks.purge).toHaveBeenCalledWith(expect.anything(), "expired", { revision: "a".repeat(64), allCustomers: false });
+    const mirror = { method: "POST", path: "/api/sync-jobs/[id]/run", params: { id: "mirror-job" } };
+    const inspection = await api({ ...mirror, query: { preview: 1 } });
+    const review = { kind: "mirror", revision: inspection.data.revision, highLoss: true };
+    expect(await api({ ...mirror, confirmation })).toHaveProperty("error");
+    expect(await api({ ...mirror, confirmation: review, query: { preview: 1 } })).toHaveProperty("error");
+    expect(JSON.parse((await api(mirror)).error)).toMatchObject({ status: 409 });
+    expect(mocks.claim).not.toHaveBeenCalled();
+    mocks.claim.mockResolvedValueOnce({ runId: "receipt", started: Promise.resolve(), execute: async () => ({ status: "IDLE" }) });
+    expect(await api({ ...mirror, confirmation: review })).toMatchObject({ status: 202, data: { runId: "receipt" } });
+    expect(mocks.claim).toHaveBeenCalledWith("mirror-job", expect.objectContaining({ mirrorConsent: { revision: "b".repeat(64), highLoss: true } }));
   });
 
   it("lists servers from the inventory with their newest stored metrics", async () => {

@@ -1,5 +1,6 @@
 import routeCatalog from "@/generated/route-catalog.json";
 import inputHints from "@/generated/token-input-hints.json";
+import { confirmationFor } from "@/lib/operations/confirmation";
 import { tokenOperationsFor, type TokenOperation } from "./token-operation-policy";
 
 export type { TokenOperation } from "./token-operation-policy";
@@ -19,6 +20,7 @@ export function pathParameters(path: string): string[] {
 export function tokenInputHint({ method, path }: TokenOperation) {
   const params = pathParameters(path);
   const fields = inputs[method + " " + path];
-  if (!params.length && !fields) return undefined;
-  return { ...(params.length && { params }), ...fields };
+  const confirmation = confirmationFor(method, path);
+  if (!params.length && !fields && !confirmation) return undefined;
+  return { ...(params.length && { params }), ...fields, ...(confirmation && { confirmation }) };
 }

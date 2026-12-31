@@ -1,9 +1,10 @@
 import { NextRequest } from "next/server";
 import { mcpRoutes } from "@/generated/mcp-routes";
-import { BusinessError, ForbiddenError } from "@/lib/errors";
+import { BusinessError, ForbiddenError, ValidationError } from "@/lib/errors";
 import { readRequestBodyBuffer, RequestBodyTooLargeError } from "@/lib/http/request-body";
 import { t } from "@/lib/i18n/service-translations";
 import type { McpEndpoint } from "@/lib/mcp/endpoint";
+import { confirmationFor, confirmationHeaders } from "@/lib/operations/confirmation";
 import { PEER_ADDRESS_HEADER } from "@/lib/rate-limit/peer-address";
 
 const MAX_RESPONSE_BYTES = 256 * 1024;
@@ -26,7 +27,7 @@ async function readApiResult(response: Response) {
 
 /** Invoke the existing handler in this process. No client-selected URL, headers, cookies or redirect following. */
 export function localApiCaller(source: Request): NonNullable<McpEndpoint["callApi"]> {
-  return async ({ method, path, params = {}, query = {}, body }) => {
+  return async ({ method, path, params = {}, query = {}, body, confirmation }) => {
     const handler = mcpRoutes[method + " " + path];
     if (!handler) throw new ForbiddenError(t("backend.mcp.operationUnavailable"));
     const url = new URL(source.url);
@@ -36,6 +37,17 @@ export function localApiCaller(source: Request): NonNullable<McpEndpoint["callAp
       for (const item of Array.isArray(value) ? value : [value]) url.searchParams.append(key, String(item));
     }
     const headers = new Headers({ "content-type": "application/json" });
+    if (confirmation) {
+      const entry = confirmationFor(method, path);
+      const permittedBranch = confirmation.kind === "purge" ? typeof query.purge === "string" : query.preview === undefined;
+      if (entry?.kind !== confirmation.kind || !permittedBranch) {
+        throw new ValidationError(t("backend.mcp.invalidParams", { issues: "confirmation" }));
+      }
+      const acknowledged = confirmation.kind === "purge" ? confirmation.allCustomers : confirmation.highLoss;
+      for (const [key, value] of Object.entries(confirmationHeaders(entry, confirmation.revision, acknowledged === true))) {
+        headers.set(key, value);
+      }
+    }
     for (const key of ["authorization", "accept-language", "x-forwarded-for", "cf-connecting-ip", PEER_ADDRESS_HEADER]) {
       const value = source.headers.get(key);
       if (value) headers.set(key, value);

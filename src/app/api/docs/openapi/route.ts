@@ -11,6 +11,7 @@ import { withApiRoute } from "@/lib/auth/api-guard";
 import { t } from "@/lib/i18n/translations";
 import { getServerLocale } from "@/lib/i18n/server-locale-cookie";
 import { davPermissions } from "@/lib/openapi/webdav";
+import { confirmationFor } from "@/lib/operations/confirmation";
 import routeCatalog from "@/generated/route-catalog.json";
 
 type TFunction = (key: string, vars?: Record<string, string | number>) => string;
@@ -101,7 +102,8 @@ function operationAuth(route: CatalogRoute, method: string, path: string, groups
   };
 }
 
-function generatedOperation(method: string, path: string, tr: TFunction): OpenApiOperation {
+function generatedOperation(method: string, routePath: string, tr: TFunction): OpenApiOperation {
+  const path = toOpenApiPath(routePath);
   const parameters = Array.from(path.matchAll(/\{([^}]+)\}/g), ([, name]) => ({
     name,
     in: "path",
@@ -111,6 +113,11 @@ function generatedOperation(method: string, path: string, tr: TFunction): OpenAp
   if (path.startsWith("/webdav/") && method === "POST") parameters.push({
     name: "X-HTTP-Method-Override", in: "header", required: true, schema: { type: "string" },
   });
+  const confirmation = confirmationFor(method, routePath);
+  const receipt = confirmation ? [
+    { name: confirmation.revisionHeader, in: "header", required: false, schema: { type: "string", pattern: "^[a-f0-9]{64}$" } },
+    { name: confirmation.acknowledgementHeader, in: "header", required: false, schema: { type: "string", enum: ["0", "1"] } },
+  ] : [];
   return {
     tags: [generatedTag(path)],
     summary: `${method} ${path}`,
@@ -120,7 +127,7 @@ function generatedOperation(method: string, path: string, tr: TFunction): OpenAp
         ...(verb === "MOVE" ? { overwritePermissions: davPermissions.DELETE } : {}),
       }])),
     } : {}),
-    ...(parameters.length > 0 ? { parameters } : {}),
+    ...(parameters.length + receipt.length > 0 ? { parameters: [...parameters, ...receipt] } : {}),
     responses: {
       "2XX": { description: tr("openapiSpec.generated.success") },
       "400": { description: tr("openapiSpec.generated.badRequest") },
@@ -140,7 +147,7 @@ function buildCatalogPaths(
     const item: OpenApiPathItem = {};
     for (const method of route.methods) {
       const key = method.toLowerCase();
-      const base = detailedPaths[path]?.[key] ?? generatedOperation(method, path, tr);
+      const base = detailedPaths[path]?.[key] ?? generatedOperation(method, route.path, tr);
       const contract = contracts[path]?.[key];
       const groups = (path.startsWith("/webdav/") ? davPermissions[method] : route.methodPermissionGroups[method]) ?? [];
       const expression = permissionExpression(groups);

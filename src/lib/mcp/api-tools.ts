@@ -6,6 +6,7 @@ import { ForbiddenError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { supportsJsonCall } from "@/lib/openapi/json-operations";
 import { listTokenOperations, pathParameters, tokenInputHint } from "@/lib/openapi/token-operations";
+import { mirrorConfirmation, purgeConfirmation } from "@/lib/operations/confirmation";
 import { spendServiceReadBudget } from "./service-tools";
 import { defineTool } from "./tool-types";
 
@@ -18,12 +19,18 @@ const listInput = z.strictObject({
   limit: z.number().int().min(1).max(100).optional(),
 });
 const queryValue = z.union([z.string(), z.number(), z.boolean()]);
+const revision = z.string().regex(/^[a-f0-9]{64}$/).describe("Exact revision from the preview response for this scope or job.");
+const confirmation = z.union([
+  z.strictObject({ kind: z.literal(purgeConfirmation.kind), revision, allCustomers: z.boolean().optional() }),
+  z.strictObject({ kind: z.literal(mirrorConfirmation.kind), revision, highLoss: z.boolean().optional() }),
+]).describe("After reviewing a purge or mirror preview, pass its kind and revision. Set the relevant acknowledgement only for an explicitly confirmed warning.");
 const callInput = z.strictObject({
   method: methods,
   path: z.string().min(1).max(240).describe("Exact template from list, including [id] placeholders."),
   params: z.record(z.string(), z.string().regex(/^[a-zA-Z0-9_-]{1,256}$/)).optional().describe("Values for the template, e.g. {id: '…'}."),
   query: z.record(z.string(), z.union([queryValue, z.array(queryValue)])).optional().describe("Query parameters. Use an array for a repeated key."),
   body: z.record(z.string(), z.unknown()).optional().describe("JSON request body for a write."),
+  confirmation: confirmation.optional(),
 });
 
 export type ApiCall = z.infer<typeof callInput>;

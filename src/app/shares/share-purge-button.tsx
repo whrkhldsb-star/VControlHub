@@ -12,6 +12,7 @@ import { useToast } from "@/components/toast-provider";
 import { api } from "@/lib/http/api-client";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
+import { confirmationHeaders, purgeConfirmation } from "@/lib/operations/confirmation";
 
 /**
  * Delete the records of every revoked and expired link at once. Links that no longer open anything
@@ -41,9 +42,9 @@ export function SharePurgeButton({ teamId = null }: { teamId?: string | null }) 
     setBusy(true);
     setError(null);
     try {
-      const result = await api.delete<{ deleted: number }>("/api/share-links?purge=inactive", { headers: {
-        "x-purge-revision": preview.revision, "x-confirm-all-customers": confirmedAll ? "1" : "0",
-      } });
+      const result = await api.delete<{ deleted: number }>("/api/share-links?purge=inactive", {
+        headers: confirmationHeaders(purgeConfirmation, preview.revision, confirmedAll),
+      });
       setOpen(false);
       addToast(result.deleted > 0 ? "success" : "info", result.deleted > 0 ? t("sharesPage.purge.done", { count: result.deleted }) : t("sharesPage.purge.none"));
       router.refresh();
