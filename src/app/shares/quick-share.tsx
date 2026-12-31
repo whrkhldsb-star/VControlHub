@@ -6,6 +6,7 @@ import { ActionButton } from "@/components/action-button";
 import { Check, Copy, Upload } from "@/components/icons";
 import { Card } from "@/components/page-shell";
 import { normalizeRelativePath } from "@/components/storage/file-upload-helpers";
+import { InterruptedQuickShares } from "@/components/storage/interrupted-uploads";
 import { useQuickShares } from "@/components/storage/quick-share-provider";
 import { UploadQueueItems } from "@/components/storage/storage-upload-provider";
 import { Notice, Spinner } from "@/components/ui-primitives";
@@ -104,6 +105,7 @@ export function QuickShare({ nodes, directory }: { nodes: UploadNode[]; director
       </button>
       {node && <p className="mt-2 break-words text-xs text-[var(--text-muted)]">{t("sharesPage.quick.destination", { node: node.name, directory })}</p>}
       {error && <Notice tone="danger" compact className="mt-2">{error}</Notice>}
+      <InterruptedQuickShares queue={queue} nodes={nodes} onShare={enqueue} />
       {pending.length > 0 && <UploadQueueItems queue={queue} ids={pending} />}
       {links.length > 0 && (
         <div aria-live="polite" className="mt-3 max-h-96 space-y-2 overflow-y-auto">

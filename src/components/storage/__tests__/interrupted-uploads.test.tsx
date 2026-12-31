@@ -13,6 +13,8 @@ vi.mock("next/navigation", async (importOriginal) => ({
 import { listInterruptedUploads } from "@/components/upload/interrupted-uploads";
 import { StorageUploadProvider, StorageUploadStatus } from "../storage-upload-provider";
 import { StorageUploadQueue } from "../storage-upload-queue";
+import { InterruptedQuickShares } from "../interrupted-uploads";
+import { QuickShareProvider, useQuickShares } from "../quick-share-provider";
 
 const CHUNK = 5 * 1024 * 1024;
 const SCOPE = "user:team";
@@ -24,9 +26,13 @@ function mockServer(options: { hold?: boolean } = {}) {
     id: "s1", status: "PENDING", totalSize: 2 * CHUNK + 10, totalChunks: 3, chunkSize: CHUNK, receivedChunks: [] as number[],
     storageNodeId: "node", relativePath: "videos/holiday.mp4", expiresAt: new Date(Date.now() + 3_600_000).toISOString(), recoveryRequired: false,
   };
-  const calls = { init: 0, chunks: [] as number[], completed: 0, deleted: 0, gone: false };
+  const calls = { init: 0, chunks: [] as number[], completed: 0, deleted: 0, gone: false, shared: 0 };
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), location.origin);
+    if (url.pathname === "/api/share-links") {
+      calls.shared++;
+      return Response.json({ token: "published", share: { id: "link", expiresAt: null } });
+    }
     if (url.pathname === "/api/storage/upload/init") { calls.init++; return Response.json({ session }, { status: 201 }); }
     if (url.pathname.endsWith("/complete")) { calls.completed++; session.status = "COMPLETED"; return Response.json({ session, relativePath: session.relativePath, size: session.totalSize, storageNodeId: "node" }); }
     if (url.pathname.endsWith("/chunk")) {
@@ -42,10 +48,10 @@ function mockServer(options: { hold?: boolean } = {}) {
 }
 
 /** An upload that stopped after its first part because the page went away. */
-async function interruptedUpload() {
+async function interruptedUpload(quickShare = false) {
   const server = mockServer({ hold: true });
   const queue = new StorageUploadQueue(SCOPE);
-  queue.enqueue([{ file: video(), path: "videos/holiday.mp4", replace: false }], "node");
+  queue.enqueue([{ file: video(), path: "videos/holiday.mp4", replace: false, quickShare }], "node");
   await vi.waitFor(() => expect(server.session.receivedChunks).toEqual([0]));
   queue.dispose();
   server.release();
@@ -53,6 +59,13 @@ async function interruptedUpload() {
   return server;
 }
 const panel = () => render(<StorageUploadProvider scope={SCOPE}><StorageUploadStatus /></StorageUploadProvider>);
+function QuickShareResume() {
+  const { queue, links, enqueue } = useQuickShares();
+  return <>
+    <InterruptedQuickShares queue={queue} nodes={[{ id: "node" }]} onShare={enqueue} />
+    {links[0]?.url}
+  </>;
+}
 const pick = async (file: File) => {
   const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
   await userEvent.setup().upload(input, file);
@@ -69,6 +82,33 @@ afterEach(() => {
 });
 
 describe("uploads cut off by a reload", () => {
+  it("resumes with a public link only after an explicit choice on the share page", async () => {
+    const { calls } = await interruptedUpload(true);
+    render(<StorageUploadProvider scope={SCOPE}>
+      <QuickShareProvider userId="user" teamId="team"><QuickShareResume /></QuickShareProvider>
+    </StorageUploadProvider>);
+    const user = userEvent.setup();
+    const resume = await screen.findByRole("button", { name: "选择原文件，续传并分享" });
+    expect(calls.shared).toBe(0);
+    await user.click(resume);
+    await pick(video());
+    expect(await screen.findByText(/\/share\/published/)).toBeVisible();
+    expect(calls).toMatchObject({ init: 1, chunks: [1, 2], completed: 1, shared: 1 });
+    expect(localStorage).toHaveLength(0);
+  });
+
+  it("keeps ordinary uploads out of the public list and allows private continuation of a quick upload", async () => {
+    await interruptedUpload();
+    expect(await listInterruptedUploads(SCOPE, undefined, true)).toEqual([]);
+    localStorage.clear();
+    const { calls } = await interruptedUpload(true);
+    panel();
+    await userEvent.setup().click(await screen.findByRole("button", { name: "选择文件继续" }));
+    await pick(video());
+    await waitFor(() => expect(calls.completed).toBe(1));
+    expect(calls.shared).toBe(0);
+  });
+
   it("says how far one got, and sends only the rest once the same file is chosen, whatever name and date it has now", async () => {
     const user = userEvent.setup();
     const { calls } = await interruptedUpload();

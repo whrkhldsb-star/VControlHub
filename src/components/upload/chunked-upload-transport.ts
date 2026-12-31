@@ -26,6 +26,7 @@ export type StorageUploadTarget = {
   signal?: AbortSignal;
   scope?: string;
   refuseExisting?: boolean;
+  quickShare?: boolean;
   retryUnknown?: boolean;
 };
 
@@ -54,6 +55,8 @@ export type SavedUploadSession = {
   storageNodeId?: string;
   relativePath?: string;
   refuseExisting?: boolean;
+  /** Display a separate "resume and share" choice. Only the user's next click can publish. */
+  quickShare?: boolean;
 };
 
 export const STORAGE_UPLOAD_KEY = "vcStorageUploadSession:";
@@ -88,6 +91,7 @@ function saveSession({ key, target, session }: Upload) {
     sessionId: session.id, filename: file.name, size: file.size, lastModified: file.lastModified,
     storageNodeId, relativePath,
     refuseExisting: target.kind === "storage" ? target.refuseExisting ?? false : undefined,
+    quickShare: target.kind === "storage" && target.quickShare ? true : undefined,
   };
   try {
     window.localStorage.setItem(key, JSON.stringify(saved));
@@ -150,7 +154,11 @@ export async function openChunkedUpload(target: UploadTarget): Promise<Upload> {
     try {
       const { session } = await api.get<{ session: MediaUploadSessionView }>(uploadSessionUrl(saved.sessionId), { signal });
       signal?.throwIfAborted();
-      if (canResume(target, saved, session)) return { key, target, session, resumed: true };
+      if (canResume(target, saved, session)) {
+        const upload = { key, target, session, resumed: true };
+        if (target.kind === "storage" && Boolean(saved.quickShare) !== Boolean(target.quickShare)) saveSession(upload);
+        return upload;
+      }
     } catch (error) {
       // A lost response can hide a successful commit. Only a confirmed 404 permits re-init on lookup failure.
       signal?.throwIfAborted();

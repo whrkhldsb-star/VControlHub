@@ -72,7 +72,7 @@ function useShareTasks(userId: string, teamId: string | null) {
   }, [queue, pending, publish]);
 
   function enqueue(files: UploadRequest[], nodeId: string) {
-    const ids = queue.enqueue(files, nodeId);
+    const ids = queue.enqueue(files.map(file => ({ ...file, quickShare: true })), nodeId);
     setPending(current => [...ids, ...current]);
   }
 

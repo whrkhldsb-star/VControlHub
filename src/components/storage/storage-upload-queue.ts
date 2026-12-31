@@ -42,10 +42,11 @@ type UploadRecord = {
   cancelRequested?: boolean;
   /** The name is believed free: the server refuses instead of replacing a file that is there after all. */
   refuseExisting?: boolean;
+  quickShare?: boolean;
   retryUnknown?: boolean;
 };
 /** A file to upload. `replace` says the person agreed to replace a file of that name. */
-export type UploadRequest = { file: File; path: string; replace?: boolean };
+export type UploadRequest = { file: File; path: string; replace?: boolean; quickShare?: boolean };
 /** States a new drop of the same file may take over: nothing is on its way for them. */
 const REPLACEABLE_STATES: readonly UploadState[] = ["error", "unknown"];
 export type UploadResult = { relativePath: string; size: number };
@@ -109,9 +110,9 @@ export class StorageUploadQueue {
     for (const id of superseded) this.records.delete(id);
     this.snapshot = this.snapshot.filter((item) => !superseded.has(item.id));
     const ids: string[] = [];
-    for (const { file, path, replace } of files) {
+    for (const { file, path, replace, quickShare } of files) {
       const id = randomId();
-      this.records.set(id, { file, refuseExisting: replace === false });
+      this.records.set(id, { file, refuseExisting: replace === false, quickShare });
       this.snapshot = [
         ...this.snapshot,
         {
@@ -268,6 +269,7 @@ export class StorageUploadQueue {
           storageNodeId: item.nodeId,
           relativePath: item.path,
           refuseExisting: record.refuseExisting,
+          quickShare: record.quickShare,
           retryUnknown,
           signal: controller.signal,
           scope: this.scope,

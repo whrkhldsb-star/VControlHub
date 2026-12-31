@@ -16,6 +16,7 @@ export type InterruptedUpload = {
   nodeId: string;
   path: string;
   replace: boolean;
+  quickShare?: boolean;
   percent: number;
 };
 
@@ -31,7 +32,7 @@ export async function whileSendingUpload<T>(sessionId: string, send: () => Promi
   return navigator.locks ? navigator.locks.request(lockName(sessionId), { mode: "shared" }, send) : send();
 }
 
-function savedUploads(scope: string) {
+function savedUploads(scope: string, quickOnly: boolean) {
   // The key begins with the JSON array [scope, digest].
   const prefix = STORAGE_UPLOAD_KEY + JSON.stringify([scope]).slice(0, -1) + ",";
   const found: Array<{ key: string; saved: SavedUploadSession }> = [];
@@ -40,7 +41,7 @@ function savedUploads(scope: string) {
       const key = window.localStorage.key(index);
       if (!key?.startsWith(prefix)) continue;
       const saved = JSON.parse(window.localStorage.getItem(key) ?? "null") as SavedUploadSession | null;
-      if (saved?.sessionId && saved.storageNodeId && saved.relativePath) found.push({ key, saved });
+      if (saved?.sessionId && saved.storageNodeId && saved.relativePath && (!quickOnly || saved.quickShare === true)) found.push({ key, saved });
     }
   } catch {
     // No storage, or another program's value under our prefix: there is nothing to offer.
@@ -57,8 +58,8 @@ function forget(key: string) {
 }
 
 /** The uploads this account began here for this customer that stopped half-way, as the server still holds them. */
-export async function listInterruptedUploads(scope: string, signal?: AbortSignal): Promise<InterruptedUpload[]> {
-  const saved = savedUploads(scope);
+export async function listInterruptedUploads(scope: string, signal?: AbortSignal, quickOnly = false): Promise<InterruptedUpload[]> {
+  const saved = savedUploads(scope, quickOnly);
   if (!saved.length) return [];
   const sending = new Set((await navigator.locks?.query())?.held?.map((lock) => lock.name) ?? []);
   const rows = await Promise.all(saved.map(async ({ key, saved: entry }): Promise<InterruptedUpload | null> => {
@@ -66,11 +67,13 @@ export async function listInterruptedUploads(scope: string, signal?: AbortSignal
     try {
       const { session } = await api.get<{ session: MediaUploadSessionView }>(uploadSessionUrl(entry.sessionId), { signal });
       const waiting = (session.status === "PENDING" || session.status === "UPLOADING") && !session.recoveryRequired;
+      if (session.storageNodeId !== entry.storageNodeId || session.relativePath !== entry.relativePath || session.totalSize !== entry.size) return null;
       // A finished, failed or uncertain one stays saved: choosing its file again reconciles it.
       if (!waiting || Date.parse(session.expiresAt) <= Date.now()) return null;
       return {
         key, sessionId: entry.sessionId, filename: entry.filename, size: entry.size, lastModified: entry.lastModified,
         nodeId: entry.storageNodeId!, path: entry.relativePath!, replace: !entry.refuseExisting,
+        quickShare: entry.quickShare === true,
         percent: Math.floor(100 * session.receivedChunks.length / Math.max(1, session.totalChunks)),
       };
     } catch (error) {

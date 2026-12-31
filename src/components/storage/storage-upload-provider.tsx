@@ -62,7 +62,7 @@ export function StorageUploadStatus() {
   const [collapsed, setCollapsed] = useState(false);
   // Cut-off uploads wait where files are; the panel does not follow the person to every page for them alone.
   const path = usePathname();
-  const visible = path === "/files" || path?.startsWith("/files/") || items.length > 0;
+  const visible = path === "/files" || path?.startsWith("/files/") || (path !== "/shares" && items.length > 0);
   const { rows: interrupted, remove } = useInterruptedUploads(queue, items, visible);
   if (!items.length && !interrupted.length) return null;
   const active = items.filter((item) => ACTIVE_STATES.has(item.state));

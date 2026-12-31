@@ -1,38 +1,53 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { ActionButton } from "@/components/action-button";
 import { discardInterruptedUpload, listInterruptedUploads, matchInterruptedUpload, type InterruptedUpload } from "@/components/upload/interrupted-uploads";
 import { formatBytes } from "@/lib/format/bytes";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
-import type { QueuedUpload, StorageUploadQueue } from "./storage-upload-queue";
+import type { QueuedUpload, StorageUploadQueue, UploadRequest } from "./storage-upload-queue";
 
 /**
  * Uploads that a reload or a closed tab cut off. The page lost the files, so each one is chosen again; what had
  * arrived stays and only the rest is sent. An upload of the same place that is in the queue by now replaces its row.
  */
-export function useInterruptedUploads(queue: StorageUploadQueue, items: readonly QueuedUpload[], visible: boolean) {
+export function useInterruptedUploads(queue: StorageUploadQueue, items: readonly QueuedUpload[], visible: boolean, quickOnly = false) {
   const [uploads, setUploads] = useState<InterruptedUpload[]>([]);
   useEffect(() => {
     if (!visible) return;
     const controller = new AbortController();
-    listInterruptedUploads(queue.scope, controller.signal)
+    listInterruptedUploads(queue.scope, controller.signal, quickOnly)
       .then((found) => {
         if (!controller.signal.aborted) setUploads((previous) => previous.length || found.length ? found : previous);
       })
       .catch(() => undefined);
     return () => controller.abort();
-  }, [queue, visible]);
+  }, [queue, visible, quickOnly]);
   const rows = visible ? uploads.filter((upload) => !items.some((item) => item.nodeId === upload.nodeId && item.path === upload.path)) : [];
   return { rows, remove: (upload: InterruptedUpload) => setUploads((current) => current.filter((row) => row.key !== upload.key)) };
 }
 
-export function InterruptedUploadRows({ queue, rows, onRemove }: {
+type ResumeShare = (files: UploadRequest[], nodeId: string) => void;
+
+export function InterruptedQuickShares({ queue, nodes, onShare }: {
+  queue: StorageUploadQueue;
+  nodes: { id: string }[];
+  onShare: ResumeShare;
+}) {
+  const items = useSyncExternalStore(queue.subscribe, queue.getSnapshot, queue.getSnapshot);
+  const { rows, remove } = useInterruptedUploads(queue, items, true, true);
+  const available = rows.filter(row => row.quickShare && nodes.some(node => node.id === row.nodeId));
+  if (!available.length) return null;
+  return <InterruptedUploadRows queue={queue} rows={available} onShare={onShare} onRemove={remove} />;
+}
+
+export function InterruptedUploadRows({ queue, rows, onRemove, onShare }: {
   queue: StorageUploadQueue;
   rows: InterruptedUpload[];
   onRemove: (upload: InterruptedUpload) => void;
+  onShare?: ResumeShare;
 }) {
   const { t } = useI18n();
   const input = useRef<HTMLInputElement>(null);
@@ -60,7 +75,9 @@ export function InterruptedUploadRows({ queue, rows, onRemove }: {
   const resume = (upload: InterruptedUpload, file: File) => run(upload, async () => {
     const same = await matchInterruptedUpload(upload, file);
     if (!same) return t("storageUpload.interruptedOther", { name: upload.filename, size: formatBytes(upload.size) });
-    queue.enqueue([{ file: same, path: upload.path, replace: upload.replace }], upload.nodeId);
+    const requests = [{ file: same, path: upload.path, replace: upload.replace }];
+    if (onShare && upload.quickShare) onShare(requests, upload.nodeId);
+    else queue.enqueue(requests, upload.nodeId);
     return null;
   });
 
@@ -86,7 +103,7 @@ export function InterruptedUploadRows({ queue, rows, onRemove }: {
             {problem?.key === upload.key ? <p role="alert" className="break-words text-xs text-[var(--danger)]">{problem.text}</p> : null}
             <div className="mt-1.5 flex flex-wrap gap-2">
               <ActionButton size="sm" variant="secondary" loading={busyKey === upload.key} disabled={busyKey !== null} onClick={() => choose(upload)}>
-                {t("storageUpload.interruptedChoose")}
+                {t(onShare ? "sharesPage.quick.resume" : "storageUpload.interruptedChoose")}
               </ActionButton>
               <ActionButton size="sm" variant="ghost" disabled={busyKey !== null} onClick={() => void run(upload, async () => { await discardInterruptedUpload(upload); return null; })}>
                 {t("storageUpload.interruptedDiscard")}
