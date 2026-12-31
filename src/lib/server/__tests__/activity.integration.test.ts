@@ -1,9 +1,10 @@
 // @vitest-environment node
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { NotFoundError } from "@/lib/errors";
 import type { TeamSession } from "@/lib/auth/team-scope";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
+import { getServerDiagnosis } from "../diagnosis";
 import { getServerActivity } from "../activity";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("server activity visibility", () => {
@@ -39,6 +40,38 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("server acti
     await prisma.vpsBackupRecord.create({ data: {
       id: "backup", serverId, backupType: "nginx-config", status: "FAILED", createdAt: when(1), localPath: "archive secret",
     } });
+  });
+
+  it("compares adjacent windows, excludes offline placeholders and gates each diagnosis source", async ({ onTestFinished }) => {
+    vi.useFakeTimers({ toFake: ["Date"] }).setSystemTime(when(35));
+    onTestFinished(() => { vi.useRealTimers(); });
+    const minute = 60_000;
+    const at = (minutes: number) => new Date(Date.now() - minutes * minute);
+    await prisma.metricSnapshot.createMany({ data: [
+      { cpuUsage: 30, createdAt: at(65), isOnline: true },
+      { cpuUsage: 0, createdAt: at(20), isOnline: false },
+      { cpuUsage: 90, createdAt: at(15), isOnline: true, processCount: 120 },
+    ].map(row => ({ ...row, serverId, teamId, intervalSeconds: 300 })) });
+    await prisma.quickService.create({ data: {
+      instanceKey: serverId, serverId, name: "worker", slug: "worker", status: "running", image: "worker:v1", port: 8081,
+      envJson: "service secret",
+    } });
+    await prisma.executionLog.create({ data: { serverId, commandRequestId: "command", summary: "log secret", createdAt: when(4) } });
+    const limited = await getServerDiagnosis(viewer, serverId, 1);
+    expect(limited).toMatchObject({
+      previous: { cpuAverage: 30 }, current: { samples: 2, offline: 1, cpuAverage: 90 },
+      cpuPeakSample: { cpuUsage: 90, processCount: 120 },
+    });
+    for (const field of ["deployments", "incidents", "executions", "containers"]) expect(limited).not.toHaveProperty(field);
+    const result = await getServerDiagnosis(operator, serverId, 1);
+    expect(result.executions?.map(row => row.id)).toEqual(["command"]);
+    expect(result.executions?.[0]).toMatchObject({ logCount: 1, lastLogAt: when(4).toISOString() });
+    expect(result).not.toHaveProperty("containers");
+    const docker = await getServerDiagnosis({ ...viewer, permissions: ["server:read", "docker:manage"] }, serverId);
+    expect(docker.containers).toEqual([{ slug: "worker", status: "running", recordedAt: expect.any(String) }]);
+    expect(result.incidents?.map(row => row.id)).toEqual(["platform", "current"]);
+    expect(JSON.stringify(result)).not.toMatch(/sensitive|secret/);
+    await expect(getServerDiagnosis({ ...operator, userId: "denied" }, serverId)).rejects.toBeInstanceOf(NotFoundError);
   });
 
   it("merges only the current owner's activity, hiding command-derived titles, output and delivery data", async () => {

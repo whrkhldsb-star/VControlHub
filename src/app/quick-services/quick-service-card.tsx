@@ -11,15 +11,7 @@ import { useI18n } from "@/lib/i18n/use-locale";
 import { Badge } from "@/components/ui-primitives";
 import type { CatalogItem } from "./quick-services-shared";
 
-const statusLabelKeys: Record<string, string> = {
-  available: "qsPage.statusAvailable",
-  // Queued by this page, not yet taken by the worker (the page's own status: the catalog has no row yet).
-  queued: "qsPage.statusQueued",
-  installing: "qsPage.statusInstalling",
-  running: "qsPage.statusRunning",
-  stopped: "qsPage.statusStopped",
-  error: "qsPage.statusError",
-};
+import { quickServiceStatusLabel } from "@/lib/quick-service/status-label";
 
 /** An error longer than this (or on several lines) is clamped to two lines with a control to read it whole. */
 const LONG_ERROR_CHARS = 90;
@@ -105,7 +97,7 @@ export function ServiceCard({
             </Badge>
           )}
           <StatusBadge tone={item.status === "running" ? "success" : item.status === "error" ? "danger" : item.status === "installing" ? "warning" : item.status === "queued" ? "accent" : "neutral"} size="sm">
-            {(statusLabelKeys[item.status] && t(statusLabelKeys[item.status] as string)) || item.status}
+            {quickServiceStatusLabel(t, item.status)}
           </StatusBadge>
         </div>
       </div>

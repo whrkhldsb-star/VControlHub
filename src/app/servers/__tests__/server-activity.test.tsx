@@ -4,11 +4,25 @@ import { describe, expect, it, vi } from "vitest";
 
 import { api } from "@/lib/http/api-client";
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
+import { ServerDiagnosisPanel } from "../server-diagnosis";
 import { ServerActivity } from "../server-activity";
 
 vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn() } }));
 
 describe("ServerActivity", () => {
+  it("loads adjacent periods only when expanded and links related operations", async () => {
+    vi.mocked(api.get).mockClear().mockResolvedValueOnce({
+      current: { samples: 2, cpuAverage: 67, lastSample: "2026-12-30T00:00:00Z", offline: 0 }, previous: { cpuAverage: 22 },
+      deployments: [{ id: "dep", at: "2026-12-30T00:00:00Z", status: "COMPLETED" }], lastSevenDays: [],
+    });
+    render(<ServerDiagnosisPanel serverId="srv" />);
+    expect(api.get).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByText("近 24 小时诊断"));
+    expect(await screen.findByText("前 24 小时 22%")).toBeVisible();
+    await userEvent.click(screen.getByText("同期部署、告警与命令（1）"));
+    expect(screen.getByRole("link", { name: "部署" }).getAttribute("href")).toContain("dep");
+    vi.mocked(api.get).mockClear();
+  });
   it("reads on demand, links the exact request and incident, and opens the selected backup", async () => {
     const at = "2026-01-01T12:00:00.000Z";
     const open = vi.fn();

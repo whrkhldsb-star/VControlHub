@@ -28,6 +28,8 @@ The managed `Server` and its endpoint, credentials, customer, lifecycle, Agent i
 | `service-direct-gateway.ts`, `direct-gateway-key.ts` | Direct access configuration and gateway key versions |
 | `service-deletion-impact.ts`, `service-profile-deletion.ts` | Dependency checks, transactional removal and remote cleanup |
 
+The server diagnosis reads metrics and recent events in one repeatable-read snapshot. A server grant permits resource aggregates only. Command, deployment and incident evidence each require their own read permission and match the current customer. Recorded container status requires Docker management and connect access. The diagnosis only reports log timestamps and counts. Raw commands, logs, container configuration and incident messages stay out of the diagnosis.
+
 ## Lifecycle
 
 Callers use `agent-service.ts`. Modules inside `agent/` import their dependencies directly. The `tokenHash` and `installProof` helpers in `identity.ts` are private to this directory. Script versions live in `agent-version.ts`, host locks in `agent-lifecycle-scripts.ts` and transport timeouts in `../ssh/agent-transport.ts`.
