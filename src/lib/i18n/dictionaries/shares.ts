@@ -222,7 +222,7 @@ export const en: Record<string, string> = {
   "sharesPage.quick.title": "Quick share",
   "sharesPage.quick.description": "Each uploaded file gets a public download link that expires in {hours} {hours|hour|hours}.",
   "sharesPage.quick.upload": "Choose or drop files to upload and share",
-  "sharesPage.quick.destination": "Files stay in {node} / {directory} after the links expire.",
+  "sharesPage.quick.destination": "After the links expire, files stay in {node} / {directory}.",
   "sharesPage.quick.limit": "Upload up to {max} files at a time.",
   "sharesPage.quick.filesOnly": "Drop files here. To share a folder, select it from the drive below.",
   "sharesPage.quick.linkError": "Uploaded to {path}. Could not get the share link.",
