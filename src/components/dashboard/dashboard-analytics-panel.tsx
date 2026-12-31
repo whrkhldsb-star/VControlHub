@@ -38,6 +38,8 @@ type ImageBedTrendPoint = {
 };
 
 type DashboardAnalytics = {
+  asOf?: string;
+  timeZone?: string;
   servers?: ServerMetricPoint[];
   downloads?: DownloadTrendPoint[];
   audit?: AuditTrendPoint[];
@@ -65,9 +67,9 @@ export function formatShortDate(value: string) {
 }
 
 /** Every day up to today, with `empty` where nothing happened: the server leaves such a day out, and the bars beside it closed the gap. */
-export function everyDay<T extends { date: string }>(points: readonly T[], days: number, empty: Omit<T, "date">, now = new Date()): T[] {
+export function everyDay<T extends { date: string }>(points: readonly T[], days: number, empty: Omit<T, "date">, now = new Date(), timeZone?: string): T[] {
   const byDay = new Map(points.map((point) => [point.date, point]));
-  return Array.from({ length: days }, (_, index) => appTimeZoneDateKey(shiftAppTimeZoneDay(now, index - days + 1)))
+  return Array.from({ length: days }, (_, index) => appTimeZoneDateKey(shiftAppTimeZoneDay(now, index - days + 1, timeZone), timeZone))
     .map((date) => byDay.get(date) ?? ({ ...empty, date } as T));
 }
 
@@ -91,17 +93,23 @@ export function DashboardAnalyticsPanel({ visible = allTrends }: { visible?: Das
   const error = analytics.error ?? "";
 
   const latestServerMetric = data?.servers?.at(-1);
-  const downloadTotals = useMemo(() => {
-    return (data?.downloads ?? []).reduce(
-      (acc, item) => ({
-        completed: acc.completed + (item.completed ?? 0),
-        failed: acc.failed + (item.failed ?? 0),
-        running: acc.running + (item.running ?? 0),
-        pending: acc.pending + (item.pending ?? 0),
-      }),
-      { completed: 0, failed: 0, running: 0, pending: 0 },
-    );
-  }, [data?.downloads]);
+  const { downloads, audit, images } = useMemo(() => {
+    const asOf = data?.asOf ? new Date(data.asOf) : new Date();
+    return {
+      downloads: everyDay(data?.downloads ?? [], 7, { completed: 0, failed: 0, running: 0, pending: 0 }, asOf, data?.timeZone),
+      audit: everyDay(data?.audit ?? [], 30, { total: 0 }, asOf, data?.timeZone),
+      images: everyDay(data?.imageBed ?? [], 7, { count: 0, size: 0 }, asOf, data?.timeZone),
+    };
+  }, [data]);
+  const downloadTotals = downloads.reduce(
+    (acc, item) => ({
+      completed: acc.completed + (item.completed ?? 0),
+      failed: acc.failed + (item.failed ?? 0),
+      running: acc.running + (item.running ?? 0),
+      pending: acc.pending + (item.pending ?? 0),
+    }),
+    { completed: 0, failed: 0, running: 0, pending: 0 },
+  );
 
   if (!anyAllowed) return null;
   const showServers = visible.servers && data?.servers !== undefined;
@@ -171,7 +179,7 @@ export function DashboardAnalyticsPanel({ visible = allTrends }: { visible?: Das
                     <MiniStat label={t("dashboard.running")} value={downloadTotals.running} color="cyan" />
                     <MiniStat label={t("dashboard.analytics.pending")} value={downloadTotals.pending} color="amber" />
                   </div>
-                  <StackedDownloadBars points={everyDay(data.downloads, 7, { completed: 0, failed: 0, running: 0, pending: 0 })} />
+                  <StackedDownloadBars points={downloads} />
                 </div>
               ) : (
                 <EmptyAnalyticsState text={t("dashboard.analytics.no-downloads")} />
@@ -184,9 +192,9 @@ export function DashboardAnalyticsPanel({ visible = allTrends }: { visible?: Das
               <h3 className="ui-title-group">{t("dashboard.analytics.audit-activity")}</h3>
               {data.audit?.length ? (
                 <SparkBars
-                  points={everyDay(data.audit, 30, { total: 0 }).map((point) => ({ label: formatShortDate(point.date), value: point.total }))}
+                  points={audit.map((point) => ({ label: formatShortDate(point.date), value: point.total }))}
                   color="violet"
-                  caption={t("dashboard.analytics.audit-total", { count: data.audit.reduce((sum, point) => sum + point.total, 0), max: Math.max(...data.audit.map((point) => point.total)) })}
+                  caption={t("dashboard.analytics.audit-total", { count: audit.reduce((sum, point) => sum + point.total, 0), max: Math.max(...audit.map((point) => point.total)) })}
                 />
               ) : (
                 <EmptyAnalyticsState text={t("dashboard.analytics.no-audit")} />
@@ -200,11 +208,11 @@ export function DashboardAnalyticsPanel({ visible = allTrends }: { visible?: Das
               {data.imageBed?.length ? (
                 <div className="mt-4">
                   <SparkBars
-                    points={everyDay(data.imageBed, 7, { count: 0, size: 0 }).map((point) => ({ label: formatShortDate(point.date), value: point.count }))}
+                    points={images.map((point) => ({ label: formatShortDate(point.date), value: point.count }))}
                     color="pink"
                     caption={t("dashboard.analytics.image-total", {
-                      count: data.imageBed.reduce((sum, point) => sum + point.count, 0),
-                      size: formatBytes(data.imageBed.reduce((sum, point) => sum + point.size, 0), { zero: "0 B", fallback: "0 B" }),
+                      count: images.reduce((sum, point) => sum + point.count, 0),
+                      size: formatBytes(images.reduce((sum, point) => sum + point.size, 0), { zero: "0 B", fallback: "0 B" }),
                     })}
                   />
                 </div>

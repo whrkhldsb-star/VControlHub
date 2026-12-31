@@ -24,10 +24,11 @@ describe("DashboardAnalyticsPanel", () => {
 
   it("loads the dashboard analytics API and renders operational trends", async () => {
     getMock.mockResolvedValue({
+      asOf: "2026-01-01T08:00:00Z", timeZone: "Asia/Shanghai",
       servers: [{ time: "2026-01-01T00:00:00.000Z", cpu: 12, memory: 34, disk: 56 }],
       downloads: [{ date: "2026-01-01", completed: 2, failed: 1, running: 1, pending: 0 }],
       audit: [{ date: "2026-01-01", total: 3 }],
-      imageBed: [{ date: "2026-01-01", count: 4, size: 4096 }],
+      imageBed: [{ date: "2025-12-25", count: 12, size: 7000 }, { date: "2026-01-01", count: 4, size: 4096 }],
     });
 
     renderPanel();

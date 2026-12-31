@@ -8,8 +8,8 @@ import { evaluateDownloadTargetsReadable } from "@/lib/downloads";
 type Group = { id: string; basePath: string; targetPath: string; day: string; status: string; count: number };
 const PAGE_SIZE = 4_000;
 
-async function* downloadGroups(session: SessionPayload, since?: Date) {
-  const window = since ? Prisma.sql`d."createdAt" >= ${since}` : Prisma.sql`(d.status IN ('PENDING','RUNNING') OR d."updatedAt" >= ${new Date(Date.now() - 7 * 86_400_000)})`;
+async function* downloadGroups(session: SessionPayload, since?: Date, asOf = new Date()) {
+  const window = since ? Prisma.sql`d."createdAt" BETWEEN ${since} AND ${asOf}` : Prisma.sql`(d.status IN ('PENDING','RUNNING') OR d."updatedAt" >= ${new Date(Date.now() - 7 * 86_400_000)})`;
   const day = since ? Prisma.sql`to_char(d."createdAt" AT TIME ZONE 'UTC' AT TIME ZONE ${APP_TIME_ZONE}, 'YYYY-MM-DD')` : Prisma.sql`''::text`;
   let last: Group | undefined;
   do {
@@ -34,10 +34,10 @@ async function* downloadGroups(session: SessionPayload, since?: Date) {
 }
 
 /** Active downloads of any age; terminal counts on the home page cover the last seven days. */
-export async function downloadSummary(session: SessionPayload, since?: Date) {
+export async function downloadSummary(session: SessionPayload, since?: Date, asOf = new Date()) {
   const totals: Record<string, number> = {};
   const days = new Map<string, { completed: number; failed: number; running: number; pending: number }>();
-  for await (const groups of downloadGroups(session, since)) {
+  for await (const groups of downloadGroups(session, since, asOf)) {
     const allowed = await evaluateDownloadTargetsReadable(groups.map(row => ({ targetPath: row.targetPath, storageNode: row })), session);
     groups.forEach((row, index) => {
       if (!allowed[index]) return;

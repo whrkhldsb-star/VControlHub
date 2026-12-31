@@ -1,11 +1,12 @@
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { SessionPayload } from "@/lib/auth/session";
 import {
-  activeCustomerTeamWhere, imageTeamWhere, liveCustomerRowsWhere,
+  activeCustomerTeamWhere, rawActiveCustomerScope,
   serverProfileTeamWhere, serverTeamWhere,
 } from "@/lib/auth/team-scope";
 import { listRecentAuditLogs } from "@/lib/audit/service";
-import { appTimeZoneDateKey } from "@/lib/datetime/time-zone";
+import { Prisma } from "@prisma/client";
+import { APP_TIME_ZONE } from "@/lib/datetime/time-zone";
 import { prisma } from "@/lib/db";
 
 export async function dashboardStats(session: SessionPayload) {
@@ -34,52 +35,13 @@ export async function dashboardStats(session: SessionPayload) {
   };
 }
 
-const ANALYTICS_PAGE_SIZE = 5000;
-
-async function forEachAnalyticsPage<T extends { id: string }>(
-  fetchPage: (cursor?: string) => Promise<T[]>,
-  consume: (row: T) => void,
-) {
-  let cursor: string | undefined;
-  for (;;) {
-    const page = await fetchPage(cursor);
-    for (const row of page) consume(row);
-    if (page.length < ANALYTICS_PAGE_SIZE) return;
-    const nextCursor = page.at(-1)?.id;
-    if (!nextCursor || nextCursor === cursor) {
-      throw new Error("Analytics pagination did not advance");
-    }
-    cursor = nextCursor;
-  }
-}
-
-export async function imageUploadTrend(session: SessionPayload, since: Date, allOwners: boolean) {
-  const dayBuckets = new Map<string, { count: number; size: number }>();
-  await forEachAnalyticsPage(
-    (cursor) =>
-      prisma.imageUpload.findMany({
-        where: {
-          createdAt: { gte: since },
-          ...imageTeamWhere(session),
-          ...liveCustomerRowsWhere(),
-          ...(allOwners ? {} : { userId: session.userId }),
-        },
-        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-        take: ANALYTICS_PAGE_SIZE,
-        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-        select: { id: true, sizeBytes: true, createdAt: true },
-      }),
-    (image) => {
-      const day = appTimeZoneDateKey(image.createdAt);
-      if (!dayBuckets.has(day)) {
-        dayBuckets.set(day, { count: 0, size: 0 });
-      }
-      const bucket = dayBuckets.get(day)!;
-      bucket.count++;
-      bucket.size += image.sizeBytes;
-    },
-  );
-  return Array.from(dayBuckets.entries()).map(
-    ([date, data]) => ({ date, ...data }),
-  );
+export async function imageUploadTrend(session: SessionPayload, since: Date, allOwners: boolean, asOf = new Date()) {
+  return prisma.$queryRaw<Array<{ date: string; count: number; size: number }>>`
+    SELECT to_char(i."createdAt" AT TIME ZONE 'UTC' AT TIME ZONE ${APP_TIME_ZONE}, 'YYYY-MM-DD') AS date,
+           count(*)::int AS count, sum(i."sizeBytes")::float8 AS size
+    FROM image_uploads i
+    WHERE i."createdAt" BETWEEN ${since} AND ${asOf}
+      AND ${rawActiveCustomerScope(session, Prisma.sql`i."teamId"`)}
+      ${allOwners ? Prisma.empty : Prisma.sql`AND i."userId" = ${session.userId}`}
+    GROUP BY 1 ORDER BY 1`;
 }

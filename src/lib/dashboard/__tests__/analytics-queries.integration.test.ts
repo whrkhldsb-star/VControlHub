@@ -12,6 +12,7 @@ import { prisma } from "@/lib/db";
 
 import { dailyAuditActivity, hourlyServerUsage } from "../analytics-queries";
 import { dashboardCommands, failedTaskSummary, openIncidentSummary } from "../attention-queries";
+import { imageUploadTrend } from "@/lib/monitoring/dashboard";
 import { downloadSummary } from "../download-summary";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
@@ -246,6 +247,20 @@ describe.skipIf(!RUN)("dashboard analytics, grouped in PostgreSQL", () => {
       const all = await hourlyServerUsage(since, { ...session, roles: ["admin"], currentTeamId: null });
       expect(all.find(row => row.time === hourA.toISOString())?.cpu).toBe(40);
     } finally { await prisma.team.update({ where: { id: otherTeam }, data: { deletedAt: null } }); }
+  });
+
+  it("groups images at platform midnight within the owner, team and reporting window", async () => {
+    const start = new Date("2026-08-01T15:00:00Z");
+    const end = new Date("2026-08-01T17:00:00Z");
+    const account = { ...session, username: owner, mustChangePassword: false };
+    const image = (createdAt: Date, teamId = team) => ({
+      filename: "item", storageKey: randomUUID(), sizeBytes: 512, mimeType: "image/png", userId: owner, createdAt, teamId,
+    });
+    await prisma.imageUpload.createMany({ data: [image(start), image(end), image(end), image(end, otherTeam), image(new Date(end.getTime() + 1))] });
+    expect(await imageUploadTrend(account, start, false, end)).toEqual([
+      { date: "2026-08-01", count: 1, size: 512 }, { date: "2026-08-02", count: 2, size: 1024 },
+    ]);
+    expect(await imageUploadTrend({ ...account, userId: "unrelated" }, start, false, end)).toEqual([]);
   });
 
   it("counts audit rows per application-time day and action, for one customer or all", async () => {

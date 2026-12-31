@@ -25,14 +25,14 @@ export type DailyAuditActivity = { date: string; total: number; actions: Record<
  * Only measured samples count: an offline sample's zeros, and a server with no
  * metrics channel (online, no values), pulled the fleet's averages down.
  */
-export async function hourlyServerUsage(since: Date, session: TeamSession): Promise<HourlyServerUsage[]> {
+export async function hourlyServerUsage(since: Date, session: TeamSession, asOf = new Date()): Promise<HourlyServerUsage[]> {
   const rows = await prisma.$queryRaw<Array<{ hour: Date; cpu: number; memory: number; disk: number }>>(Prisma.sql`
     SELECT date_trunc('hour', "createdAt") AS hour,
            avg("cpuUsage")::float8 AS cpu,
            avg("memUsage")::float8 AS memory,
            avg("diskUsage")::float8 AS disk
     FROM metric_snapshots
-    WHERE "createdAt" >= ${since}
+    WHERE "createdAt" BETWEEN ${since} AND ${asOf}
       AND "isOnline" = true
       AND "cpuUsage" IS NOT NULL AND "memUsage" IS NOT NULL AND "diskUsage" IS NOT NULL
       AND ${rawActiveCustomerScope(session, Prisma.sql`metric_snapshots."teamId"`)}
@@ -67,7 +67,7 @@ export async function dailyAuditActivity(since: Date, session: AuditSessionScope
            l.action,
            count(*)::int AS count
     FROM audit_logs l
-    WHERE l."createdAt" >= ${since}
+    WHERE l."createdAt" BETWEEN ${since} AND ${now}
       AND ${auditScope(session)}
     GROUP BY 1, 2
     ORDER BY 1, 2

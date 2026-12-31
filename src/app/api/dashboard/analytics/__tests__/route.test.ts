@@ -1,3 +1,4 @@
+import { shiftAppTimeZoneDay } from "@/lib/datetime/time-zone";
 import { Prisma } from "@prisma/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -11,7 +12,6 @@ const { mocks } = vi.hoisted(() => ({
     prisma: {
       server: { findMany: vi.fn() },
       $queryRaw: vi.fn<(...args: Parameters<typeof Prisma.sql>) => Promise<unknown[]>>(),
-      imageUpload: { findMany: vi.fn() },
     },
   },
 }));
@@ -39,9 +39,10 @@ const session = { userId: "u1", username: "viewer", roles: ["viewer"], currentTe
 const readable = { canRead: true, canWrite: false, canDelete: false };
 const denied = { ...readable, canRead: false };
 
-function downloadQuery() {
-  expect(mocks.prisma.$queryRaw).toHaveBeenCalledTimes(1);
-  return Prisma.sql(...mocks.prisma.$queryRaw.mock.calls[0]!);
+function groupedQuery(table: string) {
+  const queries = mocks.prisma.$queryRaw.mock.calls.map(args => Prisma.sql(...args)).filter(query => query.sql.includes(table));
+  expect(queries).toHaveLength(1);
+  return queries[0]!;
 }
 
 describe("/api/dashboard/analytics", () => {
@@ -54,7 +55,6 @@ describe("/api/dashboard/analytics", () => {
     mocks.prisma.server.findMany.mockResolvedValue([]);
     mocks.prisma.$queryRaw.mockResolvedValue([]);
     mocks.getStorageAccessCapabilities.mockResolvedValue(new Map());
-    mocks.prisma.imageUpload.findMany.mockResolvedValue([]);
   });
 
   it("returns the hourly usage of the last day and the audit activity of the last thirty", async () => {
@@ -72,8 +72,8 @@ describe("/api/dashboard/analytics", () => {
     const DAY = 24 * 60 * 60 * 1000;
     expect(before - (serversSince as Date).getTime()).toBeGreaterThanOrEqual(DAY - 5_000);
     expect(before - (serversSince as Date).getTime()).toBeLessThanOrEqual(DAY + 5_000);
-    expect(before - (auditSince as Date).getTime()).toBeGreaterThanOrEqual(30 * DAY - 5_000);
-    expect(before - (auditSince as Date).getTime()).toBeLessThanOrEqual(30 * DAY + 5_000);
+    expect(auditSince).toEqual(shiftAppTimeZoneDay(new Date(body.asOf), -29));
+    expect(mocks.dailyAuditActivity.mock.calls[0]![2]).toEqual(new Date(body.asOf));
   });
 
   it("rejects audit analytics when the session lacks audit:read", async () => {
@@ -118,18 +118,16 @@ describe("/api/dashboard/analytics", () => {
     expect(response.status).toBe(200);
 
     expect(mocks.prisma.server.findMany).not.toHaveBeenCalled();
-    expect(mocks.hourlyServerUsage).toHaveBeenCalledWith(expect.any(Date), session);
-    expect(mocks.dailyAuditActivity).toHaveBeenCalledWith(expect.any(Date), expect.objectContaining({ currentTeamId: "team_a" }));
-    const downloads = downloadQuery();
+    expect(mocks.hourlyServerUsage).toHaveBeenCalledWith(expect.any(Date), session, expect.any(Date));
+    expect(mocks.dailyAuditActivity).toHaveBeenCalledWith(expect.any(Date), expect.objectContaining({ currentTeamId: "team_a" }), expect.any(Date));
+    const downloads = groupedQuery("download_tasks");
     expect(downloads.sql).toContain('d."teamId" = ?');
     expect(downloads.sql).toContain('s."teamId" = ?');
     expect(downloads.sql).toContain('a."canRead" = true');
     expect(downloads.values).toEqual(expect.arrayContaining([session.currentTeamId, session.userId]));
-    expect(mocks.prisma.imageUpload.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({ teamId: "team_a", team: { deletedAt: null }, userId: "u1" }),
-      }),
-    );
+    const images = groupedQuery("image_uploads");
+    expect(images.sql).toContain('i."teamId" = ?');
+    expect(images.values).toEqual(expect.arrayContaining([session.userId, session.currentTeamId]));
   });
 
   it("reads every customer's servers and audit rows for an administrator viewing all customers", async () => {
@@ -140,16 +138,15 @@ describe("/api/dashboard/analytics", () => {
 
     expect(response.status).toBe(200);
     expect(mocks.prisma.server.findMany).not.toHaveBeenCalled();
-    expect(mocks.hourlyServerUsage).toHaveBeenCalledWith(expect.any(Date), { ...session, roles: ["admin"], currentTeamId: null });
-    expect(mocks.dailyAuditActivity).toHaveBeenCalledWith(expect.any(Date), expect.objectContaining({ currentTeamId: null }));
-    const downloads = downloadQuery();
+    expect(mocks.hourlyServerUsage).toHaveBeenCalledWith(expect.any(Date), { ...session, roles: ["admin"], currentTeamId: null }, expect.any(Date));
+    expect(mocks.dailyAuditActivity).toHaveBeenCalledWith(expect.any(Date), expect.objectContaining({ currentTeamId: null }), expect.any(Date));
+    const downloads = groupedQuery("download_tasks");
     expect(downloads.sql).toContain('owner.id = d."teamId" AND owner."deletedAt" IS NOT NULL');
     expect(downloads.sql).toContain('owner.id = s."teamId" AND owner."deletedAt" IS NOT NULL');
     expect(downloads.sql).not.toMatch(/(?:d|s)\."teamId" = \?|user_server_access/);
-    const { where } = mocks.prisma.imageUpload.findMany.mock.calls[0]![0];
-    expect(where).toMatchObject({ team: { isNot: { deletedAt: { not: null } } } });
-    expect(where).not.toHaveProperty("teamId");
-    expect(where).not.toHaveProperty("userId");
+    const images = groupedQuery("image_uploads");
+    expect(images.sql).toContain('owner.id = i."teamId" AND owner."deletedAt" IS NOT NULL');
+    expect(images.sql).not.toMatch(/i\."(?:teamId|userId)" = \?/);
   });
 
   it.each([
@@ -163,11 +160,12 @@ describe("/api/dashboard/analytics", () => {
     const response = await route.GET(new Request("http://local/api/dashboard/analytics?type=image-bed"));
     expect(response.status).toBe(status);
     if (status === 403) {
-      expect(mocks.prisma.imageUpload.findMany).not.toHaveBeenCalled();
+      expect(mocks.prisma.$queryRaw).not.toHaveBeenCalled();
     } else {
-      const { where } = mocks.prisma.imageUpload.findMany.mock.calls[0]![0];
-      expect(where).toMatchObject({ teamId: "team_a", OR: [{ teamId: null }, { team: { deletedAt: null } }] });
-      expect(where.userId).toBe(allOwners ? undefined : session.userId);
+      const images = groupedQuery("image_uploads");
+      expect(images.sql).toContain('i."teamId" = ?');
+      expect(images.sql.includes('i."userId" = ?')).toBe(!allOwners);
+      expect(images.values.includes(session.userId)).toBe(!allOwners);
     }
   });
 
@@ -179,10 +177,10 @@ describe("/api/dashboard/analytics", () => {
 
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ servers: [], audit: [], downloads: [], imageBed: [] });
-    expect(mocks.hourlyServerUsage).toHaveBeenCalledWith(expect.any(Date), { ...session, currentTeamId: null });
+    expect(mocks.hourlyServerUsage).toHaveBeenCalledWith(expect.any(Date), { ...session, currentTeamId: null }, expect.any(Date));
     expect(mocks.dailyAuditActivity).not.toHaveBeenCalled();
-    expect(downloadQuery().sql).toMatch(/\bFALSE\b[\s\S]*\bAND\s*\(FALSE\)/);
-    expect(mocks.prisma.imageUpload.findMany.mock.calls[0]![0].where).toMatchObject({ id: { in: [] } });
+    expect(groupedQuery("download_tasks").sql).toMatch(/\bFALSE\b[\s\S]*\bAND\s*\(FALSE\)/);
+    expect(groupedQuery("image_uploads").sql).toContain("FALSE");
   });
 
   it("adds readable download group counts by application-time day, oldest first", async () => {
@@ -202,7 +200,7 @@ describe("/api/dashboard/analytics", () => {
 
     const body = await (await route.GET(new Request("http://local/api/dashboard/analytics?type=downloads"))).json();
 
-    expect(downloadQuery().values).toEqual(expect.arrayContaining(["Asia/Shanghai", new Date("2026-07-27T00:00:00Z")]));
+    expect(groupedQuery("download_tasks").values).toEqual(expect.arrayContaining(["Asia/Shanghai", new Date("2026-07-27T16:00:00Z")]));
     expect(body.downloads).toEqual([
       { date: "2026-08-01", completed: 0, failed: 2, running: 0, pending: 0 },
       { date: "2026-08-02", completed: 8, failed: 0, running: 0, pending: 0 },

@@ -1,3 +1,4 @@
+import { APP_TIME_ZONE, shiftAppTimeZoneDay } from "@/lib/datetime/time-zone";
 import { jsonResponse } from "@/lib/http/json-response";
 /**
  * Dashboard analytics API — chart data for the main dashboard.
@@ -25,8 +26,7 @@ export const dynamic = "force-dynamic";
 
 type AnalyticsDomain = keyof ReturnType<typeof dashboardAnalyticsAccess>;
 
-const HOUR_MS = 60 * 60 * 1000;
-const DAY_MS = 24 * HOUR_MS;
+const DAY_MS = 86_400_000;
 
 export async function GET(request: Request) {
   return withApiRoute(request, {
@@ -50,33 +50,34 @@ export async function GET(request: Request) {
     }
 
     const include = (domain: AnalyticsDomain) => (type === "all" || type === domain) && readable[domain];
-    const results: Record<string, unknown> = {};
+    const asOf = new Date();
+    const results: Record<string, unknown> = { asOf: asOf.toISOString(), timeZone: APP_TIME_ZONE };
 
     if (include("servers")) {
-      const twentyFourHoursAgo = new Date(Date.now() - 24 * HOUR_MS);
-      results.servers = await hourlyServerUsage(twentyFourHoursAgo, session);
+      const twentyFourHoursAgo = new Date(asOf.getTime() - DAY_MS);
+      results.servers = await hourlyServerUsage(twentyFourHoursAgo, session, asOf);
     }
 
     // Download task trend (last 7 days)
     if (include("downloads")) {
-      const sevenDaysAgo = new Date(Date.now() - 7 * DAY_MS);
-      results.downloads = (await downloadSummary(session, sevenDaysAgo)).days;
+      const sevenDaysAgo = shiftAppTimeZoneDay(asOf, -6);
+      results.downloads = (await downloadSummary(session, sevenDaysAgo, asOf)).days;
     }
 
     // Audit log activity (last 30 days, grouped by day)
     if (include("audit")) {
-      const thirtyDaysAgo = new Date(Date.now() - 30 * DAY_MS);
+      const thirtyDaysAgo = shiftAppTimeZoneDay(asOf, -29);
       const teamId = session.currentTeamId || null;
       results.audit = teamId || seesAllCustomers(session)
-        ? await dailyAuditActivity(thirtyDaysAgo, session)
+        ? await dailyAuditActivity(thirtyDaysAgo, session, asOf)
         : [];
     }
 
     // Image bed storage trend (last 7 days)
     if (include("image-bed")) {
-      const sevenDaysAgo = new Date(Date.now() - 7 * DAY_MS);
+      const sevenDaysAgo = shiftAppTimeZoneDay(asOf, -6);
       const allOwners = sessionHasPermission(session, "team:manage") || sessionHasPermission(session, "media:manage");
-      results.imageBed = await imageUploadTrend(session, sevenDaysAgo, allOwners);
+      results.imageBed = await imageUploadTrend(session, sevenDaysAgo, allOwners, asOf);
     }
 
     return withCacheHeaders(jsonResponse(results), CachePresets.noStore);
