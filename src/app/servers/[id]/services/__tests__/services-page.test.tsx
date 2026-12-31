@@ -60,8 +60,27 @@ describe("the services page", () => {
     await screen.findByText("nginx.service");
     fireEvent.click(within(row("nginx.service")).getByRole("button", { name: "重启" }));
     await waitFor(() => expect(row("nginx.service")).toHaveTextContent("已重启"), { timeout: 5_000 });
-    expect(api.post).toHaveBeenCalledWith("/api/servers/srv-1/services", { action: "restart", name: "nginx.service" });
+    expect(api.post).toHaveBeenCalledWith("/api/servers/srv-1/services", { action: "restart", name: "nginx.service", idempotencyKey: expect.stringMatching(/^service-ui:/) });
     await waitFor(() => expect(listReads()).toBeGreaterThan(1));
+  });
+
+  it("keeps a lost restart receipt per service even while another row is submitted", async () => {
+    answer([NGINX, BROKEN], () => ({ status: "PENDING_APPROVAL" }));
+    vi.mocked(api.post).mockRejectedValueOnce(new Error("lost answer"))
+      .mockResolvedValue({ commandId: "cmd-1", status: "PENDING_APPROVAL", requiresApproval: true, riskLevel: "medium" });
+    page();
+    fireEvent.click(await screen.findByRole("tab", { name: /全部/ }));
+    const restart = (name: string) => fireEvent.click(within(row(name)).getByRole("button", { name: "重启" }));
+    restart("nginx.service");
+    await waitFor(() => expect(row("nginx.service")).toHaveTextContent("lost answer"));
+    restart("app.service");
+    await waitFor(() => expect(row("app.service")).toHaveTextContent("等待审批"));
+    restart("nginx.service");
+    await waitFor(() => expect(row("nginx.service")).toHaveTextContent("等待审批"));
+    const keys = vi.mocked(api.post).mock.calls.map(([, body]) => (body as { idempotencyKey: string }).idempotencyKey);
+    expect(keys[0]).toMatch(/^service-ui:/);
+    expect(keys[1]).not.toBe(keys[0]);
+    expect(keys[2]).toBe(keys[0]);
   });
 
   it("says why a start failed, with the log and the request at hand", async () => {
@@ -97,7 +116,10 @@ describe("the services page", () => {
     expect(dialog).toHaveTextContent("它会在“web-1”上立即执行，没有人再审批。");
     expect(row("ssh.service")).not.toHaveTextContent("失败");
     fireEvent.click(within(dialog).getByRole("button", { name: "停止" }));
-    await waitFor(() => expect(api.post).toHaveBeenLastCalledWith("/api/servers/srv-1/services", { action: "stop", name: "ssh.service", acknowledgeRisk: true }));
+    const first = vi.mocked(api.post).mock.calls[0]![1] as { idempotencyKey: string };
+    await waitFor(() => expect(api.post).toHaveBeenLastCalledWith("/api/servers/srv-1/services", {
+      action: "stop", name: "ssh.service", acknowledgeRisk: true, idempotencyKey: first.idempotencyKey,
+    }));
     await waitFor(() => expect(row("ssh.service")).toHaveTextContent("已停止"), { timeout: 5_000 });
     expect(screen.queryByRole("dialog", { name: "停止 ssh.service？" })).toBeNull();
   });
@@ -184,7 +206,9 @@ describe("the services page", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "取消" }));
     // A restart leaves it running: one press, as everywhere.
     fireEvent.click(within(row("postgresql.service")).getByRole("button", { name: "重启" }));
-    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/servers/srv-1/services", { action: "restart", name: "postgresql.service" }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/servers/srv-1/services", {
+      action: "restart", name: "postgresql.service", idempotencyKey: expect.stringMatching(/^service-ui:/),
+    }));
   });
 
   it("does not offer a log to an account that may not read what commands print", async () => {

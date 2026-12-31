@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { severeRefusal } from "@/components/command/severe-command";
+import { useIdempotencyKey } from "@/lib/hooks/use-idempotency-key";
 import { api } from "@/lib/http/api-client";
 import { ApiError } from "@/lib/http/api-client-error";
 import { getErrorMessage } from "@/lib/http/error-message";
@@ -86,6 +87,7 @@ export function phaseOf(command: CommandDetail): Pick<TrackedServiceCommand, "ph
  */
 export function useServiceCommands({ serverId, canFollow, onSettled }: { serverId: string; canFollow: boolean; onSettled: () => void }) {
   const { t } = useI18n();
+  const { keyFor, settle } = useIdempotencyKey("service-ui:");
   const [tracked, setTracked] = useState<Record<string, TrackedServiceCommand>>(() => (canFollow && typeof window !== "undefined" ? readOpenCommands(serverId) : {}));
   useEffect(() => { keepOpenCommands(serverId, tracked); }, [serverId, tracked]);
   const [severe, setSevere] = useState<SevereServiceAction | null>(null);
@@ -122,8 +124,13 @@ export function useServiceCommands({ serverId, canFollow, onSettled }: { serverI
 
   const run = useCallback(async (name: string, action: ServiceAction, acknowledgeRisk = false) => {
     setTracked((current) => ({ ...current, [name]: { action, phase: "filing" } }));
+    const slot = JSON.stringify([serverId, name]);
+    const idempotencyKey = keyFor(action, slot);
     try {
-      const filed = await api.post<ServiceActionFiled>(`/api/servers/${encodeURIComponent(serverId)}/services`, { action, name, ...(acknowledgeRisk ? { acknowledgeRisk } : {}) });
+      const filed = await api.post<ServiceActionFiled>(`/api/servers/${encodeURIComponent(serverId)}/services`, {
+        action, name, idempotencyKey, ...(acknowledgeRisk ? { acknowledgeRisk } : {}),
+      });
+      settle(slot, idempotencyKey);
       const phase = filed.status === "PENDING_APPROVAL" ? "waiting" : canFollow ? "running" : "unfollowed";
       setTracked((current) => ({ ...current, [name]: { action, phase, commandId: filed.commandId } }));
     } catch (error) {
@@ -136,7 +143,7 @@ export function useServiceCommands({ serverId, canFollow, onSettled }: { serverI
       setTracked((current) => ({ ...current, [name]: { action, phase: "failed", reason: getErrorMessage(error, t("serverServices.progress.failedNoReason")) } }));
     }
     setSevere(null);
-  }, [canFollow, serverId, t]);
+  }, [canFollow, keyFor, serverId, settle, t]);
 
   /** The page knows by itself that this one takes the site down; the server need not refuse it first. */
   const ask = (name: string, action: ServiceAction) => setSevere({ name, action, riskReasons: [], platformNeeds: true });
