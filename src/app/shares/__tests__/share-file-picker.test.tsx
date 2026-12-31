@@ -1,8 +1,9 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ShareFilePicker } from "../share-file-picker";
+import { ShareFilePicker as Picker } from "../share-file-picker";
+import { ApiError } from "@/lib/http/api-client-error";
 import { api } from "@/lib/http/api-client";
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 import { expectTouchTarget } from "@/test/ui-assertions";
@@ -19,6 +20,11 @@ const getMock = vi.mocked(api.get);
 const postMock = vi.mocked(api.post);
 
 const EMPTY = "当前目录没有可分享条目";
+const identity = { expectedUserId: "owner", expectedTeamId: "team" };
+const options = { ...identity, signal: expect.any(AbortSignal) };
+function ShareFilePicker({ nodes }: { nodes: React.ComponentProps<typeof Picker>["nodes"] }) {
+  return <Picker nodes={nodes} identity={identity} />;
+}
 
 describe("ShareFilePicker", () => {
   beforeEach(() => {
@@ -77,7 +83,7 @@ describe("ShareFilePicker", () => {
     await user.click(screen.getByLabelText("选择文件 readme.txt"));
     await user.click(screen.getByRole("button", { name: "创建分享链接" }));
 
-    await waitFor(() => expect(postMock).toHaveBeenCalledWith("/api/share-links", expect.any(Object)));
+    await waitFor(() => expect(postMock).toHaveBeenCalledWith("/api/share-links", expect.any(Object), options));
     expect(postMock.mock.calls[0]?.[1]).toMatchObject({ storageNodeId: "node_1", path: "photos", entryType: "DIRECTORY", name: "photos" });
     expect(postMock.mock.calls[1]?.[1]).toMatchObject({ storageNodeId: "node_1", path: "readme.txt", entryType: "FILE", name: "readme.txt" });
     expect(refresh).toHaveBeenCalled();
@@ -116,7 +122,7 @@ describe("ShareFilePicker", () => {
     await user.click(await screen.findByLabelText("选择文件 readme.txt"));
     await user.click(screen.getByRole("button", { name: "创建分享链接" }));
 
-    await waitFor(() => expect(postMock).toHaveBeenCalledWith("/api/share-links", expect.any(Object)));
+    await waitFor(() => expect(postMock).toHaveBeenCalledWith("/api/share-links", expect.any(Object), options));
     expect(sentBody()).toMatchObject({ path: "readme.txt", expiresInHours: 24 });
     expect(sentBody()).not.toHaveProperty("password");
     // What the link was made with is shown next to it.
@@ -157,7 +163,7 @@ describe("ShareFilePicker", () => {
     await user.type(screen.getByLabelText("最大下载次数（空=不限）"), "5");
     await user.click(screen.getByRole("button", { name: "创建分享链接" }));
 
-    await waitFor(() => expect(postMock).toHaveBeenCalledWith("/api/share-links", expect.any(Object)));
+    await waitFor(() => expect(postMock).toHaveBeenCalledWith("/api/share-links", expect.any(Object), options));
     expect(sentBody()).toMatchObject({ expiresInHours: 168, password: "s3cret", maxDownloads: 5 });
     // The password is for these links, not for whatever is shared next.
     await waitFor(() => expect(screen.getByLabelText("访问密码（可选）")).toHaveValue(""));
@@ -174,7 +180,7 @@ describe("ShareFilePicker", () => {
     expect(screen.getByText(/永不过期的链接在手动撤销前一直有效/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "创建分享链接" }));
 
-    await waitFor(() => expect(postMock).toHaveBeenCalledWith("/api/share-links", expect.any(Object)));
+    await waitFor(() => expect(postMock).toHaveBeenCalledWith("/api/share-links", expect.any(Object), options));
     expect(sentBody()).not.toHaveProperty("expiresInHours");
     expect(await screen.findByText("永不过期 · 无需密码")).toBeInTheDocument();
   });
@@ -225,16 +231,45 @@ describe("ShareFilePicker", () => {
     expect(screen.getByText("Select files or folders on the left")).toBeInTheDocument();
   });
 
+  it.each([false, true])("waits out a 429 for a whole batch unless the view closed (closed %s)", async closed => {
+    const user = userEvent.setup();
+    const names = ["one.txt", "two.txt"];
+    getMock.mockResolvedValueOnce({
+      folders: [], files: names.map(name => ({ id: name, name, relativePath: name, storageNodeId: "node_1", entryType: "FILE" })),
+    });
+    postMock.mockRejectedValueOnce(new ApiError(429, { retryAfterMs: 1000 }))
+      .mockResolvedValueOnce({ shares: names.map(fileEntryId => ({ fileEntryId, token: `token-${fileEntryId}` })) });
+    const view = render(<ShareFilePicker nodes={[{ id: "node_1", name: "Storage" }]} />);
+    for (const name of names) await user.click(await screen.findByLabelText(`选择文件 ${name}`));
+    await user.type(screen.getByLabelText("访问密码（可选）"), "secret");
+    vi.useFakeTimers();
+    try {
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "创建分享链接" })); });
+      expect(screen.getByText(/稍后会自动重试/)).toBeVisible();
+      expect(postMock).toHaveBeenCalledExactlyOnceWith("/api/share-links", {
+        fileEntryIds: names, password: "secret", expiresInHours: 24,
+      }, options);
+      if (closed) view.unmount();
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      expect(postMock).toHaveBeenCalledTimes(closed ? 1 : 2);
+    } finally {
+      vi.useRealTimers();
+    }
+    if (closed) return;
+    await user.click(screen.getByRole("button", { name: "复制全部" }));
+    expect(await navigator.clipboard.readText()).toBe(names.map(name => `${name}\n${location.origin}/share/token-${name}`).join("\n\n"));
+  });
+
   it("keeps successful links after a partial failure and retries only remaining selections", async () => {
     const user = userEvent.setup();
     getMock.mockResolvedValueOnce({
-      currentPath: "", nodeIdFilter: "node_1", folders: [], nodes: [],
-      files: ["first", "second"].map((name) => ({ id: name, name, relativePath: name, storageNodeId: "node_1", entryType: "FILE" })),
+      currentPath: "", nodeIdFilter: "node_1", folders: [{ name: "first", relativePath: "first", storageNodeId: "node_1" }], nodes: [],
+      files: [{ id: "second", name: "second", relativePath: "second", storageNodeId: "node_1", entryType: "FILE" }],
     });
     postMock.mockResolvedValueOnce({ token: "first-link" }).mockRejectedValueOnce(new Error("second failed"))
       .mockResolvedValueOnce({ token: "second-link" });
     render(<ShareFilePicker nodes={[{ id: "node_1", name: "Storage" }]} />);
-    await user.click(await screen.findByLabelText("选择文件 first"));
+    await user.click(await screen.findByLabelText("选择文件夹 first"));
     await user.click(screen.getByLabelText("选择文件 second"));
     const password = screen.getByLabelText("访问密码（可选）");
     await user.type(password, "batch-password");
@@ -243,7 +278,7 @@ describe("ShareFilePicker", () => {
     await user.click(screen.getByRole("button", { name: "创建分享链接" }));
     expect(await screen.findByText("second failed")).toBeInTheDocument();
     expect(screen.getByText(/\/share\/first-link/)).toBeInTheDocument();
-    expect(screen.getByLabelText("选择文件 first")).not.toBeChecked();
+    expect(screen.getByLabelText("选择文件夹 first")).not.toBeChecked();
     expect(screen.getByLabelText("选择文件 second")).toBeChecked();
     expect(password).toHaveValue("batch-password");
     expect(refresh).toHaveBeenCalledTimes(1);

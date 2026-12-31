@@ -1,27 +1,11 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-const tree = vi.hoisted(() => ({
-  /** Folder -> names of its sub-folders, as the storage itself has them. */
-  folders: new Map<string, string[]>(),
-  synced: [] as string[],
-  failing: new Set<string>(),
-  csrf: vi.fn(),
-}));
+import { describe, expect, it } from "vitest";
+import { SHARE_BATCH_MAX } from "@/lib/share-link/policy";
+import { shareBatches, type SelectedEntry } from "../share-picker-batches";
 import {
   DEFAULT_SHARE_POLICY, SHARE_PICKER_DEFAULT_EXPIRY_HOURS, sharePolicyPayload,
 } from "@/components/storage/share-policy-fields";
 
-const source = (relative: string) => readFileSync(path.join(process.cwd(), relative), "utf8");
-
-beforeEach(() => {
-  vi.clearAllMocks();
-  tree.folders.clear();
-  tree.synced.length = 0;
-  tree.failing.clear();
-});
-
-describe("S3-P1-5 links made in the Shares file picker carry an expiry, and can carry a password and a limit", () => {
+describe("links made in the Shares file picker carry an expiry, and can carry a password and a limit", () => {
   it("defaults to 24 hours instead of a link that never expires", () => {
     expect(SHARE_PICKER_DEFAULT_EXPIRY_HOURS).toBe(24);
     expect(sharePolicyPayload(DEFAULT_SHARE_POLICY)).toEqual({ ok: true, payload: { expiresInHours: 24 } });
@@ -46,10 +30,14 @@ describe("S3-P1-5 links made in the Shares file picker carry an expiry, and can 
     expect(sharePolicyPayload({ ...DEFAULT_SHARE_POLICY, maxDownloads: "1.5" })).toMatchObject({ ok: false, errorKey: "sharesPage.picker.maxDownloadsInvalid" });
   });
 
-  it("the picker sends the policy with every link it creates", () => {
-    const picker = source("src/app/shares/share-file-picker.tsx");
-    expect(picker).toContain("sharePolicyPayload(policy)");
-    expect(picker).toContain("...linkPolicy,");
-    expect(picker).toContain("<SharePolicyFields");
+  it("keeps selections in order at batch boundaries and indexes each folder individually", () => {
+    const files = Array.from({ length: SHARE_BATCH_MAX + 2 }, (_, n): SelectedEntry => ({
+      key: String(n), id: String(n), name: String(n), path: String(n), storageNodeId: "node", entryType: "FILE",
+    }));
+    const folder: SelectedEntry = { key: "d", name: "d", path: "d", storageNodeId: "node", entryType: "DIRECTORY" };
+    const selected = [...files, folder, ...files.slice(0, 2)];
+    const groups = [...shareBatches(selected)];
+    expect(groups.map(group => group.length)).toEqual([SHARE_BATCH_MAX, 2, 1, 2]);
+    expect(groups.flat()).toEqual(selected);
   });
 });

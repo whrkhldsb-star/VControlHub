@@ -175,8 +175,11 @@ export default async function SharesPage({ searchParams }: { searchParams?: Prom
         <Pagination page={page} pageSize={pageSize} totalItems={total} pageHref={sharesHref({ status, q })} />
       </ListPanel>
       {canCreate ? (
-        <div className="mb-5 space-y-4">
-          <ShareFilePicker nodes={nodes.map((n) => ({ id: n.id, name: n.name, driver: n.driver, isDefault: n.isDefault, healthStatus: n.healthStatus }))} />
+        <div key={JSON.stringify(["create", session.userId, session.currentTeamId])} className="mb-5 space-y-4">
+          <ShareFilePicker
+            identity={{ expectedUserId: session.userId, expectedTeamId: session.currentTeamId }}
+            nodes={nodes.map((n) => ({ id: n.id, name: n.name, driver: n.driver, isDefault: n.isDefault, healthStatus: n.healthStatus }))}
+          />
           <CreateShareForm nodes={nodes.map((n) => ({ id: n.id, name: `${n.name} · ${getStorageDriverLabel(t, n.driver)}` }))} />
         </div>
       ) : null}

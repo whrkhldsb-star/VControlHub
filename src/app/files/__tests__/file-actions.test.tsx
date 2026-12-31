@@ -356,7 +356,7 @@ describe("FileActionsProvider", () => {
     });
 
     expect(mocks.post).toHaveBeenCalledTimes(1);
-    expect(mocks.post).toHaveBeenCalledWith("/api/share-links", { fileEntryIds: ["f1", "f2"], quick: true });
+    expect(mocks.post).toHaveBeenCalledWith("/api/share-links", { fileEntryIds: ["f1", "f2"], quick: true }, undefined);
     const origin = window.location.origin;
     expect(within(dialog).getByText(`${origin}/share/tokA`)).toBeVisible();
     expect(within(dialog).getByText(`${origin}/share/tokB`)).toBeVisible();

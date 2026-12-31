@@ -1,14 +1,17 @@
 "use client";
 
 import { pickPreferredStorageNode } from "@/lib/storage/client";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronRight, Copy, File, Folder, RefreshCw, Share2 } from "@/components/icons";
 import { InlineLoading, Notice, Spinner } from "@/components/ui-primitives";
 import { listedFolderPath, useNodeFolderListing } from "@/components/storage/use-node-folder-listing";
-import { useShareResults, type CreatedLink, type ShareValidity } from "@/components/storage/use-share-results";
+import { useShareResults, type ShareValidity } from "@/components/storage/use-share-results";
+import { withRateLimitRetry } from "@/components/storage/rate-limit-retry";
+import { shareListText } from "@/components/storage/share-link-client";
+import { createPickerBatch, shareBatches, type SelectedEntry } from "./share-picker-batches";
+import type { DraftIdentity } from "@/lib/http/api-client";
 
-import { api } from "@/lib/http/api-client";
 import { EmptyState } from "@/components/page-shell";
 import { Pagination } from "@/components/pagination";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -28,15 +31,6 @@ interface StorageNode {
   isDefault?: boolean;
   healthStatus?: string | null;
 }
-
-type SelectedEntry = {
-  key: string;
-  name: string;
-  path: string;
-  storageNodeId: string;
-  entryType: "FILE" | "DIRECTORY";
-  sizeLabel?: string | null;
-};
 
 type CreatedShare = {
   share: ShareValidity;
@@ -58,7 +52,7 @@ function entryKey(input: { storageNodeId: string; path: string; entryType: strin
   return `${input.entryType}:${input.storageNodeId}:${normalizePath(input.path)}`;
 }
 
-function useSharePicker(nodes: StorageNode[]) {
+function useSharePicker(nodes: StorageNode[], identity: DraftIdentity) {
   const router = useRouter();
   const { t } = useI18n();
   const [nodeId, setNodeId] = useState(pickPreferredStorageNode(nodes)?.id ?? "");
@@ -71,7 +65,9 @@ function useSharePicker(nodes: StorageNode[]) {
   // Expiry, password and download limit for the links about to be made: 24 hours unless chosen otherwise.
   const [policy, setPolicy] = useState<SharePolicyDraft>(DEFAULT_SHARE_POLICY);
   const copying = useCopyFeedback(1600);
-  const creatingRef = useRef(false);
+  const [waiting, setWaiting] = useState(false);
+  const creatingRef = useRef<AbortController | null>(null);
+  useEffect(() => () => creatingRef.current?.abort(), []);
 
   const selectedItems = useMemo(() => Object.values(selected), [selected]);
   const breadcrumb = useMemo(() => path.split("/").filter(Boolean), [path]);
@@ -146,20 +142,24 @@ function useSharePicker(nodes: StorageNode[]) {
       return;
     }
     const linkPolicy = checked.payload;
-    creatingRef.current = true;
+    const controller = new AbortController();
+    creatingRef.current = controller;
+    const { signal } = controller;
     setCreating(true);
     setError("");
     let createdCount = 0;
     try {
-      for (const item of selectedItems) {
-        const result = await api.post<CreatedLink>("/api/share-links", {
-          storageNodeId: item.storageNodeId,
-          path: item.path,
-          entryType: item.entryType,
-          name: item.name,
-          ...linkPolicy,
+      for (const batch of shareBatches(selectedItems)) {
+        const links = await withRateLimitRetry(() => {
+          signal.throwIfAborted();
+          return createPickerBatch(batch, linkPolicy, { ...identity, signal });
+        }, {
+          signal,
+          onWait: () => setWaiting(true),
+          onResume: () => setWaiting(false),
         });
-        const created = {
+        if (signal.aborted) return;
+        const created = links.map(({ item, result }) => ({
           share: result.share,
           key: item.key,
           name: item.name,
@@ -168,41 +168,44 @@ function useSharePicker(nodes: StorageNode[]) {
           maxDownloads: linkPolicy.maxDownloads,
           hasPassword: Boolean(linkPolicy.password),
           indexPartial: Boolean(result.indexing?.partial),
-        };
+        }));
         // Keep completed links visible and retry only the unfinished items.
-        copying.clear(item.key);
-        setResults((current) => [...current.filter((entry) => entry.key !== item.key), created]);
+        const completed = new Set(created.map(entry => entry.key));
+        copying.clear("all");
+        for (const key of completed) copying.clear(key);
+        setResults((current) => [...current.filter((entry) => !completed.has(entry.key)), ...created]);
         setSelected((current) => {
           const next = { ...current };
-          delete next[item.key];
+          for (const key of completed) delete next[key];
           return next;
         });
-        createdCount += 1;
+        createdCount += created.length;
       }
       // A retry of the unfinished items must still use the password selected for this batch.
       setPolicy((current) => ({ ...current, password: "" }));
     } catch (err) {
-      setError(getErrorMessage(err, copyText.createError));
+      if (!signal.aborted) setError(getErrorMessage(err, copyText.createError));
     } finally {
-      if (createdCount > 0) router.refresh();
-      creatingRef.current = false;
+      if (!signal.aborted && createdCount > 0) router.refresh();
+      creatingRef.current = null;
+      setWaiting(false);
       setCreating(false);
     }
   };
 
   return {
-    t, nodeId, changeNode, setPage, selected, setSelected, creating, error, results,
+    t, nodeId, changeNode, setPage, selected, setSelected, creating, waiting, error, results,
     policy, setPolicy, selectedItems, breadcrumb, copyText, listing, loading,
     loadFailed, data, refreshListing, toggleSelection, openFolder, createShares, copying,
   };
 }
 
-export function ShareFilePicker({ nodes }: { nodes: StorageNode[] }) {
+export function ShareFilePicker({ nodes, identity }: { nodes: StorageNode[]; identity: DraftIdentity }) {
   const {
-    t, nodeId, changeNode, setPage, selected, setSelected, creating, error, results,
+    t, nodeId, changeNode, setPage, selected, setSelected, creating, waiting, error, results,
     policy, setPolicy, selectedItems, breadcrumb, copyText, listing, loading,
     loadFailed, data, refreshListing, toggleSelection, openFolder, createShares, copying,
-  } = useSharePicker(nodes);
+  } = useSharePicker(nodes, identity);
 
   return (
     <section data-i18n-skip className="min-w-0 border-t border-[var(--border)] py-5">
@@ -286,7 +289,8 @@ export function ShareFilePicker({ nodes }: { nodes: StorageNode[] }) {
               })}
               {data?.files.map((file) => {
                 const item: SelectedEntry = {
-                  key: entryKey({ storageNodeId: file.storageNodeId, path: file.relativePath, entryType: "FILE" }),
+                  key: `FILE:${file.id}`,
+                  id: file.id,
                   name: file.name,
                   path: normalizePath(file.relativePath),
                   storageNodeId: file.storageNodeId,
@@ -338,10 +342,19 @@ export function ShareFilePicker({ nodes }: { nodes: StorageNode[] }) {
             {creating ? <Spinner size="sm" label={copyText.creating} /> : <Share2 size={16} />}
             {creating ? copyText.creating : copyText.create}
           </ActionButton>
+          {waiting && <Notice tone="info" compact>{t("sharesPage.quick.waiting")}</Notice>}
 
           {results.length ? (
             <div className="mt-4 space-y-2">
               <p className="text-xs font-medium text-[var(--success)]">{copyText.created}</p>
+              {results.length > 1 && (
+                <ActionButton size="sm" variant="secondary" onClick={() => void copying.copy(shareListText(results), "all")}>
+                  {t(copying.feedback?.key === "all" && copying.feedback.outcome === "copied" ? "sharesPage.button.copiedAll" : "sharesPage.button.copyAll")}
+                </ActionButton>
+              )}
+              {copying.feedback?.key === "all" && copying.feedback.outcome === "failed" && (
+                <Notice tone="danger" compact>{t("sharesPage.picker.copyError")}</Notice>
+              )}
               {results.map((item) => (
                 <div key={item.key} data-inset className="p-2 text-xs">
                   <div className="truncate font-medium text-[var(--text-primary)]">{item.name}</div>

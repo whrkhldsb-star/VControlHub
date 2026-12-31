@@ -11,6 +11,7 @@ import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { useCopyFeedback } from "@/lib/hooks/use-copy-feedback";
 import { QUICK_SHARE_DEFAULT_EXPIRY_HOURS, SHARE_BATCH_MAX } from "@/lib/share-link/policy";
+import { shareFileEntries, shareListText } from "./share-link-client";
 
 type ShareTarget = { id: string; name: string; entryType: "FILE" | "DIRECTORY" };
 type CreatedShare = { name: string; url: string };
@@ -33,9 +34,6 @@ export function ShareDialog({ targets, onClose }: { targets: ShareTarget[]; onCl
   const tooMany = targets.length > SHARE_BATCH_MAX;
   const count = targets.length;
 
-  /** Every link under the name of its file, as it reads when pasted into a message. */
-  const everything = (shares: CreatedShare[]) => shares.map((share) => `${share.name}\n${share.url}`).join("\n\n");
-
   async function create() {
     if (busy || tooMany) return;
     await run("create", async () => {
@@ -47,14 +45,11 @@ export function ShareDialog({ targets, onClose }: { targets: ShareTarget[]; onCl
         setCreated([share]);
         await copy(share.url, "all");
       } else {
-        const data = await api.post<{ shares: Array<{ fileEntryId: string; token: string }> }>("/api/share-links", {
-          fileEntryIds: targets.map((target) => target.id),
-          quick: true,
-        });
+        const links = await shareFileEntries(targets.map(target => target.id), { quick: true });
         const names = new Map(targets.map((target) => [target.id, target.name]));
-        const shares = data.shares.map((share) => ({ name: names.get(share.fileEntryId) ?? share.fileEntryId, url: link(share.token) }));
+        const shares = links.map((share) => ({ name: names.get(share.fileEntryId) ?? share.fileEntryId, url: link(share.token) }));
         setCreated(shares);
-        await copy(everything(shares), "all");
+        await copy(shareListText(shares), "all");
       }
     }, { fallback: t("sharesPage.button.errorFallback") });
   }
@@ -73,7 +68,7 @@ export function ShareDialog({ targets, onClose }: { targets: ShareTarget[]; onCl
       footer={done ? (
         <>
           {created.length > 1 ? (
-            <ActionButton variant="secondary" icon={<Copy aria-hidden />} onClick={() => void copy(everything(created), "all")}>
+            <ActionButton variant="secondary" icon={<Copy aria-hidden />} onClick={() => void copy(shareListText(created), "all")}>
               {t(copied === "all" ? "sharesPage.button.copiedAll" : "sharesPage.button.copyAll")}
             </ActionButton>
           ) : null}
