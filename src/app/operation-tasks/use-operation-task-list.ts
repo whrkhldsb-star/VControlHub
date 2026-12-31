@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/http/api-client";
-import { useResourcePolling } from "@/lib/http/use-resource-polling";
+import { useLiveTaskPolling } from "@/lib/hooks/use-live-task-polling";
 import { useI18n } from "@/lib/i18n/use-locale";
 import type {
   OperationTask,
@@ -10,7 +10,6 @@ import type {
   OperationTaskSourceSummary,
   OperationTaskStatus,
 } from "@/lib/operation-task/dto";
-import { useOperationTasksLiveSignal } from "@/lib/ws/ws-client-store";
 
 function taskTypesOf(tasks: readonly OperationTask[]): string[] {
   return Array.from(new Set(tasks.map((task) => task.taskType).filter((value): value is string => Boolean(value))));
@@ -111,30 +110,18 @@ export function useOperationTaskList(
   }));
   const [inFlight, setInFlight] = useState(() => hasInFlightTasks(firstAnswer));
 
-  // Live invalidations come in bursts: one read follows a burst, and one more when it arrives during a read.
-  const signalTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const refreshList = useRef<() => Promise<void>>(async () => {});
-  const { connected: wsConnected } = useOperationTasksLiveSignal(() => {
-    if (signalTimer.current !== null) return;
-    signalTimer.current = setTimeout(() => {
-      signalTimer.current = null;
-      void refreshList.current();
-    }, 300);
-  });
-  useEffect(() => () => {
-    if (signalTimer.current !== null) clearTimeout(signalTimer.current);
-  }, []);
-
   // Without live invalidations the page keeps asking, every 10 s while a task runs or waits and every 30 s
   // otherwise; with them, a slow 60 s reconciliation is enough.
-  const list = useResourcePolling<Partial<OperationTaskListResult>>({
+  const list = useLiveTaskPolling<Partial<OperationTaskListResult>>({
     key: filterKey,
     fetcher: (signal) => api.get<Partial<OperationTaskListResult>>(
       getRefreshPath(statusFilter, taskTypeFilter, sort, awaitingApprovalOnly, queryKey, sourceFilter, apiTokenId),
       { signal },
     ),
     initialData: firstAnswer,
-    intervalSeconds: wsConnected ? 60 : inFlight ? 10 : 30,
+    intervalSeconds: inFlight ? 10 : 30,
+    liveIntervalSeconds: 60,
+    coalesceMs: 300,
     errorFallback: t("operationTasks.refreshFailed"),
     onSuccess: (data) => {
       setInFlight(hasInFlightTasks(data));
@@ -145,9 +132,6 @@ export function useOperationTaskList(
     },
   });
   const { refresh: refreshNow } = list;
-  useEffect(() => {
-    refreshList.current = refreshNow;
-  }, [refreshNow]);
 
   // The refresh button reads what the search box says now, without waiting for the pause.
   const refresh = useCallback(async (query?: string) => {
@@ -182,7 +166,7 @@ export function useOperationTaskList(
     taskTypeOptions,
     filterKey,
     exportPath: getExportPath(statusFilter, taskTypeFilter, sort, needle, awaitingApprovalOnly, sourceFilter, apiTokenId),
-    wsConnected,
+    wsConnected: list.connected,
     refresh,
     refreshing: list.refreshing,
     error: list.error,

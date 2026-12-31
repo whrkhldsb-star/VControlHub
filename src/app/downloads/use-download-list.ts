@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from "react";
 import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { useUrlQueryState } from "@/lib/hooks/use-url-query-state";
-import { useResourcePolling } from "@/lib/http/use-resource-polling";
+import { useLiveTaskPolling } from "@/lib/hooks/use-live-task-polling";
 import { getErrorMessage, type DownloadTask, type GlobalStat } from "./downloads-shared";
 
 const UNCATEGORIZED_FILTER = "__uncategorized";
@@ -90,9 +90,12 @@ export function useDownloadList() {
 
   // The poller alone queues reads and publishes a snapshot. When a refresh supersedes
   // a page request, read the extra page from the new chain of cursors as well.
-  const list = useResourcePolling<DownloadSnapshot>({
+  const [active, setActive] = useState(false);
+  const list = useLiveTaskPolling<DownloadSnapshot>({
     key,
     intervalSeconds: 5,
+    liveIntervalSeconds: active ? 5 : 30,
+    coalesceMs: 1_500,
     async fetcher(signal) {
       const pending = request.current;
       if (pending.moreFor !== query) pending.moreFor = undefined;
@@ -104,6 +107,7 @@ export function useDownloadList() {
       return { key, pages: await readPages(query, combined, current?.pages ?? [], more, pending.fromStart) };
     },
     onSuccess(snapshot) {
+      setActive(snapshot.pages.some(page => page.tasks.some(isActive)));
       const more = finish();
       // Refreshing already-loaded pages does not answer a failed "load more".
       setFailure(!more && snapshot.pages.at(-1)?.nextCursor && failed?.more ? { ...failed, fromStart: false } : null);

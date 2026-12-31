@@ -51,6 +51,24 @@ describe("ws-client-store shared single socket (R20 Item 4)", () => {
     vi.useRealTimers();
   });
 
+  it("coalesces bursts per subscriber, uses the latest callback and drops timers on unmount", () => {
+    const initial = vi.fn();
+    const updated = vi.fn();
+    const list = renderHook(callback => useOperationTasksLiveSignal(callback, 300), { initialProps: initial });
+    const socket = FakeWebSocket.instances[0]!;
+    act(() => socket.fakeOpen());
+    const push = () => socket.fakeMessage(JSON.stringify({ type: "operation_tasks:updated" }));
+    act(() => { for (let i = 0; i < 50; i++) push(); });
+    list.rerender(updated);
+    act(() => vi.advanceTimersByTime(300));
+    expect(initial).not.toHaveBeenCalled();
+    expect(updated).toHaveBeenCalledOnce();
+    act(push);
+    list.unmount();
+    act(() => vi.advanceTimersByTime(300));
+    expect(updated).toHaveBeenCalledOnce();
+  });
+
   it("reuses ONE WebSocket across NotificationBell and /operation-tasks and closes only when last subscriber unmounts", () => {
     const onTasksUpdated = vi.fn();
 

@@ -208,9 +208,10 @@ export function useWsClientSnapshot(): WsClientSnapshot {
 
 /**
  * Subscribe to payload-free `operation_tasks:updated` signals over the shared
- * `/ws` socket, returning live `connected` status.
+ * `/ws` socket, returning live `connected` status. Polling pages can coalesce a burst into
+ * one read and let their visibility listener reconcile updates received in the background.
  */
-export function useOperationTasksLiveSignal(onUpdated: () => void): { connected: boolean } {
+export function useOperationTasksLiveSignal(onUpdated: () => void, coalesceMs = 0): { connected: boolean } {
   const onUpdatedRef = useRef(onUpdated);
   useEffect(() => {
     onUpdatedRef.current = onUpdated;
@@ -218,14 +219,21 @@ export function useOperationTasksLiveSignal(onUpdated: () => void): { connected:
 
   useEffect(() => {
     const release = acquireWsClient();
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const unsubscribe = subscribeOperationTasksUpdated(() => {
-      onUpdatedRef.current();
+      if (coalesceMs <= 0) return onUpdatedRef.current();
+      if (timer !== undefined || document.visibilityState === "hidden") return;
+      timer = setTimeout(() => {
+        timer = undefined;
+        if (document.visibilityState !== "hidden") onUpdatedRef.current();
+      }, coalesceMs);
     });
     return () => {
+      clearTimeout(timer);
       unsubscribe();
       release();
     };
-  }, []);
+  }, [coalesceMs]);
 
   const state = useSyncExternalStore(subscribeWsSnapshot, getWsSnapshot, getServerWsSnapshot);
   return { connected: state.connected };

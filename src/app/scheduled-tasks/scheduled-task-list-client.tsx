@@ -121,7 +121,7 @@ function useScheduledTasks({ tasks: initialTasks, initialHasMore = false, canCre
 
   // A run that was started here is followed until it ends, as on the pages of approvals and deployments.
   const running = tasks.some((task) => task.recentRuns.some((run) => RUN_UNDER_WAY.has(run.status)));
-  const { connected } = useOperationTasksLiveSignal(() => { if (running) void refresh(); });
+  const { connected } = useOperationTasksLiveSignal(() => { if (running && !loading) void refresh(); }, 500);
   useVisibilityInterval(() => { if (!loading) void refresh(); }, running ? (connected ? 30_000 : 8_000) : null);
 
   const filteredTasks = useMemo(() => tasks.filter((task) => matchesTask(task, searchQuery)), [tasks, searchQuery]);
