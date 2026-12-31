@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
   requireApiPermissionMock,
+  readDownloadForShare,
   createShareLinkMock,
   createShareLinkFromFileEntryMock,
   createShareLinksFromFileEntriesMock,
@@ -10,6 +11,7 @@ const {
   revokeShareLinkMock,
 } = vi.hoisted(() => ({
   requireApiPermissionMock: vi.fn(),
+  readDownloadForShare: vi.fn(),
   createShareLinkMock: vi.fn(),
   createShareLinkFromFileEntryMock: vi.fn(),
   createShareLinksFromFileEntriesMock: vi.fn(),
@@ -32,6 +34,7 @@ vi.mock("@/lib/share-link/service", () => ({
 }));
 
 vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: auditUserActionMock }));
+vi.mock("@/lib/downloads/service", () => ({ readDownloadForShare }));
 
 import { DELETE, GET, POST } from "../route";
 
@@ -115,6 +118,26 @@ describe("/api/share-links", () => {
       expiresInHours: 24,
     });
   });
+
+  it("resolves a completed download on the server, then uses indexed sharing with the selected policy", async () => {
+    const downloadTarget = { storageNodeId: "drive", relativePath: "downloads/photo.jpg", entryType: "FILE" };
+    readDownloadForShare.mockResolvedValueOnce(downloadTarget);
+    const response = await POST(postShare({ downloadTaskId: "download", expiresInHours: 12, maxDownloads: 2 }));
+    expect(response.status).toBe(201);
+    expect(readDownloadForShare).toHaveBeenCalledWith(session, "download", expect.any(String));
+    expect(createShareLinkFromFileEntryMock).toHaveBeenCalledWith({ session, downloadTarget, expiresInHours: 12, maxDownloads: 2 });
+    expect(createShareLinkMock).not.toHaveBeenCalled();
+    await expect(response.json()).resolves.toMatchObject({ token: "entry-token" });
+  });
+
+  it.each([{ fileEntryId: "a" }, { fileEntryIds: ["a"] }, { storageNodeId: "drive", path: "b" }, { entryType: "DIRECTORY" }])(
+    "rejects a competing target on download shares (%j)", async target => {
+      const response = await POST(postShare({ downloadTaskId: "d", ...target }));
+      expect(response.status).toBe(400);
+      expect(readDownloadForShare).not.toHaveBeenCalled();
+      expect(createShareLinkFromFileEntryMock).not.toHaveBeenCalled();
+    },
+  );
 
   it("creates share links from real file-manager entries", async () => {
     const response = await POST(

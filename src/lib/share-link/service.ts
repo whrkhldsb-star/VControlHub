@@ -6,6 +6,7 @@ import { PERMISSIONS } from "@/lib/auth/rbac";
 import type { SessionPayload } from "@/lib/auth/session";
 import { lockLiveCustomer, activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
+import type { readDownloadForShare } from "@/lib/downloads/service";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { serviceT } from "@/lib/i18n/service-locale";
 import { t } from "@/lib/i18n/service-translations";
@@ -289,15 +290,10 @@ export async function createShareLinksFromFileEntries(input: SharePolicy & {
   return shares.map((share, index) => ({ fileEntryId: ids[index]!, share: withoutShareSecrets(share), token: rows[index]!.token }));
 }
 
-export async function createShareLinkFromFileEntry(input: {
+export async function createShareLinkFromFileEntry(input: SharePolicy & {
   session: SessionPayload;
-  fileEntryId: string;
   name?: string;
-  expiresInHours?: number;
-  maxDownloads?: number | null;
-  password?: string;
-  permissionLevel?: "preview" | "download";
-}) {
+} & ({ fileEntryId: string } | { downloadTarget: Awaited<ReturnType<typeof readDownloadForShare>> })) {
   const t = await serviceT();
   // Scope file entry by storage node team so guessing another team's fileEntryId cannot open a share.
   // Storage nodes are security roots (they carry credentials and user data), so
@@ -305,7 +301,7 @@ export async function createShareLinkFromFileEntry(input: {
   // null-team node is not visible to non-global actors.
   const entry = await prisma.fileEntry.findFirst({
     where: {
-      id: input.fileEntryId,
+      ...("downloadTarget" in input ? input.downloadTarget : { id: input.fileEntryId }),
       isDeleted: false,
       storageNode: activeCustomerTeamWhere(input.session),
     },

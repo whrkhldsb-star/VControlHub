@@ -17,7 +17,7 @@
 | `/api/storage/archive-download` | GET | 目录一次性打包 `tar.gz` 流 | `storage:read` |
 | `/api/files/archive-list` | GET | 压缩包内容列表 | `storage:read` |
 | `/api/files/extract` | POST | 受控解压到当前目录 | `storage:write` |
-| `/api/share-links` | GET / POST / DELETE | 分享链接管理 | `share:read` / `share:manage` |
+| `/api/share-links` | GET / POST / PATCH / DELETE | 分享链接管理 | 查看需 `share:read`，创建需 `share:create` 和目标读取权限，修改及撤销需 `share:manage` |
 | `/api/share/[token]` | GET | 公开分享访问（无登录） | **无需鉴权（token 即凭据）** |
 | `/api/files/preview/*` | 服务端 | 文件预览页 SSR 调度（按 mimeType 分发到 Text/Markdown/Csv/Office/Archive/Media 客户端） | `storage:read` |
 
@@ -70,7 +70,8 @@
 - 长度：48 字符（生成时 `randomBytes(36).toString("base64url").slice(0, 48)`，base64url 编码随机 36 字节 = 有效熵约 216 bit）。
 - 存储：DB 仅存 `sha256(token)` 哈希值，**原 token 仅在创建时返回一次**（POST 响应体），过期/吊销后无法重算。
 - 撤销：`DELETE /api/share-links?id=...` 写 `revokedAt` 字段；token 解析时第一关检查。
-- 过期：`expiresInHours` 可选，不传则**永不过期**（仅靠 `revokedAt` 控制生命周期）。
+- 过期：`quick: true` 固定为 24 小时，其余请求可传 `expiresInHours`，省略有效期时链接长期有效。
+- 从下载任务分享时，向 `POST /api/share-links` 提交 `{ "downloadTaskId": "任务 ID", "quick": true }`。服务端核对任务、当前云盘与文件索引，仅支持已完成且可读的单文件任务。链接指向云盘中该路径的当前文件。请单独传任务 ID，其他目标参数（`fileEntryId`、`fileEntryIds`、`storageNodeId`、`path`、`entryType`）与它互斥。
 
 ### 3.2 路径安全（路径规范化）
 

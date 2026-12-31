@@ -30,6 +30,7 @@ const inRequestLanguage = (key: string, vars?: Record<string, string | number>) 
 
 const shareLinkPostSchema = z.object({
   fileEntryId: z.string().min(1).optional(),
+  downloadTaskId: z.string().trim().min(1).optional(),
   // Several files selected in the drive: one link each, all or none.
   fileEntryIds: z.array(z.string().min(1)).min(1).max(SHARE_BATCH_MAX, { error: inRequestLanguage("api.share.tooManyFiles", { max: SHARE_BATCH_MAX }) }).optional(),
   storageNodeId: z.string().min(1).optional(),
@@ -44,10 +45,11 @@ const shareLinkPostSchema = z.object({
   permissionLevel: z.enum(["preview", "download"]).optional(),
   quick: z.boolean().optional(),
 })
-  // A list of files stands alone; otherwise a file entry, or a node with a path, as before.
-  .refine((data) => (data.fileEntryIds
-    ? !data.fileEntryId && !data.storageNodeId && !data.path
-    : Boolean(data.fileEntryId || (data.storageNodeId && data.path))), {
+  .refine((data) => {
+    if (data.downloadTaskId) return !data.fileEntryId && !data.fileEntryIds && !data.storageNodeId && !data.path && !data.entryType;
+    if (data.fileEntryIds) return !data.fileEntryId && !data.storageNodeId && !data.path;
+    return Boolean(data.fileEntryId || (data.storageNodeId && data.path));
+  }, {
     error: inRequestLanguage("api.share.selectFileOrPath"),
   })
   .refine(
@@ -143,27 +145,22 @@ export async function POST(request: Request) {
         }
         return jsonResponse({ shares }, { status: 201 });
       }
-      const result = data.fileEntryId
-        ? await createShareLinkFromFileEntry({
-            session,
-            fileEntryId: data.fileEntryId,
-            name: data.name,
-            expiresInHours,
-            maxDownloads: data.maxDownloads,
-            password: data.password,
-            permissionLevel: data.permissionLevel,
-          })
-        : await createShareLink({
-            session,
-            storageNodeId: data.storageNodeId!,
-            path: data.path!,
-            entryType: data.entryType,
-            name: data.name,
-            expiresInHours,
-            maxDownloads: data.maxDownloads,
-            password: data.password,
-            permissionLevel: data.permissionLevel,
-          });
+      const options = {
+        session, name: data.name, expiresInHours, maxDownloads: data.maxDownloads,
+        password: data.password, permissionLevel: data.permissionLevel,
+      };
+      let result;
+      if (data.downloadTaskId) {
+        const { readDownloadForShare } = await import("@/lib/downloads/service");
+        const downloadTarget = await readDownloadForShare(session, data.downloadTaskId, locale);
+        result = await createShareLinkFromFileEntry({ ...options, downloadTarget });
+      } else if (data.fileEntryId) {
+        result = await createShareLinkFromFileEntry({ ...options, fileEntryId: data.fileEntryId });
+      } else {
+        result = await createShareLink({
+          ...options, storageNodeId: data.storageNodeId!, path: data.path!, entryType: data.entryType,
+        });
+      }
       await auditUserAction(session.userId, "share-link.create", { shareId: result.share.id }, undefined, session.currentTeamId);
       return jsonResponse(
         // `indexing` (folder shares): how far the subfolders were indexed, and whether the share's file list may be partial.

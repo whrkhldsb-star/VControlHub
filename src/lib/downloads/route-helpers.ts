@@ -106,6 +106,7 @@ export function taskDownloadAccess(task: {
       : t("downloadsPage.access.relayDesc", locale, { host, port });
   return {
     mode: strategy.mode,
+    fileName: relativePath.split("/").at(-1)!,
     transport: isDirect ? "direct" as const : "relay" as const,
     href,
     fallbackHref: "fallbackHref" in strategy && strategy.fallbackHref

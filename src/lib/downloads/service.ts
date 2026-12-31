@@ -15,7 +15,7 @@ import { publicDownloadFields, publicDownloadText, storedByteCount } from "./dto
 import { toJsonDto } from "@/lib/format/bigint-json";
 import { buildProgressText, deriveDownloadFileNameFromUrl } from "./helpers";
 import { relayContentStatus } from "./relay-status";
-import { taskDownloadAccess, taskTargetRelativePath } from "./route-helpers";
+import { taskCompletedFileRelativePath, taskDownloadAccess, taskTargetRelativePath } from "./route-helpers";
 import { downloadPermissions, evaluateDownloadTargetsReadable } from "./visibility";
 import { getDownloadTargetRelativePath } from "./target-path";
 
@@ -143,6 +143,32 @@ async function readDownloadPage(session: SessionPayload, filters: DownloadFilter
   const nextCursor = visibleTasks.length > DOWNLOAD_PAGE_SIZE ? visibleTasks[DOWNLOAD_PAGE_SIZE - 1]!.id : null;
   visibleTasks.splice(DOWNLOAD_PAGE_SIZE);
   return { visibleTasks, nextCursor };
+}
+
+/** Only the current, indexed file of a visible, completed download can be shared. */
+export async function readDownloadForShare(session: SessionPayload, taskId: string, locale: Locale) {
+  const { visibleTasks: [task] } = await readDownloadPage(session, { taskId, status: "COMPLETED" });
+  const node = task?.server.storageNode;
+  const path = task && taskCompletedFileRelativePath(task);
+  if (!task || task.status !== "COMPLETED" || task.destinationChanged || !node || !path) {
+    throw new NotFoundError(t("backend.shareLink.fileNotFound", locale));
+  }
+  // Pin the drive again when reading the entry. A reassigned server or a newly paired
+  // Agent may contain a different file under exactly the same relative path.
+  const { server } = task;
+  const binding = task.agentStorageNodeId
+    ? { agentFileShare: { is: { serverId: server.id, rootIdentity: task.agentRootIdentity } } }
+    : { server: { is: {
+      id: server.id, host: server.host, port: server.port, username: server.username,
+      hostKeySha256: server.hostKeySha256, operatingSystem: server.operatingSystem, managementMode: server.managementMode,
+    } } };
+  return {
+    storageNodeId: node.id,
+    relativePath: path,
+    entryType: "FILE" as const,
+    ...(task.fileSize && /^\d{1,19}$/.test(task.fileSize) ? { size: BigInt(task.fileSize) } : {}),
+    AND: { storageNode: { is: { basePath: node.basePath, ...binding } } },
+  };
 }
 
 /** Only a currently visible and controllable task may supply a link for a new download. */
