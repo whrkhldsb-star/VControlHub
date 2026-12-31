@@ -58,6 +58,9 @@ $running = @()
 $registered = @()
 $legacyTasks = @()
 $rollbackPrepared = $false
+$publishedEnv = Join-Path $published '.env.local'
+$rollbackEnv = $publishedEnv
+$rebindTasks = @()
 $installed = @()
 $programBackup = Join-Path $work 'previous-program'
 $oldProgram = @()
@@ -74,6 +77,37 @@ function Get-InstalledRoleTasks {
   # A filtered CIM lookup reports ObjectNotFound on a fresh scheduler that
   # has no tasks at its root. An unfiltered listing can return an empty set.
   Get-ScheduledTask | Where-Object { $_.TaskPath -eq '\' -and $_.TaskName -in $taskNames }
+}
+
+function Wait-RoleReadiness($names, $config) {
+  $webPort = if ($config.PORT) { [int]$config.PORT.Trim() } else { 3000 }
+  $webHost = if ($config.NEXT_HOST) { $config.NEXT_HOST.Trim() } else { '127.0.0.1' }
+  if ($webHost -eq '0.0.0.0') { $webHost = '127.0.0.1' }
+  if ($webHost -eq '::') { $webHost = '::1' }
+  $parsedIp = $null
+  $formattedHost = if ([Net.IPAddress]::TryParse($webHost.Trim('[', ']'), [ref]$parsedIp) -and $parsedIp.AddressFamily -eq [Net.Sockets.AddressFamily]::InterNetworkV6) {
+    '[' + $parsedIp.ToString() + ']'
+  } else {
+    $webHost
+  }
+  $healthUrl = "http://${formattedHost}:${webPort}/login"
+  $ready = $false
+  for ($attempt = 0; $attempt -lt 30; $attempt++) {
+    Start-Sleep -Seconds 2
+    try {
+      if (@($names | Where-Object {
+        (Get-ScheduledTask -TaskPath '\' -TaskName $_).State -ne 'Running'
+      }).Count) { continue }
+      if ($names -contains 'VControlHub Web') {
+        $response = Invoke-WebRequest -UseBasicParsing -TimeoutSec 3 -Uri $healthUrl
+        if ($response.StatusCode -ne 200) { continue }
+      }
+      $ready = $true
+      break
+    } catch { }
+  }
+  if (!$ready) { throw "Runtime did not become ready at $healthUrl; inspect the role logs." }
+  return $healthUrl
 }
 
 function Stop-RoleTask($name) {
@@ -103,6 +137,7 @@ try {
         foreach ($file in @('deploy/windows/run.ps1','scripts/backup.mjs','.next/BUILD_ID','dist/server.js','dist/worker.js','dist/ssh-ws-proxy.js','node_modules','public','.env.local')) {
           if (!(Test-Path -LiteralPath (Join-Path $prior $file))) { throw "Incomplete previous release: $file" }
         }
+        $rollbackEnv = Join-Path $prior '.env.local'
         $priorRunner = Join-Path $prior 'deploy/windows/run.ps1'
         $xml = [xml]$previous[$name]
         foreach ($action in $xml.Task.Actions.Exec) {
@@ -110,6 +145,17 @@ try {
         }
         $previous[$name] = $xml.OuterXml
         $legacyTasks += $name
+      }
+      # Earlier task definitions named the mutable installation input. Bind a restored
+      # task to its own runtime configuration even if cutover fails before registration.
+      if (Test-Path -LiteralPath $rollbackEnv -PathType Leaf) {
+        $sourceConfig = [Security.SecurityElement]::Escape($envFile)
+        $savedConfig = [Security.SecurityElement]::Escape($rollbackEnv)
+        $restored = [regex]::Replace($previous[$name], [regex]::Escape($sourceConfig), { param($m) $savedConfig }, 'IgnoreCase')
+        if ($restored -ne $previous[$name]) {
+          $previous[$name] = $restored
+          $rebindTasks += $name
+        }
       }
       [IO.File]::WriteAllText((Join-Path $old ($name + '.xml')), $previous[$name]) }
   }
@@ -269,35 +315,14 @@ try {
     $settings = New-ScheduledTaskSettingsSet -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit (New-TimeSpan -Seconds 0) -MultipleInstances IgnoreNew
     $taskPrincipal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -RunLevel Highest
     for ($i = 0; $i -lt $roles.Count; $i++) {
-      $arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + $runner + '" -Role ' + $roles[$i] + ' -NodeExe "' + $nodeExe + '" -ConfigFile "' + $envFile + '" -InstallRoot "' + $appDir + '"'
+      $arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + $runner + '" -Role ' + $roles[$i] + ' -NodeExe "' + $nodeExe + '" -ConfigFile "' + $publishedEnv + '" -InstallRoot "' + $appDir + '"'
       $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $arguments
       $trigger = New-ScheduledTaskTrigger -AtStartup
       $registered += $taskNames[$i]
       Register-ScheduledTask -TaskName $taskNames[$i] -Action $action -Trigger $trigger -Settings $settings -Principal $taskPrincipal -Force | Out-Null
     }
     foreach ($name in $taskNames) { Start-ScheduledTask -TaskName $name }
-    $webPort = if ($env:PORT) { [int]$env:PORT.Trim() } else { 3000 }
-    $webHost = if ($env:NEXT_HOST) { $env:NEXT_HOST.Trim() } else { '127.0.0.1' }
-    if ($webHost -eq '0.0.0.0') { $webHost = '127.0.0.1' }
-    if ($webHost -eq '::') { $webHost = '::1' }
-    $parsedIp = $null
-    $formattedHost = if ([Net.IPAddress]::TryParse($webHost.Trim('[', ']'), [ref]$parsedIp) -and $parsedIp.AddressFamily -eq [Net.Sockets.AddressFamily]::InterNetworkV6) {
-      '[' + $parsedIp.ToString() + ']'
-    } else {
-      $webHost
-    }
-    $healthUrl = "http://${formattedHost}:${webPort}/login"
-    $ready = $false
-    for ($attempt = 0; $attempt -lt 30; $attempt++) {
-      Start-Sleep -Seconds 2
-      try {
-        $response = Invoke-WebRequest -UseBasicParsing -TimeoutSec 3 -Uri $healthUrl
-        if ($response.StatusCode -eq 200 -and !@($taskNames | Where-Object {
-          (Get-ScheduledTask -TaskPath '\' -TaskName $_).State -ne 'Running'
-        }).Count) { $ready = $true; break }
-      } catch { }
-    }
-    if (!$ready) { throw "Runtime did not become ready at $healthUrl; inspect the role logs." }
+    $healthUrl = Wait-RoleReadiness $taskNames ($envJson | ConvertFrom-Json)
     if ($retired.Count) {
       $archive = Join-Path $releases ([guid]::NewGuid().ToString())
       [IO.Directory]::Move($programBackup, $archive)
@@ -315,7 +340,7 @@ try {
 } catch {
   if ($cutover -or ($rollbackPrepared -and $legacyTasks.Count)) {
     try {
-      $restoreTasks = @(($registered + $legacyTasks) | Select-Object -Unique)
+      $restoreTasks = @(($registered + $legacyTasks + $rebindTasks) | Select-Object -Unique)
       foreach ($task in @(Get-InstalledRoleTasks | Where-Object { $_.TaskName -in $restoreTasks })) {
         Stop-RoleTask $task.TaskName
       }
@@ -335,6 +360,11 @@ try {
       }
       foreach ($name in $running) {
         if ((Get-ScheduledTask -TaskPath '\' -TaskName $name).State -ne 'Running') { Start-ScheduledTask -TaskName $name }
+      }
+      if ($running.Count -and (Test-Path -LiteralPath $rollbackEnv -PathType Leaf)) {
+        $restoredJson = & $nodeExe (Join-Path $PSScriptRoot 'read-install-env.mjs') $rollbackEnv --runtime $appDir
+        if ($LASTEXITCODE -ne 0) { throw 'Could not read the restored configuration' }
+        $null = Wait-RoleReadiness $running ($restoredJson | ConvertFrom-Json)
       }
     } catch {
       $keepRecovery = $true

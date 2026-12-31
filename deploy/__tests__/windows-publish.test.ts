@@ -55,6 +55,11 @@ $global:tasks = @{
   'VControlHub Worker' = @{ TaskPath='\\'; TaskName='VControlHub Worker'; State='Ready'; Xml='old-worker' }
 }
 if ($env:BREAK_AT -eq 'fresh') { $global:tasks = @{} }
+if (Test-Path (Join-Path $app '.vch-releases/current/.env.local')) {
+  foreach ($task in $tasks.Values) {
+    $task.Xml = '<Task><Arguments>-ConfigFile &quot;' + [Security.SecurityElement]::Escape((Join-Path $app '.env.local')) + '&quot;</Arguments></Task>'
+  }
+}
 if ($env:PREVIOUS_RELEASE) {
   $legacyRunner = Join-Path (Join-Path $app 'deploy/windows') 'run.ps1'
   foreach ($task in $tasks.Values) {
@@ -72,7 +77,10 @@ function Export-ScheduledTask($TaskPath, $TaskName) { $tasks[$TaskName].Xml }
 function Stop-ScheduledTask($InputObject) { $InputObject.State = 'Ready' }
 function New-ScheduledTaskSettingsSet { 'settings' }
 function New-ScheduledTaskPrincipal { 'principal' }
-function New-ScheduledTaskAction { 'action' }
+function New-ScheduledTaskAction($Execute, $Argument) {
+  if (!$Argument.Contains((Join-Path $app '.vch-releases/current/.env.local'))) { throw 'Configuration must follow the installed revision' }
+  'action'
+}
 function New-ScheduledTaskTrigger { 'trigger' }
 function Register-ScheduledTask($TaskName, $Xml, $TaskPath) {
   if ($env:BREAK_AT -eq 'register' -and $TaskName -eq 'VControlHub SSH WS' -and !$Xml) { throw 'register failure' }
@@ -86,7 +94,8 @@ function Start-ScheduledTask($TaskName) {
 function Unregister-ScheduledTask($TaskName, $TaskPath, $Confirm) { $tasks.Remove($TaskName) }
 function Start-Sleep { }
 function Invoke-WebRequest($Uri, $TimeoutSec, [switch]$UseBasicParsing) {
-  if ($env:BREAK_AT -eq 'health') { throw 'unavailable' }
+  if ($env:BREAK_AT -eq 'health' -and $tasks['VControlHub Web'].Xml -eq 'new') { throw 'unavailable' }
+  if ($tasks['VControlHub Web'].Xml -ne 'new') { $global:restoredProbe = $Uri }
   if ($Uri -ne 'http://[::1]:4891/login') { throw "Incorrect IPv6 health endpoint $Uri" }
   @{ StatusCode=200 }
 }
@@ -107,7 +116,7 @@ function npm.cmd {
 }
 try { & (Join-Path $app 'deploy/windows/publish-release.ps1') -AppDir $app -NodeExe $env:NODE_EXE -SkipSeed -PreviousRelease $env:PREVIOUS_RELEASE }
 catch { $failure = $_.ToString() }
-@{ failure=$failure; tasks=$tasks } | ConvertTo-Json -Depth 4 | Set-Content (Join-Path $app 'result.json') -Encoding utf8
+@{ failure=$failure; tasks=$tasks; restoredProbe=$global:restoredProbe } | ConvertTo-Json -Depth 4 | Set-Content (Join-Path $app 'result.json') -Encoding utf8
 `;
 
 describe.skipIf(process.platform !== "win32" && !process.env.TEST_PWSH)("Windows staged installer", () => {
@@ -180,7 +189,10 @@ describe.skipIf(process.platform !== "win32" && !process.env.TEST_PWSH)("Windows
     await writeFile(path.join(app, "public/version"), "changed");
     await writeFile(path.join(app, "upgrade-only"), "new");
     await writeFile(path.join(app, "photos/image"), "saved before cutover");
-    expect((await publish("health")).failure).toMatch(/did not become ready/);
+    const failed = await publish("health");
+    expect(failed.failure).toMatch(/did not become ready/);
+    expect(failed.tasks[roles[0]!].Xml.replaceAll("\\", "/")).toContain(".vch-releases/current/.env.local");
+    expect(failed.restoredProbe).toBe("http://[::1]:4891/login");
     expect(await readFile(path.join(live, helper), "utf8")).toBe("old helper");
     expect(await readFile(path.join(live, "public/version"), "utf8")).toBe("new");
     expect(await readFile(path.join(live, ".env.local"), "utf8")).not.toContain("NEW_VERSION");

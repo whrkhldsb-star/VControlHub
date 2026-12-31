@@ -15,7 +15,7 @@ describe("Windows installer health check", () => {
   it("polls the configured port instead of a fixed 3000", async () => {
     const script = await readFile(path.join(process.cwd(), "deploy/windows/publish-release.ps1"), "utf8");
     const healthCheck = script.slice(script.indexOf("$ready = $false"));
-    expect(script).toMatch(/\$webPort = if \(\$env:PORT\)/);
+    expect(script).toMatch(/\$webPort = if \(\$config.PORT\)/);
     expect(healthCheck).toContain("-Uri $healthUrl");
     expect(healthCheck).not.toMatch(/127\.0\.0\.1:3000/);
   });

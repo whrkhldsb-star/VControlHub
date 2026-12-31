@@ -106,7 +106,7 @@ Windows Server 2019/2022/2025 或受支持的 Windows 10/11 可启用 Microsoft 
 
 ## 备份与恢复（Windows 与 Linux 统一入口）
 
-安装 `tar`、主版本不低于源数据库的 `pg_dump`，并用 `psql --version` 确认客户端支持 `\restrict`（14.19+、15.14+、16.10+、17.6+ 或 18+）。脚本优先查找 `PATH`，Windows 上还会检查 `Program Files\PostgreSQL` 下的安装目录。日常备份可在运行目录执行以下任一命令。计划任务安装请先按下文设置 `ENV_FILE`，指向安装根目录的 `.env.local`。
+安装 `tar`、主版本不低于源数据库的 `pg_dump`，并用 `psql --version` 确认客户端支持 `\restrict`（14.19+、15.14+、16.10+、17.6+ 或 18+）。脚本优先查找 `PATH`，Windows 上还会检查 `Program Files\PostgreSQL` 下的安装目录。日常备份可在运行目录执行以下任一命令。计划任务安装请先按下文设置 `ENV_FILE`，指向当前发布目录的 `.env.local`。
 
 ```powershell
 npm run backup -- --full                       # 完整备份（数据库 + 文件）
@@ -124,12 +124,12 @@ npm run backup                                 # 仅数据库，输出到 backup
 
 先在备份页选择“恢复 → 校验并生成步骤”，保存离线命令。停止每台主机上的 `VControlHub Web`、`VControlHub Worker` 和 `VControlHub SSH WS` 计划任务及其他备份任务，确认相关进程已退出，断开其他数据库客户端，保持 PostgreSQL 运行。
 
-下面以计划任务安装、默认备份目录和完整恢复为例。在新开的管理员 PowerShell 中替换安装路径及备份文件名。任务从安装根目录读取 `.env.local`，程序在 `.vch-releases\current` 下运行。手动启动的实例请改用实际运行目录和配置文件。
+下面以计划任务安装、默认备份目录和完整恢复为例。在新开的管理员 PowerShell 中替换安装路径及备份文件名。安装程序读取根目录的 `.env.local`。三个计划任务从 `.vch-releases\current` 读取程序和配置，回滚时一起切换。修改根目录配置后重新发布才会生效。手动启动的实例请改用实际运行目录和配置文件。
 
 ```powershell
 $install = 'C:\VControlHub'
 Set-Location -LiteralPath "$install\.vch-releases\current" -ErrorAction Stop
-$env:ENV_FILE = "$install\.env.local"
+$env:ENV_FILE = "$install\.vch-releases\current\.env.local"
 $snapshot = 'backups\pre-restore-' + [guid]::NewGuid().ToString('N') + '.tar.gz'
 node scripts/backup.mjs --full --restore-snapshot $snapshot
 if ($LASTEXITCODE -ne 0) { throw '安全快照失败，请保持停服并排查' }
