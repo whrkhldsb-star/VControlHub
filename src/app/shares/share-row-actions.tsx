@@ -9,6 +9,7 @@ import { useI18n } from "@/lib/i18n/use-locale";
 import { ActionButton } from "@/components/action-button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Pencil, Trash2 } from "@/components/icons";
+import { announceShareChange } from "@/components/storage/use-share-results";
 
 import { ShareEditDialog, type EditableShare } from "./share-edit-dialog";
 
@@ -42,6 +43,7 @@ export function ShareRowActions({
     }
     await run("revoke", async () => {
       await api.delete(`/api/share-links?id=${encodeURIComponent(id)}`);
+      announceShareChange(id);
       setConfirming(false);
       router.refresh();
     }, { fallback: t("sharesPage.rowActions.fallback") });
@@ -51,6 +53,7 @@ export function ShareRowActions({
   async function handleDelete() {
     await run("delete", async () => {
       await api.delete(`/api/share-links?id=${encodeURIComponent(id)}&remove=1`);
+      announceShareChange(id);
       setDeleting(false);
       // The refreshed list no longer has the row: that is the confirmation.
       router.refresh();

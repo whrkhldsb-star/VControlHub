@@ -13,6 +13,8 @@ import { formatDateTime } from "@/lib/datetime/format";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { UI_INPUT } from "@/lib/ui/classes";
+import { announceShareChange } from "@/components/storage/use-share-results";
+import { shareDownloadLimitReached } from "@/lib/share-link/download-accounting";
 
 import { SHARE_EXPIRY_CHOICES, SHARE_MAX_EXPIRY_HOURS, ShareDownloadLimit, validDownloadLimit, type ShareExpiryChoice } from "./share-policy-fields";
 
@@ -112,7 +114,8 @@ export function ShareEditDialog({ share, onClose, onSaved }: { share: EditableSh
       return;
     }
     await run("save", async () => {
-      await api.patch("/api/share-links", result.payload);
+      const saved = await api.patch<{ share: EditableShare }>("/api/share-links", result.payload);
+      if (saved.share) announceShareChange(share.id, shareDownloadLimitReached(saved.share) ? undefined : saved.share.expiresAt);
       addToast("success", t("sharesPage.edit.saved"));
       onSaved();
     }, { fallback: t("sharesPage.edit.failed") });

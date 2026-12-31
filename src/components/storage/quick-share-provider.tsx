@@ -5,16 +5,17 @@ import { registerActiveWork } from "@/lib/forms/active-work-guard";
 import { api } from "@/lib/http/api-client";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { withRateLimitRetry } from "./rate-limit-retry";
+import { useShareResults, type CreatedLink, type ShareValidity } from "./use-share-results";
 import { useStorageUploads } from "./storage-upload-provider";
 import type { UploadRequest } from "./storage-upload-queue";
 
 type UploadedFile = { id: string; nodeId: string; path: string };
-type ShareResult = { file: UploadedFile; url?: string; error?: string; waiting?: boolean };
+type ShareResult = { file: UploadedFile; share?: ShareValidity; url?: string; error?: string; waiting?: boolean };
 
 function useShareTasks(userId: string, teamId: string | null) {
   const queue = useStorageUploads();
   const [pending, setPending] = useState<string[]>([]);
-  const [results, setResults] = useState<Record<string, ShareResult>>({});
+  const [links, setLinks] = useShareResults<ShareResult>();
   const running = useRef(new Map<string, AbortController>());
 
   useEffect(() => {
@@ -30,24 +31,24 @@ function useShareTasks(userId: string, teamId: string | null) {
     const { signal } = controller;
     running.current.set(file.id, controller);
     const finish = registerActiveWork("upload", 1);
-    const show = (result: ShareResult) => setResults(current => ({ ...current, [file.id]: result }));
+    const show = (result: ShareResult) => setLinks(current => [result, ...current.filter(item => item.file.id !== file.id)]);
     show({ file });
     try {
       // Only a 429 confirms the request did not create a link. Leave any other retry to the owner.
-      const { token } = await withRateLimitRetry(
-        () => api.post<{ token: string }>("/api/share-links", {
+      const { token, share } = await withRateLimitRetry(
+        () => api.post<CreatedLink>("/api/share-links", {
           storageNodeId: file.nodeId, path: file.path, entryType: "FILE", quick: true,
         }, { signal, expectedUserId: userId, expectedTeamId: teamId }),
         { signal, onWait: () => show({ file, waiting: true }), onResume: () => show({ file }) },
       );
-      show({ file, url: `${window.location.origin}/share/${token}` });
+      show({ file, share, url: `${window.location.origin}/share/${token}` });
     } catch (cause) {
       if (!signal.aborted) show({ file, error: getErrorMessage(cause, "") });
     } finally {
       running.current.delete(file.id);
       finish();
     }
-  }, [userId, teamId]);
+  }, [userId, teamId, setLinks]);
 
   useEffect(() => {
     if (!pending.length) return;
@@ -76,10 +77,10 @@ function useShareTasks(userId: string, teamId: string | null) {
   }
 
   function hideLinks() {
-    setResults(current => Object.fromEntries(Object.entries(current).filter(([, result]) => !result.url)));
+    setLinks(current => current.filter(result => !result.url));
   }
 
-  return { queue, enqueue, pending, links: Object.values(results).reverse(), retry: publish, hideLinks };
+  return { queue, enqueue, pending, links, retry: publish, hideLinks };
 }
 
 const Context = createContext<ReturnType<typeof useShareTasks> | null>(null);

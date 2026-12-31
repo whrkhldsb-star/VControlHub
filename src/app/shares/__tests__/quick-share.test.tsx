@@ -6,6 +6,8 @@ import { StorageUploadProvider, useStorageUploads } from "@/components/storage/s
 import { api, ApiError } from "@/lib/http/api-client";
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 import { QuickShare } from "../quick-share";
+import { ShareRowActions } from "../share-row-actions";
+import { announceShareChange } from "@/components/storage/use-share-results";
 
 const router = vi.hoisted(() => ({ refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
@@ -38,6 +40,46 @@ afterEach(() => {
 });
 
 describe("quick share", () => {
+  it("removes precisely the revoked link and keeps the URL available until revocation succeeds", async () => {
+    const user = userEvent.setup();
+    const revoked = Promise.withResolvers<void>();
+    vi.spyOn(api, "delete").mockReturnValueOnce(revoked.promise);
+    vi.spyOn(api, "post").mockImplementation(async (url, body) => {
+      if (url === "/api/storage/local") return { relativePath: (body as FormData).get("relativePath"), size: 1 };
+      const id = (body as { path: string }).path.split("/").pop();
+      return { token: `token-${id}`, share: { id, expiresAt: null } };
+    });
+    render(<><Workspace /><ShareRowActions id="first" revoked={false} /></>);
+    await user.upload(screen.getByLabelText(uploadLabel), [new File(["1"], "first"), new File(["2"], "second")]);
+    await waitFor(() => expect(screen.getAllByRole("link")).toHaveLength(2));
+    await user.click(screen.getByRole("button", { name: "撤销" }));
+    await user.click(screen.getByRole("button", { name: "确认撤销" }));
+    expect(screen.getByText(/token-first/)).toBeVisible();
+    await act(async () => revoked.resolve());
+    expect(screen.queryByText(/token-first/)).toBeNull();
+    expect(screen.getByText(/token-second/)).toBeVisible();
+  });
+
+  it("honours a changed expiry even when the share card is away", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.spyOn(api, "post")
+        .mockResolvedValueOnce({ relativePath: "QuickShare/file.txt", size: 1 })
+        .mockResolvedValueOnce({ token: "short", share: { id: "s", expiresAt: new Date(Date.now() + 5000).toISOString() } });
+      const view = panel();
+      await act(async () => { fireEvent.change(screen.getByLabelText(uploadLabel), { target: { files: [new File(["a"], "file.txt")] } }); });
+      act(() => announceShareChange("s", new Date(Date.now() + 10000).toISOString()));
+      await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+      expect(screen.getByText(/\/share\/short/)).toBeVisible();
+      view.rerender(<Workspace show={false} />);
+      await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+      view.rerender(<Workspace />);
+      expect(screen.queryByRole("link")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("shares the confirmed upload on its original node and keeps the link available to copy", async () => {
     const user = userEvent.setup();
     const upload = Promise.withResolvers<{ relativePath: string; size: number }>();

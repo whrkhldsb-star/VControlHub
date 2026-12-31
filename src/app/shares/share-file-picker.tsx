@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { ChevronRight, Copy, File, Folder, RefreshCw, Share2 } from "@/components/icons";
 import { InlineLoading, Notice, Spinner } from "@/components/ui-primitives";
 import { listedFolderPath, useNodeFolderListing } from "@/components/storage/use-node-folder-listing";
+import { useShareResults, type CreatedLink, type ShareValidity } from "@/components/storage/use-share-results";
 
 import { api } from "@/lib/http/api-client";
 import { EmptyState } from "@/components/page-shell";
@@ -38,6 +39,7 @@ type SelectedEntry = {
 };
 
 type CreatedShare = {
+  share: ShareValidity;
   key: string;
   name: string;
   url: string;
@@ -65,7 +67,7 @@ function useSharePicker(nodes: StorageNode[]) {
   const [selected, setSelected] = useState<Record<string, SelectedEntry>>({});
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState("");
-  const [results, setResults] = useState<CreatedShare[]>([]);
+  const [results, setResults] = useShareResults<CreatedShare>();
   // Expiry, password and download limit for the links about to be made: 24 hours unless chosen otherwise.
   const [policy, setPolicy] = useState<SharePolicyDraft>(DEFAULT_SHARE_POLICY);
   const copying = useCopyFeedback(1600);
@@ -150,7 +152,7 @@ function useSharePicker(nodes: StorageNode[]) {
     let createdCount = 0;
     try {
       for (const item of selectedItems) {
-        const result = await api.post<{ token: string; indexing?: { partial?: boolean } }>("/api/share-links", {
+        const result = await api.post<CreatedLink>("/api/share-links", {
           storageNodeId: item.storageNodeId,
           path: item.path,
           entryType: item.entryType,
@@ -158,6 +160,7 @@ function useSharePicker(nodes: StorageNode[]) {
           ...linkPolicy,
         });
         const created = {
+          share: result.share,
           key: item.key,
           name: item.name,
           url: `${window.location.origin}/share/${result.token}`,

@@ -8,6 +8,7 @@ import { useI18n } from "@/lib/i18n/use-locale";
 import { useCopyFeedback } from "@/lib/hooks/use-copy-feedback";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { ActionButton } from "@/components/action-button";
+import { useShareResults, type CreatedLink, type ShareValidity } from "@/components/storage/use-share-results";
 import { DEFAULT_SHARE_POLICY, SharePolicyFields, sharePolicyPayload } from "./share-policy-fields";
 import { Notice } from "@/components/ui-primitives";
 import { UI_INPUT } from "@/lib/ui/classes";
@@ -30,7 +31,7 @@ export function CreateShareForm({ nodes }: { nodes: StorageNode[] }) {
   const [name, setName] = useState("");
   const [policy, setPolicy] = useState(DEFAULT_SHARE_POLICY);
   const [saving, setSaving] = useState(false);
-  const [result, setResult] = useState<{ url: string; path: string; indexPartial: boolean } | null>(null);
+  const [[result], setResults] = useShareResults<{ share: ShareValidity; url: string; path: string; indexPartial: boolean }>();
   const copying = useCopyFeedback(2000);
   const copied = copying.feedback?.outcome === "copied";
   const [error, setError] = useState("");
@@ -46,10 +47,10 @@ export function CreateShareForm({ nodes }: { nodes: StorageNode[] }) {
     setSaving(true);
     try {
       const body = { storageNodeId: nodeId, path, entryType, permissionLevel, ...(name.trim() ? { name: name.trim() } : {}), ...checked.payload };
-      const data = await api.post<{ token: string; indexing?: { partial?: boolean } }>("/api/share-links", body);
+      const data = await api.post<CreatedLink>("/api/share-links", body);
       // Only a successful creation can replace the previous one-time link.
       copying.clear();
-      setResult({ url: `${window.location.origin}/share/${data.token}`, path, indexPartial: Boolean(data.indexing?.partial) });
+      setResults([{ share: data.share, url: `${window.location.origin}/share/${data.token}`, path, indexPartial: Boolean(data.indexing?.partial) }]);
       clearIfUnchanged(setPath, path, "");
       clearIfUnchanged(setName, name, "");
       clearIfUnchanged(setPolicy, policy, DEFAULT_SHARE_POLICY);
@@ -77,7 +78,7 @@ export function CreateShareForm({ nodes }: { nodes: StorageNode[] }) {
               <h3 className="ui-title-group">{t("sharesPage.create.advancedTitle")}</h3>
               <p className="mt-1 text-xs text-[var(--text-muted)]">{t("sharesPage.create.desc")}</p>
             </div>
-            <ActionButton size="sm" variant="ghost" type="button" onClick={() => { setOpen(false); setResult(null); copying.clear(); setError(""); }} className="text-xs text-[var(--text-muted)] hover:text-[var(--text-secondary)]">{t("common.collapse")}</ActionButton>
+            <ActionButton size="sm" variant="ghost" type="button" onClick={() => { setOpen(false); setResults([]); copying.clear(); setError(""); }} className="text-xs text-[var(--text-muted)] hover:text-[var(--text-secondary)]">{t("common.collapse")}</ActionButton>
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">
