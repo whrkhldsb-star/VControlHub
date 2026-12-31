@@ -13,11 +13,11 @@
  */
 import { encodeStructuredMessage, limitStoredMessage } from "@/lib/i18n/structured-message";
 import { stat } from "node:fs/promises";
-import { createReadStream } from "node:fs";
-import { createHash } from "node:crypto";
+import { sha256File } from "@/lib/crypto/sha256-file";
 import { shellQuote } from "@/lib/shell-quote";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { lockBackupArtifactReader } from "./artifact-reader-claim";
+import { restoreImpact } from "./restore-impact";
 import { hasBackupContent, platformArtifactExtension } from "./artifact";
 import { restoreServiceUnits } from "../../../scripts/lib/backup-common.mjs";
 import { rehearseRestore } from "../../../scripts/lib/restore-drill.mjs";
@@ -30,7 +30,7 @@ import { createLogger } from "@/lib/logging";
 import type { SessionPayload } from "@/lib/auth/session";
 import { runBackupCommand } from "./command-runner";
 import { isBackupType, resolveBackupPath } from "./service-types";
-import { backupArguments, buildBackupRestoreCommand, buildPortableBackupCommand, restoreArguments } from "./service-commands";
+import { backupArguments, buildBackupRestoreCommand, buildPortableBackupCommand, buildRestoreVerificationCommand, restoreArguments } from "./service-commands";
 import { IS_WINDOWS } from "@/lib/runtime/platform-paths";
 import {
   type BackupJobClaim,
@@ -45,12 +45,6 @@ import { t } from "@/lib/i18n/service-translations";
 export { type PruneOldBackupRecordsResult, pruneOldBackupRecordsNow } from "./retention-execution";
 
 const offsiteUploadLogger = createLogger("backup-offsite-uploader");
-
-async function calculateFileSha256(filePath: string, signal?: AbortSignal): Promise<string> {
-  const hash = createHash("sha256");
-  for await (const chunk of createReadStream(filePath, { signal })) hash.update(chunk);
-  return hash.digest("hex");
-}
 
 /**
  * The backup file of a record, which has to be there. A file removed from the
@@ -117,7 +111,7 @@ export async function runExistingBackupRecord(input: { id: string; claim?: Backu
         code: "apiCopy.backup.artifact.is.empty.or.too.small.bytes.treating.as.failed.f5213af8", params: { v0: fileInfo.size },
       }));
     }
-    const checksumSha256 = await calculateFileSha256(outputPath, input.signal);
+    const checksumSha256 = await sha256File(outputPath, input.signal);
     input.signal?.throwIfAborted();
     const updated = await updateBackupRecordStatus(record.id, {
       status: "COMPLETED",
@@ -221,9 +215,9 @@ function buildComposeOfflineCommands(input: {
     stopServices: "docker compose stop app",
     safetySnapshot: `${composeRun} app ${snapshotArgs}`,
     restore: `${composeRun} -e CONFIRM_RESTORE=1 -e VCONTROLHUB_SERVICE_UNITS=none app ${restoreArgs}`,
-    startServices: input.type === "FULL" && input.component !== "files"
-      ? "docker compose up -d --force-recreate app"
-      : "docker compose up -d app",
+    startServices: "docker compose up -d" + (input.type === "FULL" && input.component !== "files" ? " --force-recreate" : "") +
+      " app && docker compose exec -T app node scripts/lib/check-restored-services.mjs",
+    verifyServices: null,
   };
 }
 
@@ -234,12 +228,15 @@ export type OfflineRestorePlan = {
   filePath: string;
   checksumSha256: string;
   checksumVerifiedAt: string;
+  impact: Awaited<ReturnType<typeof restoreImpact>>;
   commands: {
     /** null where the platform does not run under systemd (Windows). */
     stopServices: string | null;
     safetySnapshot: string;
     restore: string;
     startServices: string | null;
+    /** Where startup is manual, run this check after starting the services. */
+    verifyServices: string | null;
   };
 };
 
@@ -258,6 +255,7 @@ export type OfflineRestorePlan = {
  */
 export async function prepareOfflineRestore(input: {
   id: string;
+  signal?: AbortSignal;
   projectRoot?: string;
   component?: "database" | "files" | "all";
   session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">;
@@ -278,23 +276,22 @@ export async function prepareOfflineRestore(input: {
   if (!record.checksumSha256) {
     throw new BusinessError(t("backend.backup.checksumMissing"));
   }
-  const actualChecksum = await calculateFileSha256(backupPath);
+  const actualChecksum = await sha256File(backupPath, input.signal);
   if (actualChecksum !== record.checksumSha256) {
     throw new BusinessError(t("backend.backup.checksumMismatch"));
   }
+  const plan = {
+    id: record.id, teamId: record.teamId, type, component, filePath: record.filePath,
+    checksumSha256: actualChecksum, checksumVerifiedAt: new Date().toISOString(),
+    impact: await restoreImpact(type, component, backupPath, input.signal),
+  };
   const snapshotType = type === "FULL" ? (component === "database" ? "DATABASE" : component === "files" ? "FILES" : "FULL") : type;
   // Relative to the backup root; buildPortableBackupCommand makes it absolute.
   const snapshotPath = `pre-restore-${record.id}-${Date.now()}.${platformArtifactExtension(snapshotType)}`;
   const isCompose = process.env.VCONTROLHUB_DEPLOY_MODE?.trim().toLowerCase() === "compose";
   if (isCompose) {
     return {
-      teamId: record.teamId,
-      id: record.id,
-      type,
-      component,
-      filePath: record.filePath,
-      checksumSha256: actualChecksum,
-      checksumVerifiedAt: new Date().toISOString(),
+      ...plan,
       commands: buildComposeOfflineCommands({
         type,
         component,
@@ -307,18 +304,15 @@ export async function prepareOfflineRestore(input: {
   }
   const prefix = process.env.SERVICE_PREFIX || config.app.appSlug;
   const serviceCommands = IS_WINDOWS ? { stopServices: null, startServices: null } : offlineServiceCommands(prefix);
+  const verify = restoreWithInstallationIdentity(buildRestoreVerificationCommand(projectRoot));
   const restore = buildBackupRestoreCommand({ projectRoot, backupPath: record.filePath, resolvedBackupPath: backupPath, type, component, confirm: true });
   const safetySnapshot = buildPortableBackupCommand({ projectRoot, outputPath: snapshotPath, type: snapshotType, restoreSnapshot: type === "FULL" && component !== "database" });
   return {
-    id: record.id,
-    teamId: record.teamId,
-    type,
-    component,
-    filePath: record.filePath,
-    checksumSha256: actualChecksum,
-    checksumVerifiedAt: new Date().toISOString(),
+    ...plan,
     commands: {
-      ...serviceCommands,
+      stopServices: serviceCommands.stopServices,
+      startServices: serviceCommands.startServices && `${serviceCommands.startServices} && ${verify}`,
+      verifyServices: serviceCommands.startServices ? null : verify,
       safetySnapshot: process.env.ENV_FILE ? restoreWithInstallationIdentity(safetySnapshot) : safetySnapshot,
       // The file just verified: records hold a path relative to the backup
       // storage root (BACKUP_DIR), not to the app directory the command
@@ -364,7 +358,7 @@ async function verifyDrill(input: DrillInput): Promise<BackupDrillReport> {
   const backupPath = resolveBackupPath(projectRoot, record.filePath);
   const info = await statBackupArtifact(backupPath);
   if (!info.isFile() || info.size <= 0) throw new BusinessError(t("backend.backup.artifactEmpty"));
-  const actualChecksum = await calculateFileSha256(backupPath, input.signal);
+  const actualChecksum = await sha256File(backupPath, input.signal);
   if (actualChecksum !== record.checksumSha256) throw new BusinessError(t("backend.backup.checksumMismatch"));
   const checks: BackupDrillReport["checks"] = [
     { name: "artifact", status: "passed", detail: `Readable regular file (${info.size} bytes)` },

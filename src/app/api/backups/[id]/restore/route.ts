@@ -27,7 +27,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     async ({ session, body }) => {
       const { id } = await params;
       try {
-        const { teamId, ...offlineRestore } = await prepareOfflineRestore({ id, component: body.component, session });
+        const { teamId, ...offlineRestore } = await prepareOfflineRestore({ id, component: body.component, session, signal: request.signal });
         await auditUserAction(session.userId, "backup.restore_plan", { backupId: id, component: offlineRestore.component }, undefined, teamId ?? null);
         return jsonResponse({ offlineRestore });
       } catch (error) {

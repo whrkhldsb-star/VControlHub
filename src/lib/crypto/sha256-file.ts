@@ -19,12 +19,8 @@ export function verifyRecordedChecksum(actual: string, expected?: string | null)
   if (expected && actual !== expected.toLowerCase()) throw new ChecksumMismatchError();
 }
 
-export function sha256File(filePath: string): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const hash = createHash("sha256");
-    const stream = createReadStream(filePath);
-    stream.on("data", (chunk) => hash.update(chunk));
-    stream.on("error", reject);
-    stream.on("end", () => resolve(hash.digest("hex")));
-  });
+export async function sha256File(filePath: string, signal?: AbortSignal): Promise<string> {
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(filePath, { signal })) hash.update(chunk);
+  return hash.digest("hex");
 }

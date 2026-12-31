@@ -17,6 +17,7 @@ export function runtimeAssets(scripts) {
     "deploy/check-upgrade-migrations.mjs", "scripts/release-migrate.mjs",
     "scripts/check-app-ready.mjs", "scripts/check-ssh-gateway.mjs", "scripts/backup.mjs", "scripts/restore.mjs",
     "scripts/run-tool.mjs", "scripts/restore-drill.mjs", "scripts/lib/restore-drill.mjs",
+    "scripts/lib/check-restored-services.mjs",
     ...Array.from(bundles, name => `dist/${name}.js`),
   ];
 }

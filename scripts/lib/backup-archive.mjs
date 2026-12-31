@@ -160,7 +160,7 @@ export async function inspectArchive(archive, signal) {
     if (!name) return;
     if (members.has(name)) throw new Error("duplicate archive member");
     const { type, size } = entry.header;
-    members.set(name, type);
+    members.set(name, { type, size });
     if (name === "database.sql.gz") {
       if (type !== "file") throw new Error("invalid database member");
       databaseMember = entry.header.name;
@@ -176,7 +176,7 @@ export async function inspectArchive(archive, signal) {
   }, signal);
   function declaredRoot(entry, history) {
     if (typeof entry?.member !== "string" || !entry.member || memberName(entry.member) !== entry.member ||
-        !members.has(entry.member) || (history && members.get(entry.member) !== "directory") ||
+        !members.has(entry.member) || (history && members.get(entry.member).type !== "directory") ||
         [...codeRoots, ...manifests, ...ENV_MEMBERS, "database.sql.gz"].some((r) => withinMember(entry.member, r)) ||
         (!history && RESTORE_DATA_ROOTS.some((r) => withinMember(entry.member, r)))) throw new Error("invalid archive data root");
     return entry.member;
@@ -187,10 +187,19 @@ export async function inspectArchive(archive, signal) {
   if (external && !Array.isArray(external.paths)) throw new Error("invalid external data manifest");
   const roots = (external?.paths ?? []).map((r) => declaredRoot(r, false));
   const files = new Set();
-  for (const [name, type] of members) {
+  const overlay = { count: 0, bytes: 0, examples: /** @type {string[]} */ ([]), historyCount: 0 };
+  for (const [name, { type, size }] of members) {
     if (RESTORE_DATA_ROOTS.includes(name) && type !== "directory") throw new Error("invalid data directory");
     if (ENV_MEMBERS.includes(name) && type !== "file") throw new Error("invalid environment member");
-    if (RESTORE_DATA_ROOTS.some((r) => withinMember(name, r)) || ENV_MEMBERS.includes(name) || name === RECOVERY_KEY_MEMBER || (history && withinMember(name, history))) files.add(name);
+    const inHistory = history && withinMember(name, history);
+    const isData = inHistory || RESTORE_DATA_ROOTS.some((r) => withinMember(name, r));
+    if (type === "file" && isData) {
+      overlay.count++;
+      overlay.bytes += size;
+      if (inHistory) overlay.historyCount++;
+      if (overlay.examples.length < 6) overlay.examples.push(name.slice(0, 256));
+    }
+    if (isData || ENV_MEMBERS.includes(name) || name === RECOVERY_KEY_MEMBER) files.add(name);
     else if (name !== "database.sql.gz" && !manifests.includes(name) && !codeRoots.some((r) => withinMember(name, r)) &&
       !roots.some((r) => withinMember(name, r)) && !(type === "directory" && [...roots, history].some((r) => r?.startsWith(name + "/")))) {
       throw new Error("archive contains an unrecognized installation member");
@@ -198,7 +207,7 @@ export async function inspectArchive(archive, signal) {
   }
   const integrity = metadata.get(INTEGRITY_MANIFEST);
   const encryptionKeyCheck = readBackupKeyCheck(integrity?.encryptionKeyCheck);
-  return { databaseMember, files, history, externalRoots: roots, sourceSchema: integrity?.databaseSchema, encryptionKeyCheck };
+  return { databaseMember, files, history, externalRoots: roots, sourceSchema: integrity?.databaseSchema, encryptionKeyCheck, overlay };
 }
 
 /** Extract only exact planned members into private staging. */

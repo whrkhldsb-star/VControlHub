@@ -48,6 +48,10 @@ export function formatPosixCommand(projectRoot: string, { file, args }: BackupIn
 const formatCommand = (projectRoot: string, args: string[], confirm = false) =>
   (IS_WINDOWS ? formatPowerShellCommand : formatPosixCommand)(projectRoot, { file: process.execPath, args }, confirm);
 
+export function buildRestoreVerificationCommand(projectRoot: string) {
+  return formatCommand(projectRoot, ["scripts/lib/check-restored-services.mjs"]);
+}
+
 export function buildPortableBackupCommand(input: { projectRoot: string; outputPath: string; type?: BackupType; restoreSnapshot?: boolean }) {
   // Absolute, under BACKUP_DIR: a relative path is resolved by
   // scripts/backup.mjs against the app directory, which is not where the

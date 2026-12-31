@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 
 import { api } from "@/lib/http/api-client";
+import type { OfflineRestorePlan } from "@/lib/backup/service";
+import { formatBytes } from "@/lib/format/bytes";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { ActionButton } from "@/components/action-button";
@@ -42,16 +44,23 @@ export function restoreRunbookFile(header: string, steps: ReadonlyArray<RunbookS
   return { name, text: `# ${singleLine}\n\n${buildRestoreRunbook(steps)}` };
 }
 
-type OfflineRestorePlan = {
-  checksumSha256: string;
-  component: "database" | "files" | "all";
-  commands: {
-    stopServices: string | null;
-    safetySnapshot: string;
-    restore: string;
-    startServices: string | null;
-  };
-};
+function RestoreImpact({ impact }: Pick<OfflineRestorePlan, "impact">) {
+  const { t } = useI18n();
+  const { schema, files } = impact;
+  return (
+    <Notice tone="info" title={t("backupsPage.restore.impact")}>
+      <p>{t("backupsPage.restore.affectedServices")}</p>
+      {schema && <p>{t("backupsPage.restore.affectedDatabase", { schema })}</p>}
+      {files && <>
+        <p>{t("backupsPage.restore.affectedFiles", { count: files.count, size: formatBytes(files.bytes), history: files.historyCount })}</p>
+        {files.examples.length > 0 && <ul className="ui-mono my-1 text-xs [overflow-wrap:anywhere]">
+          {files.examples.map((name, index) => <li key={index}>{name}</li>)}
+        </ul>}
+        {files.externalRoots > 0 && <p>{t("backupsPage.restore.external", { count: files.externalRoots })}</p>}
+      </>}
+    </Notice>
+  );
+}
 
 /**
  * Restore is offline only: the platform cannot safely replace its own database
@@ -143,6 +152,9 @@ export function RestoreBackupButton({ backupId, backupType, createdAt, filePath,
         { key: "snapshot", label: t("backupsPage.restore.step.snapshot"), command: plan.commands.safetySnapshot },
         { key: "restore", label: t("backupsPage.restore.step.restore"), command: plan.commands.restore },
         serviceStep("start", plan.commands.startServices),
+        ...(plan.commands.verifyServices ? [{
+          key: "verify", label: t("backupsPage.restore.step.verify"), command: plan.commands.verifyServices,
+        }] : []),
       ]
     : [];
 
@@ -201,6 +213,7 @@ export function RestoreBackupButton({ backupId, backupType, createdAt, filePath,
                 <Notice tone="success" compact>
                   {t("backupsPage.restore.verified", { checksum: plan.checksumSha256.slice(0, 12) })}
                 </Notice>
+                {plan.impact && <RestoreImpact impact={plan.impact} />}
                 {/* The first step stops this app, and this page with it: the whole runbook goes somewhere that stays open. */}
                 <Notice tone="warning" title={t("backupsPage.restore.stopWarningTitle")} data-testid="restore-stop-warning">
                   <p>{t("backupsPage.restore.stopWarning")}</p>

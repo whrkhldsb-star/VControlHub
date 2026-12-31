@@ -7,6 +7,7 @@ import path from "node:path";
 
 import { formatPosixCommand, formatPowerShellCommand } from "../service-commands";
 import { offlineServiceCommands } from "../service-runtime";
+import { restoreImpact } from "../restore-impact";
 
 /** Normalize Windows separators so POSIX-shaped regexes assert on both OSes. */
 const toPosix = (value: string) => value.replaceAll("\\", "/");
@@ -37,6 +38,7 @@ vi.mock("@/lib/concurrency/advisory-lock", () => ({
   acquireAdvisoryLock: vi.fn(async () => async () => undefined),
 }));
 vi.mock("@/lib/backup/command-runner", () => ({ runBackupCommand: runBackupCommandMock }));
+vi.mock("../restore-impact", () => ({ restoreImpact: vi.fn(async () => ({ schema: "public", files: null })) }));
 vi.mock("node:fs/promises", () => ({ default: { stat: statMock }, stat: statMock }));
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs")>();
@@ -342,6 +344,7 @@ describe("backup service", () => {
     expect(statMock).toHaveBeenCalledWith(platformPath("/var/backups/vcontrolhub/backups/database.sql.gz"));
     expect(runBackupCommandMock).not.toHaveBeenCalled();
     expect(mockPrisma.backupRecord.create).not.toHaveBeenCalled();
+    expect(plan.commands.startServices ?? plan.commands.verifyServices).toContain("scripts/lib/check-restored-services.mjs");
     expect(plan).toMatchObject({ id: "bak1", type: "DATABASE", component: "database", checksumSha256: expect.stringMatching(/^[a-f0-9]{64}$/) });
     if (process.platform !== "win32") {
       expect(plan.commands.stopServices).toContain("sudo systemctl stop vcontrolhub-next vcontrolhub-worker vcontrolhub-ssh-ws");
@@ -402,10 +405,20 @@ describe("backup service", () => {
     mockPrisma.backupRecord.findUnique.mockResolvedValueOnce({ id: "bak-full", type: "FULL", status: "COMPLETED", filePath: "backups/full.tar.gz", checksumSha256: "a92e0ec81286ff0f9ccf5982a22a83a0b70082446d5fd7af0eb9a3ceacd16c86" });
     const plan = await prepareOfflineRestore({ id: "bak-full", projectRoot: "/opt/app", component: "files" });
     expect(plan.component).toBe("files");
+    expect(restoreImpact).toHaveBeenCalledWith("FULL", "files", expect.stringContaining("full.tar.gz"), undefined);
     if (process.platform !== "win32") {
       expect(plan.commands.restore).toBe(`cd '/opt/app' && CONFIRM_RESTORE=1 '${process.execPath}' 'scripts/restore.mjs' 'full' '/var/backups/vcontrolhub/backups/full.tar.gz' 'files' '/opt/app'`);
       expect(plan.commands.safetySnapshot).toContain("'--files' '--restore-snapshot' '/var/backups/vcontrolhub/pre-restore-bak-full-");
     }
+  });
+
+  it("runs the readiness check inside the restarted Compose service", async () => {
+    vi.stubEnv("VCONTROLHUB_DEPLOY_MODE", "compose");
+    try {
+      const plan = await prepareOfflineRestore({ id: "bak1", projectRoot: "/opt/app" });
+      expect(plan.commands.startServices).toContain("app && docker compose exec -T app node scripts/lib/check-restored-services.mjs");
+      expect(plan.commands.restore).not.toContain("check-restored-services");
+    } finally { vi.unstubAllEnvs(); }
   });
 
   it("refuses to plan a restore of an unusable backup", async () => {

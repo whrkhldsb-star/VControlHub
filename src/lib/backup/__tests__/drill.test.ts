@@ -16,6 +16,7 @@ vi.mock("@/lib/db", () => ({ prisma: {} }));
 vi.mock("@/lib/config/env", () => ({ config: { app: { appDir: "" }, storage: { backupDir: "" } } }));
 
 import { drillBackupRecord } from "../service-runtime";
+import { restoreImpact } from "../restore-impact";
 
 describe("non-destructive backup drill", () => {
   beforeEach(() => { vi.clearAllMocks(); });
@@ -65,6 +66,32 @@ describe("non-destructive backup drill", () => {
     const root = await mkdtemp(path.join(tmpdir(), "backup-drill-missing-"));
     mocks.getBackupRecord.mockResolvedValue({ id: "b4", type: "DATABASE", status: "COMPLETED", filePath: "gone.sql.gz", checksumSha256: "0".repeat(64) });
     await expect(drillBackupRecord({ id: "b4", projectRoot: root })).rejects.toThrow("磁盘上找不到备份产物文件");
+  });
+
+  it("previews the selected data and history overlay without exposing archived configuration", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "backup-impact-"));
+    const { mkdir, rm } = await import("node:fs/promises");
+    try {
+      const file = path.join(root, "full.tar.gz");
+      for (const name of ["storage", "versions", "external"]) {
+        await mkdir(path.join(root, name));
+        await writeFile(path.join(root, name, "item"), "abc");
+      }
+      await writeFile(path.join(root, ".env"), "PRIVATE=example");
+      await writeFile(path.join(root, "file-versions.json"), JSON.stringify({ version: 1, member: "versions" }));
+      await writeFile(path.join(root, "external-data.json"), JSON.stringify({ version: 1, paths: [{ member: "external" }] }));
+      const members = ["storage", "versions", "external", "file-versions.json", "external-data.json", ".env"];
+      const pack = () => execFileSync("tar", ["-czf", file, "-C", root, ...members]);
+      pack();
+      await expect(restoreImpact("FULL", "all", file)).rejects.toThrow("没有数据库备份");
+      await expect(restoreImpact("FULL", "files", file)).resolves.toEqual({ schema: null, files: {
+        count: 2, bytes: 6, historyCount: 1, externalRoots: 1, examples: ["storage/item", "versions/item"],
+      } });
+      await writeFile(path.join(root, "database.sql.gz"), gzipSync("dump"));
+      members.push("database.sql.gz");
+      pack();
+      await expect(restoreImpact("FULL", "database", file)).resolves.toEqual({ schema: expect.any(String), files: null });
+    } finally { await rm(root, { recursive: true, force: true }); }
   });
 
   it("validates regular FILES members and rejects incomplete SQL in DATABASE and FULL archives", async () => {

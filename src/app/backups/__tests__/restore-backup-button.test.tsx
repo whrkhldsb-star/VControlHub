@@ -13,6 +13,7 @@ const source = { filePath: "backups/nightly.sql.gz", createdAt: "2026-05-29T00:0
 const plan = {
   checksumSha256: "a92e0ec81286ff0f9ccf5982a22a83a0b70082446d5fd7af0eb9a3ceacd16c86",
   component: "all",
+  impact: { schema: "tenant_data", files: null },
   commands: {
     stopServices: "sudo systemctl stop vcontrolhub-next vcontrolhub-worker vcontrolhub-ssh-ws",
     safetySnapshot: "cd '/opt/app' && bash deploy/backup.sh --full 'backups/pre-restore-bak1-1.tar.gz'",
@@ -43,6 +44,7 @@ describe("RestoreBackupButton (offline restore)", () => {
 
     await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/backups/bak1/restore", { component: "database" }));
     expect(await screen.findByText(/备份校验通过（SHA-256 a92e0ec81286…）/)).toBeInTheDocument();
+    expect(screen.getByText(/PostgreSQL 中 tenant_data/)).toBeInTheDocument();
     const firstStep = screen.getByText(plan.commands.stopServices);
     expect(screen.getByTestId("restore-stop-warning").compareDocumentPosition(firstStep) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const commands = screen.getAllByText(/systemctl|backup\.sh|restore-full\.sh/).map((node) => node.textContent);
@@ -100,7 +102,7 @@ describe("RestoreBackupButton: copying the whole runbook", () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     vi.mocked(api.post).mockResolvedValueOnce({ offlineRestore: {
-      ...plan, component: "database", commands: { ...plan.commands, stopServices: null, startServices: null },
+      ...plan, component: "database", commands: { ...plan.commands, stopServices: null, startServices: null, verifyServices: "node verify.mjs" },
     } });
     render(<RestoreBackupButton {...source} backupId="bak1" backupType="DATABASE" />);
     await userEvent.click(screen.getByRole("button", { name: "恢复" }));
@@ -108,11 +110,11 @@ describe("RestoreBackupButton: copying the whole runbook", () => {
     for (const part of ["数据库备份", "2026/05/29", source.filePath, source.note]) expect(dialog).toHaveTextContent(part);
     await userEvent.click(screen.getByRole("button", { name: "校验并生成步骤" }));
     expect(await screen.findAllByText(/需手动完成/)).toHaveLength(2);
-    expect(screen.getAllByRole("button", { name: "复制命令" })).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: "复制命令" })).toHaveLength(3);
     await userEvent.click(screen.getByRole("button", { name: "复制全部步骤" }));
     const copied = String(writeText.mock.calls[0]![0]);
     expect(copied).not.toMatch(/# (\d)\. \1\./);
-    expect(copied.split("\n").filter(line => line && !line.startsWith("#"))).toEqual([plan.commands.safetySnapshot, plan.commands.restore]);
+    expect(copied.split("\n").filter(line => line && !line.startsWith("#"))).toEqual([plan.commands.safetySnapshot, plan.commands.restore, "node verify.mjs"]);
     expect(copied).toContain("# 需手动完成");
   });
 
