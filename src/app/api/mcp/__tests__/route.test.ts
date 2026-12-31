@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import Ajv from "ajv";
 
 const mocks = vi.hoisted(() => ({
   verifyApiToken: vi.fn(),
@@ -198,6 +199,11 @@ describe("POST /api/mcp", () => {
     expect(run.inputSchema).toMatchObject({ type: "object", required: ["action", "input"], additionalProperties: false,
       properties: { action: { enum: ["run", "result", "cancel"] }, input: { anyOf: expect.arrayContaining([expect.objectContaining({ title: "run", required: ["servers", "command"] })]) } } });
     expect(run.inputSchema).not.toHaveProperty("$schema");
+    const validate = new Ajv().compile(run.inputSchema);
+    expect(validate({ action: "result", input: { id: "request-1" } })).toBe(true);
+    expect(validate({ action: "run", input: { id: "request-1" } })).toBe(false);
+    expect(validate({ action: "result", input: { servers: ["s1"], command: "date" } })).toBe(false);
+    expect(validate({ action: "result", input: { id: "request-1", reason: "cancel" } })).toBe(false);
     expect(run.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true });
     expect(tools.find((tool) => tool.name === "servers")!.annotations).toMatchObject({ readOnlyHint: true });
   });

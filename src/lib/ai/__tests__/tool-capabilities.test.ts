@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import Ajv from "ajv";
 import type { Permission, RoleKey } from "@/lib/auth/rbac";
 import { DEFAULT_APPROVAL_POLICIES } from "@/lib/settings/command-policy";
 import { resolveToolCall } from "@/lib/operations/tool-groups";
@@ -102,6 +103,21 @@ const EXPECTED: Record<string, ReturnType<typeof capabilities>> = {
 };
 
 describe("what each hosted tool may do", () => {
+  it("binds each action to its own required fields while allowing argument-free reads", () => {
+    const ajv = new Ajv();
+    const groups = Object.fromEntries(getOpenAIToolsFormat().map(({ function: tool }) => [tool.name, ajv.compile(tool.parameters)]));
+    expect(groups.commands!({ action: "result", input: { id: "request-1" } })).toBe(true);
+    expect(groups.commands!({ action: "result" })).toBe(false);
+    expect(groups.commands!({ action: "result", input: { query: "nightly" } })).toBe(false);
+    expect(groups.commands!({ action: "templates" })).toBe(true);
+    expect(groups.commands!({ action: "templates", input: { id: "request-1" } })).toBe(false);
+    expect(groups.commands!({ action: "run", input: { command: "date", reason: "check" } })).toBe(false);
+    expect(groups.commands!({ action: "run", input: { command: "date", reason: "check", serverIds: ["s1"] } })).toBe(true);
+    expect(groups.servers!({ action: "logs", input: { serverId: "s1" } })).toBe(false);
+    expect(groups.servers!({ action: "logs", input: { serverQuery: "web", logPath: "/var/log/syslog" } })).toBe(true);
+    expect(groups.servers!({ action: "list" })).toBe(true);
+  });
+
   it("needs its permissions, acts on its target, shows its result with its grant and waits for whom it should", () => {
     expect(Object.fromEntries(HOSTED_TOOLS.map((tool) => [tool.name, capabilities(tool)]))).toEqual(EXPECTED);
     for (const tool of HOSTED_TOOLS) expect(isHostedActionType(tool.actionType)).toBe(true);

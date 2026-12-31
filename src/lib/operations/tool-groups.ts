@@ -30,7 +30,48 @@ export function toolAddress(name: string): Address | undefined {
   return byName.get(name === "run_command" ? "execute_command" : name);
 }
 
-type Tool = { name: string; description: string; parameters: Record<string, unknown> };
+type Tool = { name: string; description: string; parameters: Record<string, unknown>; target?: "server" | "platform" };
+
+function actionInput({ action, parameters, target }: Tool & { action: string }) {
+  // The web assistant can bind a server by id or query. A rolling command names an ordered set instead.
+  const properties = parameters.properties;
+  const choices = target === "server" && isRecord(properties)
+    ? ["serverId", "serverQuery", "serverIds"].filter(key => Object.hasOwn(properties, key))
+    : [];
+  const needsInput = choices.length > 0 || (Array.isArray(parameters.required) && parameters.required.length > 0);
+  const schema = {
+    additionalProperties: false, ...parameters, title: action,
+    ...(choices.length && { anyOf: choices.map(key => ({ required: [key] })) }),
+  };
+  return { action, needsInput, schema };
+}
+
+/** Keep the provider's root an object, and reuse each published input schema once the action is known. */
+function groupParameters(tools: Array<Tool & { action: string }>) {
+  const inputs = tools.map(actionInput);
+  const single = inputs.length === 1;
+  const dispatch = {
+    action: {
+      anyOf: inputs.map(({ action, needsInput }, index) => ({
+        properties: { action: { enum: [action] }, input: { $ref: `#/properties/input/anyOf/${index}` } },
+        ...(needsInput && { required: ["input"] }),
+      })),
+    },
+  };
+  return {
+    type: "object",
+    properties: {
+      action: { type: "string", enum: inputs.map(input => input.action) },
+      input: single ? inputs[0]!.schema : {
+        anyOf: inputs.map(input => input.schema), description: "Use the object titled with the selected action.",
+      },
+    },
+    required: inputs.every(input => input.needsInput) ? ["action", "input"] : ["action"],
+    additionalProperties: false,
+    // JSON Schema draft 7 and 2019-09+ use different names. Root unions are rejected by some model APIs.
+    ...(!single && { dependencies: dispatch, dependentSchemas: dispatch }),
+  };
+}
 
 /** Group only tools the caller can use. Keep action-specific input schemas below an object root for model APIs. */
 export function groupTools(tools: readonly Tool[]): Array<Tool & { members: string[] }> {
@@ -42,24 +83,12 @@ export function groupTools(tools: readonly Tool[]): Array<Tool & { members: stri
     members.push({ ...tool, action: address.action });
     groups.set(address.group, members);
   }
-  return Array.from(groups, ([name, tools]) => {
-    const schemas = tools.map(({ action, parameters }) => ({ ...parameters, title: action }));
-    const needsInput = tools.every(({ parameters }) => Array.isArray(parameters.required) && parameters.required.length > 0);
-    return {
-      name,
-      members: tools.map(tool => tool.name),
-      description: tools.map(tool => `${tool.action}: ${tool.description}`).join("\n"),
-      parameters: {
-        type: "object",
-        properties: {
-          action: { type: "string", enum: tools.map(tool => tool.action) },
-          input: schemas.length === 1 ? schemas[0] : { anyOf: schemas, description: "Use the object titled with the selected action." },
-        },
-        required: needsInput ? ["action", "input"] : ["action"],
-        additionalProperties: false,
-      },
-    };
-  });
+  return Array.from(groups, ([name, tools]) => ({
+    name,
+    members: tools.map(tool => tool.name),
+    description: tools.map(tool => `${tool.action}: ${tool.description}`).join("\n"),
+    parameters: groupParameters(tools),
+  }));
 }
 
 export function resolveToolCall(name: string, args: Record<string, unknown>): { name: string; args: Record<string, unknown> } | null {
