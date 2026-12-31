@@ -14,6 +14,8 @@ import { InlineLoading, Notice } from "@/components/ui-primitives";
 import { RefreshCw } from "@/components/icons";
 import { Dialog } from "@/components/ui/dialog";
 import { StatusBadge } from "@/components/status-badge";
+import type { RemediationEvidence } from "@/lib/operation-task/dto";
+import { RemediationTimeline } from "./remediation-evidence";
 import type { Tone } from "@/lib/ui/classes";
 
 type JobEventLevel = "info" | "warn" | "error";
@@ -75,13 +77,15 @@ const LEVEL_BADGE_TONE: Record<JobEventLevel, Tone> = {
 
 const PAGE_SIZE = 100;
 
-type EventsPage = { jobId: string; rows: JobEventRow[]; more: boolean };
+type EventsPage = { jobId: string; rows: JobEventRow[]; more: boolean; remediation?: RemediationEvidence };
 
 async function readEvents(jobId: string, beforeId: string | null, signal?: AbortSignal): Promise<EventsPage> {
   const params = new URLSearchParams({ limit: String(PAGE_SIZE) });
   if (beforeId) params.set("beforeId", beforeId);
-  const { events = [] } = await api.get<{ events?: JobEventRow[] }>(`/api/jobs/${encodeURIComponent(jobId)}/events?${params}`, { signal });
-  return { jobId, rows: events, more: events.length >= PAGE_SIZE };
+  const { events = [], remediation } = await api.get<{ events?: JobEventRow[]; remediation?: RemediationEvidence }>(
+    `/api/jobs/${encodeURIComponent(jobId)}/events?${params}`, { signal },
+  );
+  return { jobId, rows: events, remediation, more: events.length >= PAGE_SIZE };
 }
 
 function summarizePayload(payload: unknown): string | null {
@@ -150,6 +154,7 @@ export function JobEventsDialog({ jobId, open, onClose }: JobEventsDialogProps) 
       </>}
     >
         <div aria-busy={loading}>
+          {newest.data?.remediation && <RemediationTimeline evidence={newest.data.remediation} />}
           {error ? <Notice tone="danger" compact>{error}</Notice> : null}
           {loading && events.length === 0 ? (
             <InlineLoading label={t("jobEventsDialog.loading")} />

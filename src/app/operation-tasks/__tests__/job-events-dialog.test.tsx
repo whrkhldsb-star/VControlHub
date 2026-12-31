@@ -17,6 +17,23 @@ function row(id: string) {
 }
 
 describe("job event messages", () => {
+  it("links the triggering incident, playbook and reviewed command and distinguishes verification from resolution", async () => {
+    const at = "2026-09-08T00:00:00Z";
+    vi.mocked(api.get).mockReset().mockResolvedValue({ events: [], remediation: {
+      serverName: "web", ruleName: "Disk pressure", playbookId: "cleanup", status: "completed", completedAt: at,
+      incidentStatus: "OPEN", trigger: { triggeredAt: at, incidentId: "full/a", metric: "disk_usage", operator: "gte", value: 98, threshold: 90 },
+      commands: [{ id: "run/a", at, status: "COMPLETED", review: { approved: true, by: "Ada", at } }],
+      verification: { at, value: 64, stillTriggered: false },
+    } });
+    renderWithI18n(<JobEventsDialog open jobId="job" onClose={vi.fn()} />);
+    expect(await screen.findByText(/64%.*已脱离触发范围/)).toBeInTheDocument();
+    expect(screen.getByText("未处理")).toBeInTheDocument();
+    expect(screen.getByText(/Ada.*批准/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Disk pressure" })).toHaveAttribute("href", "/alert-rules?incident=full%2Fa");
+    expect(screen.getByRole("link", { name: /剧本/ })).toHaveAttribute("href", "/playbooks?highlight=cleanup");
+    expect(screen.getByRole("link", { name: /提交命令/ })).toHaveAttribute("href", "/requests?requestId=run%2Fa");
+  });
+
   it.each([
     ["zh", "正在扫描 nas-2（1/4）", "后台执行器 worker-1 已认领任务", "任务已完成"],
     ["en", "Scanning nas-2 (1/4)", "Background worker worker-1 claimed the task", "Task completed"],

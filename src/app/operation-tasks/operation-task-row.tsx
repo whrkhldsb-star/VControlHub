@@ -59,8 +59,8 @@ export const TaskRow = memo(function TaskRow({
   );
   const showRerun = Boolean(commandId && task.canRerunCommand);
   const action = task.action || (commandId && task.canCancelCommand) || task.playbookRun ? taskActionCopy(task) : null;
-  const events: RowAction | null = task.source === "job" && task.eventCount && task.eventCount > 0
-    ? { label: t("operationTasksPage.task.viewEvents", { count: task.eventCount }), onSelect: () => onViewEvents(task.sourceId) }
+  const events: RowAction | null = task.source === "job" && ((task.eventCount ?? 0) > 0 || task.taskType === "playbook.run")
+    ? { label: t("operationTasksPage.task.viewEvents", { count: task.eventCount ?? 0 }), onSelect: () => onViewEvents(task.sourceId) }
     : null;
   const review: RowAction | null = rejected && canReadCommands && commandId
     ? { label: t("operationTasksPage.task.viewReview"), href: `${commandRequestHref(commandId)}#review-${encodeURIComponent(commandId)}` }

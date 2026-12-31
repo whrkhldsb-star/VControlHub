@@ -2,6 +2,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
+import { remediationEvidence } from "@/lib/operation-task/service";
 import { openOrRefreshAlertIncident } from "../incidents";
 import { createAlertRule, ensureDefaultAlertRules, listAlertRuleOptions, toggleAlertRule, updateAlertRule } from "../service";
 import { verifiedRuleChannels } from "../channel-grants";
@@ -93,9 +94,14 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("alert trans
 
     const first = await Promise.all([fire(), fire()]);
     expect(first.filter((result) => result.fired)).toHaveLength(1);
+    const run = await prisma.playbookRun.findFirstOrThrow({ where: { playbookId } });
+    expect(await remediationEvidence(run.jobId!, admin)).toMatchObject({
+      trigger: { value: 95, threshold: 90 }, incidentStatus: "OPEN", commands: [], verification: null,
+    });
     await prisma.alertIncident.updateMany({ where: { ruleId }, data: { status: "RESOLVED", resolvedAt: new Date() } });
     const reopened = await Promise.all([fire(), fire()]);
     expect(reopened.filter((result) => result.fired)).toHaveLength(1);
+    expect(await remediationEvidence(run.jobId!, admin)).toBeNull();
     const runs = await prisma.playbookRun.findMany({ where: { playbookId } });
     expect(runs).toHaveLength(2);
     expect(new Set(runs.map((run) => run.triggerKey)).size).toBe(2);
@@ -103,6 +109,46 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("alert trans
       expect(run.executionState).toMatchObject({ schemaVersion: 2, actorId: owner, chainRetry: 2, sourceRuleTeamId: teamId });
       expect(await prisma.job.findUniqueOrThrow({ where: { id: run.jobId! } })).toMatchObject({ maxAttempts: 3, createdBy: owner });
     }
+  });
+
+  it("shows each dispatch and its review, and only verifies a prompt, measurable follow-up for the visible host", async () => {
+    const rule = await prisma.alertRule.create({ data: {
+      ...config, name: "Disk usage", metric: "disk_usage", teamId, playbookIds: [playbookId],
+    } });
+    const opened = await openOrRefreshAlertIncident({
+      ...config, ruleId: rule.id, ruleName: rule.name, serverId, serverName: serverId, teamId, metric: rule.metric,
+      value: 97, title: "disk", message: "disk", notifyChannels: [], playbookIds: [playbookId],
+    });
+    const run = await prisma.playbookRun.findFirstOrThrow({ where: { triggerKey: { startsWith: `alert:${opened.incidentId}:` } } });
+    const completedAt = new Date(Date.now() - 90_000);
+    await prisma.playbookRun.update({ where: { id: run.id }, data: { status: "completed", completedAt } });
+    for (const attempt of [0, 1]) {
+      await prisma.commandRequest.create({ data: {
+        teamId, requesterId: owner, title: "private", command: "private", status: attempt ? "COMPLETED" : "FAILED",
+        initiatedByType: "USER", origin: "PLAYBOOK", idempotencyKey: `playbook:${run.id}:step:clean:a${attempt}`,
+        approvals: { create: { approved: true, approverId: owner, comment: "private" } },
+        targets: { create: { serverId, status: "COMPLETED", stdout: "private" } },
+      } });
+    }
+    const sample = await prisma.metricSnapshot.create({ data: {
+      serverId, teamId, diskUsage: 70, createdAt: new Date(completedAt.getTime() + 30_000), intervalSeconds: 30,
+    } });
+    const visible = await remediationEvidence(run.jobId!, admin);
+    expect(visible?.verification).toMatchObject({ stillTriggered: false, value: 70 });
+    expect(visible?.commands).toHaveLength(2);
+    expect(visible?.commands[0].review).toMatchObject({ by: owner, approved: true });
+    expect(JSON.stringify(visible)).not.toContain("private");
+    expect(await remediationEvidence(run.jobId!, { ...admin, currentTeamId: defaultsTeam })).toBeNull();
+    expect(await remediationEvidence(run.jobId!, { ...customer, permissions: ["server:read"] })).toBeNull();
+    expect(await remediationEvidence(run.jobId!, {
+      ...customer, permissions: ["playbook:read", "notification:manage", "server:read"],
+    })).toMatchObject({ commands: [] });
+    await prisma.metricSnapshot.update({ where: { id: sample.id }, data: { diskUsage: 90 } });
+    expect((await remediationEvidence(run.jobId!, admin))?.verification?.stillTriggered).toBe(true);
+    await prisma.metricSnapshot.update({ where: { id: sample.id }, data: { isOnline: false, diskUsage: 0 } });
+    expect((await remediationEvidence(run.jobId!, admin))?.verification).toBeNull();
+    await prisma.metricSnapshot.update({ where: { id: sample.id }, data: { isOnline: true, createdAt: new Date() } });
+    expect((await remediationEvidence(run.jobId!, admin))?.verification).toBeNull();
   });
 
   it("keeps no partial starter pack or marker on failure and installs exactly one pack on concurrent retry", async () => {

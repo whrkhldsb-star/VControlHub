@@ -20,6 +20,8 @@
 import type { CommandOriginFilter } from "@/lib/command/filed-through";
 import type { CommandTargetCounts } from "@/lib/command/target-summary";
 
+export type { RemediationEvidence } from "./remediation";
+
 export type OperationTaskSource =
   | "job"
   | "command"

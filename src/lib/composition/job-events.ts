@@ -6,6 +6,7 @@ import type { SessionPayload } from "@/lib/auth/session";
 import { listJobEvents, type ListJobEventsOptions } from "@/lib/job/events";
 import { FILE_OPERATION_JOB_TYPE } from "@/lib/files/operation-schema";
 import { projectFileOperationEvents } from "@/lib/files/operation-job";
+import { remediationEvidence } from "@/lib/operation-task/service";
 import { withoutDownloadUrls } from "@/lib/text/download-source";
 
 /** Older download events can quote the link in their title, a nested result or a worker diagnostic. */
@@ -34,8 +35,10 @@ export async function listVisibleJobEvents(
     const value = payload[resultField];
     return typeof value === "string" ? { ...payload, [resultField]: localizeStoredSentence(value, locale) } : payload;
   }
+  const remediation = job.type === "playbook.run" && !options.beforeId ? await remediationEvidence(job.id, session) : null;
   return {
     jobId: job.id,
+    ...(remediation && { remediation }),
     events: events.map((event) => ({
       id: event.id,
       jobId: event.jobId,

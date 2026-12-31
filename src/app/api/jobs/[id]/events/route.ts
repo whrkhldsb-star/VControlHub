@@ -34,7 +34,13 @@ export async function GET(
 ) {
   return withApiRoute(
     request,
-    { permission: "task:read", optionalTokenPermissions: ["team:manage", "storage:read", "storage:manage-node"], errorMessage: apiCopy("apiCopy.failed.to.fetch.task.events.b6f1aa39") },
+    {
+      permission: "task:read",
+      optionalTokenPermissions: [
+        "team:manage", "storage:read", "storage:manage-node", "playbook:read", "notification:manage", "server:read", "command:read",
+      ],
+      errorMessage: apiCopy("apiCopy.failed.to.fetch.task.events.b6f1aa39"),
+    },
     async ({ session }) => {
       const { id: rawId } = await params;
       const id = rawId?.trim();
