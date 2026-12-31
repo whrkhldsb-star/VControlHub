@@ -496,6 +496,8 @@ Linux 网关可以按配置安装 HTTP 入口，或配合域名和 HTTPS 反代�
 
 服务器详情里写关注的服务各自怎么样，例如“关注的服务：2 个运行中、maibot.service 启动失败（提醒已暂停）”，上次检查没能读取服务器时也写明，并链接到服务页；AI 助手和 MCP 的 `servers.status` 返回 `watchedServices`（每项含 `name`、`state`、`since`）。配置导出不包含关注的服务：它们带着最近一次检查的状态和停止申请，导入到另一套平台没有意义，导入后的副本也不应自行开始读取这些服务器。
 
+向网页助手询问服务器状况时，`servers.status` 读取最近一次保存的采样，可核对 `checkedAt` 和 `sampledAt`。要求“现在检查”时，`servers.probe` 通过 Agent 或 SSH 执行固定检查，需要 `server:ssh` 和这台服务器的连接授权。询问“过去六小时发生了什么”时，`servers.diagnosis` 会对比相邻两个六小时的采样，并按当前权限列出同期事件、部署和命令执行记录。时间接近的记录可用于排查原因。
+
 依据：[服务模块](../src/lib/server-services/index.ts)、[命令构造](../src/lib/server-services/commands.ts)、[读取](../src/lib/server-services/read.ts)、[关注与检查](../src/lib/server-services/watch-store.ts)、[检查程序](../src/lib/server-services/watch-program.ts)、[告警评估](../src/lib/health/service-watch-alerts.ts)、[页面](../src/app/servers/[id]/services/services-client.tsx)
 
 <a id="remote-access"></a>
@@ -1801,9 +1803,12 @@ claude mcp add --transport http vcontrolhub https://<平台地址>/api/mcp --hea
 | 工具与操作 | 所需范围 | 用途 |
 | --- | --- | --- |
 | `servers.list`、`servers.status` | `server:read` | 列出可见服务器或按 ID、准确名称读取单台状态。包括最近采样、管理通道、关注的服务和可见的最近命令 |
+| `servers.probe` | `server:read` | 用 `server` 指定目标，请求监控接口检查。30 秒内的请求可共享同一读数 |
+| `servers.diagnosis` | `server:read` | 指定 `server` 和可选的 `hours`（1 至 168，默认 24）。部署、事件、命令记录分别需要 `deploy:read`、`notification:manage`、`command:read` |
 | `services.list`、`services.log` | `server:read`，日志另需 `command:read` | 查询最多 300 项服务，或读取一个服务的脱敏日志，每部分最多 200 行 |
 | `services.change` | `command:create`，可加 `command:execute` | 按服务页规则生成命令。把 `start`、`stop`、`restart`、`enable` 或 `disable` 放进 `input.action`，同时提供 `server` 和 `service` |
-| `commands.run` | `command:create`，可加 `command:execute` | 指定 `servers` 和 `command` 提交命令。与 `services.change` 一样，默认等待 30 秒，`waitSeconds` 接受 0 至 60。需要审批时立即返回申请编号和链接 |
+| `commands.preview` | `command:create`，可加 `command:execute` | 指定 `servers` 和 `command`，预览目标、风险、审批策略和分批安排。仅返回预览 |
+| `commands.run` | `command:create`，可加 `command:execute` | 按预览参数提交命令。与 `services.change` 一样，默认等待 30 秒，`waitSeconds` 接受 0 至 60。需要审批时立即返回申请编号和链接 |
 | `commands.result` | `command:read`，查看逐台输出另需 `server:read` | 按 `id` 查询状态及可见的命令和输出。每个目标最多返回标准输出末尾 16,384 个字符及标准错误末尾 8,192 个字符，截断时会注明 |
 | `commands.cancel` | `command:create` 或 `command:execute` | 撤回自己的待审批申请。停止已排队或运行中的命令需 `command:execute` |
 | `tasks.list` | `task:read` | 按状态查询最近任务，默认 20 项，最多 50 项。用 `commandRequestId` 继续查询命令结果 |
@@ -1823,11 +1828,19 @@ claude mcp add --transport http vcontrolhub https://<平台地址>/api/mcp --hea
 {"name":"api","arguments":{"action":"call","input":{"method":"GET","path":"/api/tickets/[id]","params":{"id":"ticket_123"}}}}
 ```
 
-`api.list` 可按路径或权限名称搜索，返回 `operations`、`total` 和 `nextOffset`。继续查找时把 `nextOffset` 传给 `offset`。传入 `details: true` 可查看 `inputHint`，其中列出路径参数和能从接口定义中提取的查询、请求体字段，带 `?` 的字段可选。OpenAPI 的 `x-vcontrolhub-token-input-hint` 提供相同提示。
+`api.list` 可按路径、权限名称或分组操作名（如 `commands.preview`）搜索，返回 `operations`、`total` 和 `nextOffset`。继续查找时把 `nextOffset` 传给 `offset`。传入 `details: true` 可查看 `inputHint`，其中列出路径参数和能从接口定义中提取的查询、请求体字段，带 `?` 的字段可选。有对应工具的条目还会在 `action` 里给出分组和操作名。OpenAPI 的 `x-vcontrolhub-token-input-hint` 和 `x-vcontrolhub-action` 提供相同提示。
 
 仅 `callable: true` 的条目支持 `api.call`。保留原路径模板，用 `params` 填写动态段，用 `query` 传查询参数，写入时可用 `body` 传 JSON 对象。目标资源、字段组合和取值由具体接口再次校验。结果中的 `status` 是 HTTP 状态码，`data` 是接口返回的 JSON。请求和响应各限 256 KiB。文件流、二进制上传和下载等请直接使用对应 REST 接口。
 
-Linux 服务器用登录 shell 执行命令。Windows 服务器通过 Agent 执行一行 `cmd.exe` 命令，PowerShell 脚本以 `#!powershell` 为首行，后续脚本按原样填写。重试同一命令或服务变更时可复用 `idempotencyKey`。收到 `waitingForApproval: true` 时，打开返回的 `url` 处理审批，然后用 `commands.result` 查询结果。
+清理失效分享或执行镜像同步前，先按 `inputHint.confirmation` 指定的接口预览并核对影响范围。确认后在 `api.call` 的 `input.confirmation` 里填写 `kind`（清理用 `purge`，镜像用 `mirror`）和预览原样返回的 `revision`。涉及全部客户或大量删除时，分别确认警告后再加 `allCustomers: true` 或 `highLoss: true`。预览失效时需要重新核对范围。
+
+Linux 服务器用登录 shell 执行命令。Windows 服务器通过 Agent 执行一行 `cmd.exe` 命令，PowerShell 脚本以 `#!powershell` 为首行，后续脚本按原样填写。批量操作可先调用下面的预览，核对 `refusal`、`requiresApproval` 和 `effectiveRollout`。确认后把操作改为 `run`，保留同一组目标及顺序。提交时平台会重新检查策略。可设 `approvalRequired: true` 主动要求人工审批。
+
+```json
+{"name":"commands","arguments":{"action":"preview","input":{"servers":["web-1","web-2"],"command":"uptime","canaryFirst":true,"maxConcurrency":2,"stopOnFailure":true}}}
+```
+
+提交命令或变更服务时可加唯一的 `idempotencyKey`。如果连接中断，按原参数和同一个键重试，可取回同一条申请的回执。收到 `waitingForApproval: true` 时，打开返回的 `url` 处理审批，然后用 `commands.result` 查询结果。
 
 命令在审批中心显示来源“API”、申请人及令牌名称和前后缀。命令详情和证据链保留提交时的标识，`command.submit`、`command.cancel` 审计还包含令牌 ID。已撤销、已过期或账号已停用的令牌仍被使用时，平台返回 401，并记录拒绝原因和来源地址，每个令牌每小时最多一条。令牌签发和撤销审计也记录审批方式。
 
