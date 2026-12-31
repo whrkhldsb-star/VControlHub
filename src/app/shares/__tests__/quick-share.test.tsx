@@ -8,6 +8,7 @@ import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 import { QuickShare } from "../quick-share";
 import { ShareRowActions } from "../share-row-actions";
 import { announceShareChange } from "@/components/storage/use-share-results";
+import * as chunked from "@/components/storage/storage-chunked-upload";
 
 const router = vi.hoisted(() => ({ refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
@@ -19,7 +20,7 @@ const nodes = [
 const uploadLabel = "选择文件或拖到这里，上传并分享";
 function Workspace({ show = true, team = "team" }: { show?: boolean; team?: string }) {
   return (
-    <StorageUploadProvider key={team} scope={`user:${team}`}>
+    <StorageUploadProvider key={team} scope={`user:${team}`} identity={{ expectedUserId: "user", expectedTeamId: team }}>
       <QuickShareProvider userId="user" teamId={team}>
         <DriveUpload />
         {show && <QuickShare nodes={nodes} directory="QuickShare" />}
@@ -89,7 +90,7 @@ describe("quick share", () => {
     expect(select).toHaveValue("home");
     const file = new File(["example"], "report.txt");
     await user.upload(screen.getByLabelText(uploadLabel), file);
-    expect(post).toHaveBeenCalledExactlyOnceWith("/api/storage/local", expect.any(FormData));
+    expect(post).toHaveBeenCalledExactlyOnceWith("/api/storage/local", expect.any(FormData), { expectedUserId: "user", expectedTeamId: "team" });
     const body = post.mock.calls[0]![1] as FormData;
     expect(body.get("storageNodeId")).toBe("home");
     expect(body.get("ifExists")).toBe("fail");
@@ -99,7 +100,7 @@ describe("quick share", () => {
     const link = await screen.findByRole("link");
     expect(post).toHaveBeenCalledTimes(2);
     expect(post).toHaveBeenLastCalledWith("/api/share-links", {
-      storageNodeId: "home", path: "QuickShare/confirmed/report.txt", entryType: "FILE", quick: true,
+      storageNodeId: "home", path: "QuickShare/confirmed/report.txt", entryType: "FILE", quick: true, requestId: expect.any(String),
     }, { signal: expect.any(AbortSignal), expectedUserId: "user", expectedTeamId: "team" });
     expect(link).toHaveAttribute("href", `${location.origin}/share/first-link`);
     await user.click(screen.getByRole("button", { name: "复制链接" }));
@@ -188,6 +189,65 @@ describe("quick share", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("can stop a rate-limit wait without deleting the upload or publishing later", async () => {
+    const post = vi.spyOn(api, "post")
+      .mockResolvedValueOnce({ relativePath: "QuickShare/item.txt", size: 1 })
+      .mockRejectedValueOnce(new ApiError(429, { retryAfterMs: 60_000 }));
+    panel();
+    vi.useFakeTimers();
+    try {
+      await act(async () => {
+        fireEvent.change(screen.getByLabelText(uploadLabel), { target: { files: [new File(["a"], "item.txt")] } });
+      });
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "停止等待" })); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(65_000); });
+      expect(screen.getByText(/文件保留在 QuickShare\/item.txt/)).toBeVisible();
+      expect(post).toHaveBeenCalledTimes(2);
+      expect(screen.queryByRole("link")).toBeNull();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("keeps cleanup failures visible in the share panel until cancellation succeeds", async () => {
+    const user = userEvent.setup();
+    const cleanup = Promise.withResolvers<void>();
+    const upload = vi.spyOn(chunked, "uploadStorageFileChunked").mockRejectedValueOnce(new Error("interrupted"));
+    const cancel = vi.spyOn(chunked, "cancelStorageFileUpload").mockReturnValueOnce(cleanup.promise).mockResolvedValueOnce();
+    panel();
+    const file = new File([new Uint8Array(chunked.STORAGE_CHUNKED_THRESHOLD_BYTES)], "large.bin");
+    await user.upload(screen.getByLabelText(uploadLabel), file);
+    await user.click(await screen.findByRole("button", { name: "取消上传" }));
+    expect(screen.getByText("正在取消")).toBeVisible();
+    await act(async () => cleanup.reject(new Error("cleanup failed")));
+    expect(await screen.findByText("cleanup failed")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "重试" }));
+    expect(screen.queryByText("cleanup failed")).toBeNull();
+    expect(upload).toHaveBeenCalledOnce();
+    expect(cancel).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
+  it("offers the exact receipt when a link was created but its one-time response was lost", async () => {
+    const user = userEvent.setup();
+    const post = vi.spyOn(api, "post")
+      .mockResolvedValueOnce({ relativePath: "QuickShare/item.txt", size: 1 })
+      .mockRejectedValueOnce(new TypeError("unanswered"))
+      .mockImplementationOnce(async (_url, body) => {
+        throw new ApiError(409, { message: "already created", details: { shareRequestId: (body as { requestId: string }).requestId } });
+      });
+    panel();
+    await user.upload(screen.getByLabelText(uploadLabel), new File(["a"], "item.txt"));
+    const receipt = await screen.findByRole("link", { name: "核对本次分享" });
+    const { requestId } = post.mock.calls[1]![1] as { requestId: string };
+    expect(receipt).toHaveAttribute("href", `/shares?requestId=${requestId}#share-records`);
+    expect(receipt).toHaveAttribute("target", "_blank");
+    await user.click(screen.getByRole("button", { name: "重新生成链接" }));
+    expect(await screen.findByText(/already created/)).toBeVisible();
+    expect(post.mock.calls[2]![1]).toEqual(post.mock.calls[1]![1]);
+    expect(screen.queryByRole("button", { name: "重新生成链接" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "移除此提示" }));
+    expect(screen.queryByRole("link")).toBeNull();
   });
 
   it("does not publish a failed upload or a dropped directory", async () => {

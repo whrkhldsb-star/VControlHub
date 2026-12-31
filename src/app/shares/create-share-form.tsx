@@ -3,12 +3,14 @@
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, Plus } from "@/components/icons";
-import { api } from "@/lib/http/api-client";
+import type { DraftIdentity } from "@/lib/http/api-client";
+import { shareOne } from "@/components/storage/share-link-client";
+import { ShareReceiptNotice, useShareSubmission } from "@/components/storage/share-receipt";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { useCopyFeedback } from "@/lib/hooks/use-copy-feedback";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { ActionButton } from "@/components/action-button";
-import { useShareResults, type CreatedLink, type ShareValidity } from "@/components/storage/use-share-results";
+import { useShareResults, type ShareValidity } from "@/components/storage/use-share-results";
 import { DEFAULT_SHARE_POLICY, SharePolicyFields, sharePolicyPayload } from "@/components/storage/share-policy-fields";
 import { Notice } from "@/components/ui-primitives";
 import { UI_INPUT } from "@/lib/ui/classes";
@@ -20,7 +22,7 @@ interface StorageNode {
   name: string;
 }
 
-export function CreateShareForm({ nodes }: { nodes: StorageNode[] }) {
+export function CreateShareForm({ nodes, identity }: { nodes: StorageNode[]; identity?: DraftIdentity }) {
   const { t } = useI18n();
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -37,9 +39,10 @@ export function CreateShareForm({ nodes }: { nodes: StorageNode[] }) {
   const [error, setError] = useState("");
 
   const savingRef = useRef(false);
+  const submission = useShareSubmission();
 
   const handleCreate = async () => {
-    if (savingRef.current) return;
+    if (savingRef.current || submission.receipt?.committed) return;
     setError("");
     const checked = sharePolicyPayload(policy);
     if (!checked.ok) { setError(t(checked.errorKey)); return; }
@@ -47,7 +50,7 @@ export function CreateShareForm({ nodes }: { nodes: StorageNode[] }) {
     setSaving(true);
     try {
       const body = { storageNodeId: nodeId, path, entryType, permissionLevel, ...(name.trim() ? { name: name.trim() } : {}), ...checked.payload };
-      const data = await api.post<CreatedLink>("/api/share-links", body);
+      const data = await submission.submit(requestId => shareOne({ ...body, requestId }, identity));
       // Only a successful creation can replace the previous one-time link.
       copying.clear();
       setResults([{ share: data.share, url: `${window.location.origin}/share/${data.token}`, path, indexPartial: Boolean(data.indexing?.partial) }]);
@@ -78,7 +81,7 @@ export function CreateShareForm({ nodes }: { nodes: StorageNode[] }) {
               <h3 className="ui-title-group">{t("sharesPage.create.advancedTitle")}</h3>
               <p className="mt-1 text-xs text-[var(--text-muted)]">{t("sharesPage.create.desc")}</p>
             </div>
-            <ActionButton size="sm" variant="ghost" type="button" onClick={() => { setOpen(false); setResults([]); copying.clear(); setError(""); }} className="text-xs text-[var(--text-muted)] hover:text-[var(--text-secondary)]">{t("common.collapse")}</ActionButton>
+            <ActionButton size="sm" variant="ghost" type="button" disabled={saving} onClick={() => { setOpen(false); setResults([]); copying.clear(); }} className="text-xs text-[var(--text-muted)] hover:text-[var(--text-secondary)]">{t("common.collapse")}</ActionButton>
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">
@@ -125,6 +128,7 @@ export function CreateShareForm({ nodes }: { nodes: StorageNode[] }) {
           {permissionLevel === "preview" ? <Notice tone="warning" className="mt-3">{t("sharesPage.create.previewPolicyHint")}</Notice> : null}
 
           {error && <Notice tone="danger" compact>{error}</Notice>}
+          <ShareReceiptNotice receipt={submission.receipt} onReset={() => { submission.reset(); setError(""); }} />
 
           {result && (
             <Notice tone="success" className="mt-3" title={t("sharesPage.create.success")}>
@@ -155,7 +159,7 @@ export function CreateShareForm({ nodes }: { nodes: StorageNode[] }) {
           <ActionButton
             variant="primary"
             type="submit"
-            disabled={saving || !nodeId || !path.trim()} className="mt-4"
+            disabled={saving || !nodeId || !path.trim() || submission.receipt?.committed} className="mt-4"
           >
             {saving ? t("sharesPage.create.submitting") : t("sharesPage.create.submit")}
           </ActionButton>

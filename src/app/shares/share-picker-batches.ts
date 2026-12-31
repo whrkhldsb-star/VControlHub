@@ -1,7 +1,6 @@
-import { shareFileEntries } from "@/components/storage/share-link-client";
+import { shareFileEntries, shareOne } from "@/components/storage/share-link-client";
 import type { SharePolicyPayload } from "@/components/storage/share-policy-fields";
-import type { CreatedLink } from "@/components/storage/use-share-results";
-import { api, type ApiRequestInit } from "@/lib/http/api-client";
+import type { ApiRequestInit } from "@/lib/http/api-client";
 import { SHARE_BATCH_MAX } from "@/lib/share-link/policy";
 
 export type SelectedEntry = {
@@ -26,12 +25,14 @@ export function* shareBatches(items: SelectedEntry[]) {
   if (files.length) yield files;
 }
 
-export async function createPickerBatch(batch: SelectedEntry[], policy: SharePolicyPayload, init: ApiRequestInit) {
+export async function createPickerBatch(batch: SelectedEntry[], policy: SharePolicyPayload & { requestId: string }, init: ApiRequestInit) {
   if (batch.length === 1) {
     const item = batch[0]!;
-    const result = await api.post<CreatedLink>("/api/share-links", {
-      storageNodeId: item.storageNodeId, path: item.path, entryType: item.entryType, name: item.name, ...policy,
-    }, init);
+    // A selected file can move before submission. Its index ID follows the file, unlike its old path.
+    const target = item.entryType === "FILE"
+      ? { fileEntryId: item.id }
+      : { storageNodeId: item.storageNodeId, path: item.path, entryType: item.entryType, name: item.name };
+    const result = await shareOne({ ...target, ...policy }, init);
     return [{ item, result }];
   }
   const files = new Map(batch.filter(item => item.entryType === "FILE").map(item => [item.id, item]));

@@ -71,7 +71,7 @@ describe("DownloadsClient", () => {
     await user.click(dialog.getByRole("button", { name: "创建分享链接" }));
     expect(await dialog.findByText(/\/share\/song-link/)).toBeVisible();
     expect(api.post).toHaveBeenCalledExactlyOnceWith("/api/share-links", {
-      downloadTaskId: "dl_1", expiresInHours: 168, password: "secret", maxDownloads: 5,
+      downloadTaskId: "dl_1", expiresInHours: 168, password: "secret", maxDownloads: 5, requestId: expect.any(String),
     }, identity);
   });
 

@@ -207,7 +207,7 @@ describe("FileListClient", () => {
     expect(dialog.getByText(/子文件夹中的文件，包括之后新增的文件/)).toBeVisible();
     fireEvent.click(dialog.getByRole("button", { name: "创建临时链接" }));
     expect(await dialog.findByText(/子文件夹未能全部索引/)).toBeVisible();
-    expect(mocks.post).toHaveBeenCalledWith("/api/share-links", { fileEntryId: folder.entryId, quick: true });
+    expect(mocks.post).toHaveBeenCalledWith("/api/share-links", { fileEntryId: folder.entryId, quick: true, requestId: expect.any(String) }, undefined);
   });
 
   it("hides sharing without permission, for a mixed selection or for an unreadable file", () => {

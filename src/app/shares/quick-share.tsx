@@ -9,6 +9,7 @@ import { normalizeRelativePath } from "@/components/storage/file-upload-helpers"
 import { InterruptedQuickShares } from "@/components/storage/interrupted-uploads";
 import { useQuickShares } from "@/components/storage/quick-share-provider";
 import { UploadQueueItems } from "@/components/storage/storage-upload-provider";
+import { ShareReceiptNotice } from "@/components/storage/share-receipt";
 import { Notice, Spinner } from "@/components/ui-primitives";
 import { useCopyFeedback } from "@/lib/hooks/use-copy-feedback";
 import { getErrorMessage } from "@/lib/http/error-message";
@@ -28,7 +29,7 @@ export function QuickShare({ nodes, directory }: { nodes: UploadNode[]; director
   const node = nodes.find(item => item.id === nodeId);
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState("");
-  const { queue, enqueue, pending, links, retry, hideLinks } = useQuickShares();
+  const { queue, enqueue, pending, links, retry, hideLinks, stopWaiting, dismiss } = useQuickShares();
   const copying = useCopyFeedback(2000);
 
   // A batch should refresh the records together, even if one upload has been paused.
@@ -117,7 +118,7 @@ export function QuickShare({ nodes, directory }: { nodes: UploadNode[]; director
               </ActionButton>
             </div>
           )}
-          {links.map(({ file, url, error: linkError, waiting }) => {
+          {links.map(({ file, url, error: linkError, waiting, stopped, receipt }) => {
             const feedback = copying.feedback?.key === file.id ? copying.feedback.outcome : null;
             return (
               <div key={file.id} data-inset="" className="min-w-0 space-y-2 p-3">
@@ -129,13 +130,21 @@ export function QuickShare({ nodes, directory }: { nodes: UploadNode[]; director
                       {t(feedback === "copied" ? "sharesPage.button.copied" : "sharesPage.button.copy")}
                     </ActionButton>
                   </div>
-                ) : linkError !== undefined ? (
-                  <Notice tone="danger" compact>
-                    <p className="break-all">{t("sharesPage.quick.linkError", { path: file.path })} {linkError || t("sharesPage.create.errorFallback")}</p>
-                    <ActionButton className="mt-2" size="sm" variant="secondary" onClick={() => void retry(file)}>{t("sharesPage.quick.retry")}</ActionButton>
-                  </Notice>
+                ) : linkError !== undefined || stopped ? (
+                  <>
+                    <Notice tone={stopped ? "info" : "danger"} compact>
+                      <p className="break-all">{stopped ? t("sharesPage.quick.stopped", { path: file.path })
+                        : `${t("sharesPage.quick.linkError", { path: file.path })} ${linkError || t("sharesPage.create.errorFallback")}`}</p>
+                    </Notice>
+                    <ShareReceiptNotice receipt={receipt} />
+                    {!receipt?.committed && <ActionButton size="sm" variant="secondary" onClick={() => void retry(file)}>{t("sharesPage.quick.retry")}</ActionButton>}
+                    <ActionButton size="sm" variant="ghost" onClick={() => dismiss(file.id)}>{t("sharesPage.quick.dismiss")}</ActionButton>
+                  </>
                 ) : waiting ? (
-                  <p className="text-xs text-[var(--text-secondary)]">{t("sharesPage.quick.waiting")}</p>
+                  <div className="text-xs text-[var(--text-secondary)]">
+                    {t("sharesPage.quick.waiting")}
+                    <ActionButton size="sm" variant="ghost" onClick={() => stopWaiting(file.id)}>{t("sharesPage.quick.stop")}</ActionButton>
+                  </div>
                 ) : <Spinner size="sm" label={t("sharesPage.picker.creating")} />}
                 {feedback === "failed" && <Notice tone="danger" compact>{t("sharesPage.picker.copyError")}</Notice>}
               </div>

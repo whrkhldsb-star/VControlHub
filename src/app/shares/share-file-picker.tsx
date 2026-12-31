@@ -9,6 +9,7 @@ import { listedFolderPath, useNodeFolderListing } from "@/components/storage/use
 import { useShareResults, type ShareValidity } from "@/components/storage/use-share-results";
 import { withRateLimitRetry } from "@/components/storage/rate-limit-retry";
 import { shareListText } from "@/components/storage/share-link-client";
+import { ShareReceiptNotice, useShareSubmission } from "@/components/storage/share-receipt";
 import { createPickerBatch, shareBatches, type SelectedEntry } from "./share-picker-batches";
 import type { DraftIdentity } from "@/lib/http/api-client";
 
@@ -66,8 +67,10 @@ function useSharePicker(nodes: StorageNode[], identity: DraftIdentity) {
   const [policy, setPolicy] = useState<SharePolicyDraft>(DEFAULT_SHARE_POLICY);
   const copying = useCopyFeedback(1600);
   const [waiting, setWaiting] = useState(false);
+  const submission = useShareSubmission();
+  const waitingRef = useRef<AbortController | null>(null);
   const creatingRef = useRef<AbortController | null>(null);
-  useEffect(() => () => creatingRef.current?.abort(), []);
+  useEffect(() => () => { waitingRef.current = null; creatingRef.current?.abort(); }, []);
 
   const selectedItems = useMemo(() => Object.values(selected), [selected]);
   const breadcrumb = useMemo(() => path.split("/").filter(Boolean), [path]);
@@ -130,12 +133,13 @@ function useSharePicker(nodes: StorageNode[], identity: DraftIdentity) {
     openFolder("");
     setSelected({});
     setResults([]);
+    submission.reset();
     setError("");
     copying.clear();
   };
 
   const createShares = async () => {
-    if (selectedItems.length === 0 || creatingRef.current) return;
+    if (selectedItems.length === 0 || creatingRef.current || submission.receipt?.committed) return;
     const checked = sharePolicyPayload(policy);
     if (!checked.ok) {
       setError(t(checked.errorKey));
@@ -150,14 +154,14 @@ function useSharePicker(nodes: StorageNode[], identity: DraftIdentity) {
     let createdCount = 0;
     try {
       for (const batch of shareBatches(selectedItems)) {
-        const links = await withRateLimitRetry(() => {
+        const links = await submission.submit(requestId => withRateLimitRetry(() => {
           signal.throwIfAborted();
-          return createPickerBatch(batch, linkPolicy, { ...identity, signal });
+          return createPickerBatch(batch, { ...linkPolicy, requestId }, { ...identity, signal });
         }, {
           signal,
-          onWait: () => setWaiting(true),
-          onResume: () => setWaiting(false),
-        });
+          onWait: () => { waitingRef.current = controller; setWaiting(true); },
+          onResume: () => { waitingRef.current = null; setWaiting(false); },
+        }));
         if (signal.aborted) return;
         const created = links.map(({ item, result }) => ({
           share: result.share,
@@ -186,8 +190,9 @@ function useSharePicker(nodes: StorageNode[], identity: DraftIdentity) {
     } catch (err) {
       if (!signal.aborted) setError(getErrorMessage(err, copyText.createError));
     } finally {
-      if (!signal.aborted && createdCount > 0) router.refresh();
+      if (createdCount > 0 && (!signal.aborted || waitingRef.current === controller)) router.refresh();
       creatingRef.current = null;
+      waitingRef.current = null;
       setWaiting(false);
       setCreating(false);
     }
@@ -197,6 +202,8 @@ function useSharePicker(nodes: StorageNode[], identity: DraftIdentity) {
     t, nodeId, changeNode, setPage, selected, setSelected, creating, waiting, error, results,
     policy, setPolicy, selectedItems, breadcrumb, copyText, listing, loading,
     loadFailed, data, refreshListing, toggleSelection, openFolder, createShares, copying,
+    receipt: submission.receipt, stopWaiting: () => waitingRef.current?.abort(),
+    startNew: () => { submission.reset(); setError(""); },
   };
 }
 
@@ -205,6 +212,7 @@ export function ShareFilePicker({ nodes, identity }: { nodes: StorageNode[]; ide
     t, nodeId, changeNode, setPage, selected, setSelected, creating, waiting, error, results,
     policy, setPolicy, selectedItems, breadcrumb, copyText, listing, loading,
     loadFailed, data, refreshListing, toggleSelection, openFolder, createShares, copying,
+    receipt, stopWaiting, startNew,
   } = useSharePicker(nodes, identity);
 
   return (
@@ -336,13 +344,17 @@ export function ShareFilePicker({ nodes, identity }: { nodes: StorageNode[]; ide
           <ActionButton
             type="button"
             onClick={() => void createShares()}
-            disabled={creating || selectedItems.length === 0}
+            disabled={creating || selectedItems.length === 0 || receipt?.committed}
             className="mt-4 w-full gap-2"
           >
             {creating ? <Spinner size="sm" label={copyText.creating} /> : <Share2 size={16} />}
             {creating ? copyText.creating : copyText.create}
           </ActionButton>
-          {waiting && <Notice tone="info" compact>{t("sharesPage.quick.waiting")}</Notice>}
+          {waiting && <Notice tone="info" compact>
+            {t("sharesPage.quick.waiting")}
+            <ActionButton size="sm" variant="ghost" onClick={stopWaiting}>{t("sharesPage.quick.stop")}</ActionButton>
+          </Notice>}
+          <ShareReceiptNotice receipt={receipt} onReset={startNew} />
 
           {results.length ? (
             <div className="mt-4 space-y-2">

@@ -6,14 +6,16 @@ import { Copy, LinkIcon } from "@/components/icons";
 import { Dialog } from "@/components/ui/dialog";
 import { Notice } from "@/components/ui-primitives";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
-import { api, type DraftIdentity } from "@/lib/http/api-client";
+import type { DraftIdentity } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { formatDateTime } from "@/lib/datetime/format";
 import { useCopyFeedback } from "@/lib/hooks/use-copy-feedback";
 import { QUICK_SHARE_DEFAULT_EXPIRY_HOURS, SHARE_BATCH_MAX } from "@/lib/share-link/policy";
-import { shareFileEntries, shareListText } from "./share-link-client";
+import { shareFileEntries, shareListText, shareOne } from "./share-link-client";
+import { ShareReceiptNotice, useShareSubmission } from "./share-receipt";
+import { useStorageIdentity } from "./storage-upload-provider";
 import { DEFAULT_SHARE_POLICY, SharePolicyFields, sharePolicyPayload } from "./share-policy-fields";
-import { useShareResults, type CreatedLink, type ShareValidity } from "./use-share-results";
+import { useShareResults, type ShareValidity } from "./use-share-results";
 
 type ShareTarget = { id: string; name: string; entryType: "FILE" | "DIRECTORY" };
 export type DownloadShareTarget = { id: string; name: string; entryType: "DOWNLOAD" };
@@ -31,6 +33,9 @@ export function ShareDialog({ targets, onClose, identity }: {
 }) {
   const { t, locale } = useI18n();
   const { run, busyKey, error, setError } = useAsyncAction();
+  const submission = useShareSubmission();
+  const workspace = useStorageIdentity();
+  const actor = identity ?? workspace;
   const busy = busyKey !== null;
   const [created, setCreated] = useShareResults<CreatedShare>();
   const [published, setPublished] = useState(false);
@@ -52,21 +57,21 @@ export function ShareDialog({ targets, onClose, identity }: {
   const count = targets.length;
 
   async function create() {
-    if (busy || tooMany) return;
+    if (busy || tooMany || submission.receipt?.committed) return;
     const checked = sharePolicyPayload(policy);
     if (!checked.ok) return setError(t(checked.errorKey));
     const options = quick ? { quick: true } : checked.payload;
     await run("create", async () => {
       const link = (token: string) => `${window.location.origin}/share/${token}`;
       if (single) {
-        const data = single.entryType === "DOWNLOAD"
-          ? await api.post<CreatedLink>("/api/share-links", { downloadTaskId: single.id, ...options }, identity)
-          : await api.post<CreatedLink>("/api/share-links", { fileEntryId: single.id, ...options });
+        const target = single.entryType === "DOWNLOAD" ? { downloadTaskId: single.id } : { fileEntryId: single.id };
+        const data = await submission.submit(requestId => shareOne({ ...target, ...options, requestId }, actor));
         setPartialIndex(Boolean(data.indexing?.partial));
         const share = { name: single.name, url: link(data.token), share: data.share };
         await publish([share]);
       } else {
-        const links = await shareFileEntries(targets.map(target => target.id), options, identity);
+        const links = await submission.submit(requestId =>
+          shareFileEntries(targets.map(target => target.id), { ...options, requestId }, actor));
         const names = new Map(targets.map((target) => [target.id, target.name]));
         const shares = links.map(({ share, token, fileEntryId }) => ({ share, name: names.get(fileEntryId) ?? fileEntryId, url: link(token) }));
         await publish(shares);
@@ -98,7 +103,7 @@ export function ShareDialog({ targets, onClose, identity }: {
       ) : <>
         <ActionButton variant="secondary" disabled={busy} onClick={onClose}>{t("sharesPage.button.quickConfirmCancel")}</ActionButton>
         {tooMany ? null : (
-          <ActionButton loading={busy} icon={<LinkIcon aria-hidden />} onClick={() => void create()}>
+          <ActionButton loading={busy} disabled={submission.receipt?.committed} icon={<LinkIcon aria-hidden />} onClick={() => void create()}>
             {quick ? action : t("sharesPage.picker.create")}
           </ActionButton>
         )}
@@ -156,6 +161,7 @@ export function ShareDialog({ targets, onClose, identity }: {
             </>
           )}
           {error ? <Notice tone="danger">{error}</Notice> : null}
+          <ShareReceiptNotice receipt={submission.receipt} onReset={() => { submission.reset(); setError(null); }} />
         </div>
       )}
     </Dialog>

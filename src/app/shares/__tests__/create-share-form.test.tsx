@@ -56,6 +56,19 @@ describe("CreateShareForm", () => {
     expect(path).toHaveValue("second.pdf");
   });
 
+  it("retains a receipt across an empty response and never shows an undefined URL", async () => {
+    const { user, path, create } = await createFirstShare();
+    postMock.mockResolvedValueOnce(undefined).mockResolvedValueOnce({ token: "retried" });
+    await user.type(path, "lost.pdf");
+    await user.click(create);
+    expect(await screen.findByRole("link", { name: "核对本次分享" })).toBeVisible();
+    expect(screen.queryByText(/\/share\/undefined/)).toBeNull();
+    await user.click(create);
+    expect(await screen.findByText(/\/share\/retried/)).toBeVisible();
+    expect(postMock.mock.calls[1]![1]).toEqual(postMock.mock.calls[2]![1]);
+    expect(screen.queryByRole("link", { name: "核对本次分享" })).toBeNull();
+  });
+
   it("does not report the previous link's late copy as a success for its replacement", async () => {
     const { user, path, create } = await createFirstShare();
     const writing = Promise.withResolvers<void>();

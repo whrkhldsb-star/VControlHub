@@ -85,7 +85,8 @@ describe("ShareFilePicker", () => {
 
     await waitFor(() => expect(postMock).toHaveBeenCalledWith("/api/share-links", expect.any(Object), options));
     expect(postMock.mock.calls[0]?.[1]).toMatchObject({ storageNodeId: "node_1", path: "photos", entryType: "DIRECTORY", name: "photos" });
-    expect(postMock.mock.calls[1]?.[1]).toMatchObject({ storageNodeId: "node_1", path: "readme.txt", entryType: "FILE", name: "readme.txt" });
+    expect(postMock.mock.calls[1]?.[1]).toMatchObject({ fileEntryId: "file_1" });
+    expect(postMock.mock.calls[1]?.[1]).not.toHaveProperty("path");
     expect(refresh).toHaveBeenCalled();
 
     const results = await screen.findByText("已创建，可直接复制：");
@@ -123,7 +124,7 @@ describe("ShareFilePicker", () => {
     await user.click(screen.getByRole("button", { name: "创建分享链接" }));
 
     await waitFor(() => expect(postMock).toHaveBeenCalledWith("/api/share-links", expect.any(Object), options));
-    expect(sentBody()).toMatchObject({ path: "readme.txt", expiresInHours: 24 });
+    expect(sentBody()).toMatchObject({ fileEntryId: "file_1", expiresInHours: 24 });
     expect(sentBody()).not.toHaveProperty("password");
     // What the link was made with is shown next to it.
     expect(await screen.findByText("24 小时后过期 · 无需密码")).toBeInTheDocument();
@@ -247,7 +248,7 @@ describe("ShareFilePicker", () => {
       await act(async () => { fireEvent.click(screen.getByRole("button", { name: "创建分享链接" })); });
       expect(screen.getByText(/稍后会自动重试/)).toBeVisible();
       expect(postMock).toHaveBeenCalledExactlyOnceWith("/api/share-links", {
-        fileEntryIds: names, password: "secret", expiresInHours: 24,
+        fileEntryIds: names, password: "secret", expiresInHours: 24, requestId: expect.any(String),
       }, options);
       if (closed) view.unmount();
       await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
@@ -287,7 +288,8 @@ describe("ShareFilePicker", () => {
     expect(screen.getByText(/\/share\/first-link/)).toBeInTheDocument();
     expect(getMock).toHaveBeenCalledOnce();
     expect(postMock).toHaveBeenCalledTimes(3);
-    expect(postMock.mock.calls[2]?.[1]).toMatchObject({ path: "second", password: "batch-password", expiresInHours: 168, maxDownloads: 3 });
+    expect(postMock.mock.calls[2]?.[1]).toMatchObject({ fileEntryId: "second", password: "batch-password", expiresInHours: 168, maxDownloads: 3 });
+    expect(postMock.mock.calls[2]?.[1]).toEqual(postMock.mock.calls[1]?.[1]);
     expect(password).toHaveValue("");
     expect(screen.getAllByText("168 小时后过期 · 需要密码 · 最多下载 3 次")).toHaveLength(2);
     expect(screen.queryByText("batch-password")).not.toBeInTheDocument();

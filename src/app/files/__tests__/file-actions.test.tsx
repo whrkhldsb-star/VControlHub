@@ -289,7 +289,7 @@ describe("FileActionsProvider", () => {
     await act(async () => {
       fireEvent.click(within(dialog).getByRole("button", { name: "创建临时链接" }));
     });
-    expect(mocks.post).toHaveBeenCalledWith("/api/share-links", { fileEntryId: "f1", quick: true });
+    expect(mocks.post).toHaveBeenCalledWith("/api/share-links", { fileEntryId: "f1", quick: true, requestId: expect.any(String) }, undefined);
     expect(within(dialog).getByText(`${window.location.origin}/share/tok123`)).toBeVisible();
     expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/share/tok123`);
     // The question has been answered: the dialog is named for what it now shows.
@@ -356,7 +356,7 @@ describe("FileActionsProvider", () => {
     });
 
     expect(mocks.post).toHaveBeenCalledTimes(1);
-    expect(mocks.post).toHaveBeenCalledWith("/api/share-links", { fileEntryIds: ["f1", "f2"], quick: true }, undefined);
+    expect(mocks.post).toHaveBeenCalledWith("/api/share-links", { fileEntryIds: ["f1", "f2"], quick: true, requestId: expect.any(String) }, undefined);
     const origin = window.location.origin;
     expect(within(dialog).getByText(`${origin}/share/tokA`)).toBeVisible();
     expect(within(dialog).getByText(`${origin}/share/tokB`)).toBeVisible();

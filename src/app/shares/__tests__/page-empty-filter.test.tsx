@@ -30,6 +30,14 @@ import { getStorageAccessCapabilities, listStorageNodes } from "@/lib/storage";
 
 vi.mock("../share-access-logs", () => ({ ShareAccessLogsButton: () => null }));
 
+it("checks the exact submission receipt even if its records have not appeared yet", async () => {
+  const requestId = "38937580-0071-4d26-8b12-b36948c86c67";
+  render(await SharesPage({ searchParams: Promise.resolve({ requestId }) }));
+  expect(listShareLinkPage).toHaveBeenLastCalledWith(expect.objectContaining({ userId: "u1" }), expect.objectContaining({ requestId }));
+  expect(screen.getByText(/No shares found for this request yet/)).toBeVisible();
+  expect(screen.getByRole("link", { name: "Clear filters" })).toHaveAttribute("href", "/shares");
+});
+
 it("only offers quick share on nodes where the upload folder is readable and writable", async () => {
   const nodes = [
     { id: "both", name: "Drive", teamName: "Customer" },

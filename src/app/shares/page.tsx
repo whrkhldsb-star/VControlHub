@@ -1,4 +1,5 @@
 import { getServerLocale } from "@/lib/i18n/translations";
+import { z } from "zod";
 import { firstSearchParams } from "@/lib/http/first-search-param";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { requirePagePermission } from "@/lib/auth/page-guard";
@@ -24,7 +25,7 @@ import { cn } from "@/lib/ui/cn";
 
 export const dynamic = "force-dynamic";
 
-type SharesSearchParams = { page?: string; status?: string; q?: string };
+type SharesSearchParams = { page?: string; status?: string; q?: string; requestId?: string };
 const QUICK_SHARE_DIR = "QuickShare";
 
 async function quickShareNodes(
@@ -42,8 +43,9 @@ async function quickShareNodes(
 }
 
 /** The address of the list of shares without its page. */
-function sharesHref(filters: { status?: string; q?: string }) {
+function sharesHref(filters: SharesSearchParams) {
   const params = new URLSearchParams();
+  if (filters.requestId) params.set("requestId", filters.requestId);
   if (filters.q) params.set("q", filters.q);
   if (filters.status) params.set("status", filters.status);
   const query = params.toString();
@@ -57,10 +59,11 @@ export default async function SharesPage({ searchParams }: { searchParams?: Prom
   const params = firstSearchParams(await searchParams);
   const status = SHARE_LINK_STATUS_FILTERS.includes(params.status as ShareLinkStatusFilter) ? (params.status as ShareLinkStatusFilter) : undefined;
   const q = params.q?.trim().slice(0, 200) || undefined;
+  const requestId = z.uuid().safeParse(params.requestId).data;
   const requestedPage = /^\d+$/.test(params.page ?? "") ? Number(params.page) : 1;
   const canCreate = sessionHasPermission(session, "share:create") && sessionHasPermission(session, "storage:read");
   const [{ shares, total, page, pageSize }, nodes] = await Promise.all([
-    listShareLinkPage(session, { status, q, page: Number.isSafeInteger(requestedPage) ? requestedPage : 1 }),
+    listShareLinkPage(session, { status, q, requestId, page: Number.isSafeInteger(requestedPage) ? requestedPage : 1 }),
     canCreate ? listStorageNodes(session) : Promise.resolve([]),
   ]);
   const uploadNodes = nodes.length && sessionHasPermission(session, "storage:write") ? await quickShareNodes(session, nodes) : [];
@@ -81,12 +84,14 @@ export default async function SharesPage({ searchParams }: { searchParams?: Prom
       ) : null}
       <ListPanel
         className="mb-5"
-        title={t("shares.records")}
+        title={t(requestId ? "sharesPage.receipt.title" : "shares.records")}
         count={total}
-        actions={canManage ? <SharePurgeButton key={session.currentTeamId ?? "all"} teamId={session.currentTeamId} /> : undefined}
+        actions={requestId ? <ButtonLink href="/shares" size="sm">{t("shares.clearFilters")}</ButtonLink>
+          : canManage ? <SharePurgeButton key={session.currentTeamId ?? "all"} teamId={session.currentTeamId} /> : undefined}
       >
         {/* Every share stays reachable: filters run in the database, then pages. */}
-        <form method="get" action="/shares" className="flex flex-wrap items-center gap-2 border-b border-[var(--border)] px-4 py-3 sm:px-5">
+        <form id="share-records" method="get" action="/shares" className="flex flex-wrap items-center gap-2 border-b border-[var(--border)] px-4 py-3 sm:px-5">
+          {requestId && <input type="hidden" name="requestId" value={requestId} />}
           <input
             type="search"
             name="q"
@@ -109,7 +114,10 @@ export default async function SharesPage({ searchParams }: { searchParams?: Prom
         </form>
         {/* Under the filters, not in place of them: a search with no
             result took the search box away with the list. */}
-        {shares.length === 0 ? <EmptyState text={t(q || status ? "shares.filteredEmpty" : canCreate ? "shares.createBelow" : "shares.empty")} action={q || status ? <ButtonLink href="/shares" size="sm">{t("shares.clearFilters")}</ButtonLink> : undefined} /> : null}
+        {shares.length === 0 && <EmptyState
+          text={t(q || status ? "shares.filteredEmpty" : requestId ? "sharesPage.receipt.empty" : canCreate ? "shares.createBelow" : "shares.empty")}
+          action={q || status ? <ButtonLink href={sharesHref({ requestId })} size="sm">{t("shares.clearFilters")}</ButtonLink> : undefined}
+        />}
         {shares.map((s) => {
           const revoked = Boolean(s.revokedAt);
           const expired = Boolean(s.expiresAt && s.expiresAt <= now);
@@ -172,7 +180,7 @@ export default async function SharesPage({ searchParams }: { searchParams?: Prom
             </p>
           </ListRow>;
         })}
-        <Pagination page={page} pageSize={pageSize} totalItems={total} pageHref={sharesHref({ status, q })} />
+        <Pagination page={page} pageSize={pageSize} totalItems={total} pageHref={sharesHref({ status, q, requestId })} />
       </ListPanel>
       {canCreate ? (
         <div key={JSON.stringify(["create", session.userId, session.currentTeamId])} className="mb-5 space-y-4">
@@ -180,7 +188,8 @@ export default async function SharesPage({ searchParams }: { searchParams?: Prom
             identity={{ expectedUserId: session.userId, expectedTeamId: session.currentTeamId }}
             nodes={nodes.map((n) => ({ id: n.id, name: n.name, driver: n.driver, isDefault: n.isDefault, healthStatus: n.healthStatus }))}
           />
-          <CreateShareForm nodes={nodes.map((n) => ({ id: n.id, name: `${n.name} · ${getStorageDriverLabel(t, n.driver)}` }))} />
+          <CreateShareForm identity={{ expectedUserId: session.userId, expectedTeamId: session.currentTeamId }}
+            nodes={nodes.map((n) => ({ id: n.id, name: `${n.name} · ${getStorageDriverLabel(t, n.driver)}` }))} />
         </div>
       ) : null}
       {canManage ? <ShareAccessReport /> : null}
