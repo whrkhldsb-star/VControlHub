@@ -38,7 +38,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("tasks by wh
     } });
     // Last night's agent: two commands through its token, the first titled by its command.
     await command("agent-1", 0, { origin: "API", policyEvidence: evidence("Nightly Agent"), title: secretCommand, command: secretCommand });
-    await command("agent-2", 1, { origin: "API", policyEvidence: evidence("Nightly Agent"), status: "FAILED" });
+    await command("agent-2", 1, { origin: "API", policyEvidence: { apiToken: { ...evidence("Nightly Agent").apiToken, id: `${prefix}-token-2` } }, status: "FAILED" });
     await command("assistant", 2, { origin: "AI_CHAT", initiatedByType: "ASSISTANT" });
     for (const [dispatchOrder, name] of ["a-web", "b-web", "c-web", "d-db", "off-limits"].entries()) {
       await prisma.commandTarget.create({ data: {
@@ -61,6 +61,14 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("tasks by wh
   });
 
   const ids = (tasks: Array<{ sourceId: string }>) => tasks.map((task) => task.sourceId.replace(`${prefix}-`, ""));
+
+  it("matches an exact token receipt before limiting and counting, even with identical names in two customers", async () => {
+    const result = await listOperationTaskResult({ apiTokenId: `${prefix}-token`, limit: 1 }, customerManager);
+    expect(ids(result.tasks)).toEqual(["agent-1"]);
+    expect(result.counts.all).toBe(1);
+    expect(result.counts.failed).toBe(0);
+    expect((await listOperationTaskResult({ apiTokenId: "missing" }, requester)).tasks).toEqual([]);
+  });
 
   it("[B4] lists and counts only what came through API tokens, in the reader's customer, behind a page of newer work", async () => {
     const newest = await listOperationTaskResult({ limit: 3 }, customerManager);

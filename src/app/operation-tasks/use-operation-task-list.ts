@@ -23,6 +23,7 @@ function getRefreshPath(
   awaitingApprovalOnly = false,
   needle = "",
   sourceFilter = "all",
+  apiTokenId = "",
 ) {
   const params = new URLSearchParams();
   if (awaitingApprovalOnly) {
@@ -34,7 +35,8 @@ function getRefreshPath(
     params.set("status", statusFilter);
   }
   if (taskTypeFilter !== "all") params.set("taskType", taskTypeFilter);
-  if (sourceFilter !== "all") params.set("source", sourceFilter);
+  if (apiTokenId) params.set("apiTokenId", apiTokenId);
+  if (sourceFilter !== "all") params.set("source", sourceFilter, apiTokenId);
   if (sort !== "recent") params.set("sort", sort);
   const trimmed = needle.trim();
   if (trimmed) params.set("q", trimmed);
@@ -49,8 +51,9 @@ function getExportPath(
   needle = "",
   awaitingApprovalOnly = false,
   sourceFilter = "all",
+  apiTokenId = "",
 ) {
-  const path = getRefreshPath(statusFilter, taskTypeFilter, sort, awaitingApprovalOnly, needle, sourceFilter);
+  const path = getRefreshPath(statusFilter, taskTypeFilter, sort, awaitingApprovalOnly, needle, sourceFilter, apiTokenId);
   return `${path}${path.includes("?") ? "&" : "?"}format=csv`;
 }
 
@@ -66,6 +69,7 @@ type TaskFilters = {
   taskTypeFilter: string;
   /** A command origin in lower case, or "all". */
   sourceFilter: string;
+  apiTokenId?: string;
   sort: string;
   awaitingApprovalOnly: boolean;
   needle: string;
@@ -80,7 +84,7 @@ function hasInFlightTasks({ counts, tasks = [] }: Partial<OperationTaskListResul
 
 export function useOperationTaskList(
   { initialTasks, initialCounts, initialSourceSummary = [], initialFailureSummary = [] }: InitialTaskList,
-  { statusFilter, taskTypeFilter, sourceFilter, sort, awaitingApprovalOnly, needle }: TaskFilters,
+  { statusFilter, taskTypeFilter, sourceFilter, sort, awaitingApprovalOnly, needle, apiTokenId }: TaskFilters,
 ) {
   const { t } = useI18n();
   // The search box asks once the typing pauses; the other filters and the refresh button ask at once.
@@ -91,7 +95,7 @@ export function useOperationTaskList(
     const timer = setTimeout(() => setQueryKey(trimmed), 250);
     return () => clearTimeout(timer);
   }, [needle, queryKey]);
-  const filterKey = `${statusFilter}:${taskTypeFilter}:${sourceFilter}:${sort}:${awaitingApprovalOnly ? "1" : "0"}:${queryKey}`;
+  const filterKey = `${apiTokenId ?? ""}:${statusFilter}:${taskTypeFilter}:${sourceFilter}:${sort}:${awaitingApprovalOnly ? "1" : "0"}:${queryKey}`;
 
   // Every type seen since the page opened, and the one in the address: the list on screen holds only the
   // chosen type once a type is chosen, and the select then offered nothing else to switch to.
@@ -126,7 +130,7 @@ export function useOperationTaskList(
   const list = useResourcePolling<Partial<OperationTaskListResult>>({
     key: filterKey,
     fetcher: (signal) => api.get<Partial<OperationTaskListResult>>(
-      getRefreshPath(statusFilter, taskTypeFilter, sort, awaitingApprovalOnly, queryKey, sourceFilter),
+      getRefreshPath(statusFilter, taskTypeFilter, sort, awaitingApprovalOnly, queryKey, sourceFilter, apiTokenId),
       { signal },
     ),
     initialData: firstAnswer,
@@ -177,7 +181,7 @@ export function useOperationTaskList(
     failureSummary: answer.failureSummary ?? [],
     taskTypeOptions,
     filterKey,
-    exportPath: getExportPath(statusFilter, taskTypeFilter, sort, needle, awaitingApprovalOnly, sourceFilter),
+    exportPath: getExportPath(statusFilter, taskTypeFilter, sort, needle, awaitingApprovalOnly, sourceFilter, apiTokenId),
     wsConnected,
     refresh,
     refreshing: list.refreshing,

@@ -75,6 +75,7 @@ function useTaskFilters(initial: InitialTaskList) {
     task: "",
     awaitingApproval: "",
     source: "",
+    apiTokenId: "",
   });
   const statusFilter = (urlState.status || "all") as (typeof statusFilters)[number]["value"];
   const awaitingApprovalOnly = urlState.awaitingApproval === "1" || urlState.awaitingApproval === "true";
@@ -92,7 +93,7 @@ function useTaskFilters(initial: InitialTaskList) {
   const {
     tasks, effectiveCounts, sourceSummary, failureSummary, taskTypeOptions,
     filterKey, exportPath, wsConnected, refresh, refreshing, error,
-  } = useOperationTaskList(initial, { statusFilter, taskTypeFilter, sourceFilter, sort, awaitingApprovalOnly, needle });
+  } = useOperationTaskList(initial, { apiTokenId: urlState.apiTokenId, statusFilter, taskTypeFilter, sourceFilter, sort, awaitingApprovalOnly, needle });
 
   const eventsJobId = urlState.task ? urlState.task.replace(/^job:/, "") : null;
   const closeEventsDialog = useCallback(() => {
@@ -168,6 +169,7 @@ function useTaskFilters(initial: InitialTaskList) {
     setSourceFilter, tasks, sourceSummary, failureSummary, taskTypeOptions, filterKey, exportPath,
     wsConnected, refresh, refreshing, error, eventsJobId, closeEventsDialog, handleViewEvents,
     needleNorm, visibleTasks, quickPills,
+    tokenFiltered: Boolean(urlState.apiTokenId), clearToken: () => setUrlField("apiTokenId", ""),
   };
 }
 
@@ -179,6 +181,11 @@ function TaskFilters({ filters }: { filters: ReturnType<typeof useTaskFilters> }
   } = filters;
   return (
     <>
+      {filters.tokenFiltered && (
+        <ActionButton size="xs" variant="secondary" onClick={filters.clearToken}>
+          {t("operationTasksPage.filter.clearToken")}
+        </ActionButton>
+      )}
       {/* Compact clickable status pills keep the runs list immediately above the fold */}
       <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t("operationTasksPage.recentTasks")}>
         {quickPills.map((pill) => (

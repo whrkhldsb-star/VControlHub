@@ -140,6 +140,7 @@ export type OperationTaskListFilters = {
   awaitingApproval?: boolean;
   /** Where a command came from (`CommandOrigin`): only commands, and deployments as DEPLOYMENT, have one. */
   origin?: CommandOriginFilter;
+  apiTokenId?: string;
 };
 
 export type OperationTaskListOptions = OperationTaskListFilters & { limit?: number };

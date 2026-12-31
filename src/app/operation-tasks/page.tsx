@@ -18,7 +18,7 @@ export default async function OperationTasksPage({
 }) {
   const resolved = (await searchParams) ?? {};
   const redirectParams = new URLSearchParams();
-  for (const key of ["task", "status", "type", "taskType", "sort", "q", "awaitingApproval", "source"] as const) {
+  for (const key of ["task", "status", "type", "taskType", "sort", "q", "awaitingApproval", "source", "apiTokenId"] as const) {
     const value = firstSearchParam(resolved[key]);
     if (value) redirectParams.set(key, value);
   }
@@ -49,6 +49,7 @@ export default async function OperationTasksPage({
   const qRaw = firstSearchParam(resolved.q)?.trim() ?? "";
   const awaitingApprovalRaw = firstSearchParam(resolved.awaitingApproval);
   const awaitingApproval = awaitingApprovalRaw === "1" || awaitingApprovalRaw === "true";
+  const apiTokenId = firstSearchParam(resolved.apiTokenId)?.trim();
   const origin = parseCommandOriginFilter(firstSearchParam(resolved.source));
   const statusFilter =
     statusRaw === "attention"
@@ -65,6 +66,7 @@ export default async function OperationTasksPage({
       ...(sortRaw !== "recent" ? { sort: sortRaw as never } : {}),
       ...(qRaw ? { q: qRaw } : {}),
       ...(awaitingApproval ? { awaitingApproval: true } : {}),
+      ...(apiTokenId ? { apiTokenId } : {}),
       ...(origin ? { origin } : {}),
     },
     session,

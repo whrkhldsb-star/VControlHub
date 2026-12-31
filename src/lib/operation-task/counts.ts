@@ -182,12 +182,21 @@ async function countVisibleDownloads(
   }
 }
 
+/** The submission receipt outlives token renames and revocation, including on commands filed by deployments. */
+export function commandReceiptFilter(origin?: CommandOriginFilter | null, apiTokenId?: string): Prisma.CommandRequestWhereInput {
+  return {
+    ...(origin && { origin }),
+    ...(apiTokenId && { policyEvidence: { path: ["apiToken", "id"], equals: apiTokenId } }),
+  };
+}
+
 export async function computeUnfilteredOperationTaskCounts(
   session: OperationTaskSessionScope,
   scopedWhere: (ownerField: string) => Record<string, unknown>,
   permissions: {
     /** A chosen source: only commands of that origin are counted, and deployments when it is DEPLOYMENT. */
     origin?: CommandOriginFilter | null;
+    apiTokenId?: string;
     canReadCommands: boolean;
     canReadStorage: boolean;
     canReadBackups: boolean;
@@ -204,11 +213,12 @@ export async function computeUnfilteredOperationTaskCounts(
     else if (mapped === "rejected") counts.rejected += count;
   };
 
-  const scopes = visibleSourceWhere(session, scopedWhere, permissions.canReadDeployments);
-  const origin = permissions.origin ?? null;
+  const scopes = visibleSourceWhere(session, scopedWhere, permissions.canReadDeployments && !permissions.apiTokenId);
+  const { origin, apiTokenId } = permissions;
+  const commandsOnly = Boolean(origin || apiTokenId);
 
   const countJobs = async () => {
-    if (origin) return;
+    if (commandsOnly) return;
     // Most jobs can stay in the grouped query. Only differing linked statuses
     // need the same per-reader decision (including path grants) as the list.
     const links = scopes.jobLinks;
@@ -250,7 +260,7 @@ export async function computeUnfilteredOperationTaskCounts(
     if (!permissions.canReadCommands) return;
     const groups = await prisma.commandRequest.groupBy({
       by: ["status"],
-      where: origin ? { AND: [scopes.commands, { origin }] } : scopes.commands,
+      where: commandsOnly ? { AND: [scopes.commands, commandReceiptFilter(origin, apiTokenId)] } : scopes.commands,
       _count: { _all: true },
     });
     for (const row of groups) {
@@ -262,7 +272,7 @@ export async function computeUnfilteredOperationTaskCounts(
   };
 
   const countBackups = async () => {
-    if (origin || !permissions.canReadBackups) return;
+    if (commandsOnly || !permissions.canReadBackups) return;
     const groups = await prisma.backupRecord.groupBy({
       by: ["status"],
       where: scopes.backups,
@@ -274,7 +284,7 @@ export async function computeUnfilteredOperationTaskCounts(
   };
 
   const countDeployments = async () => {
-    if (!permissions.canReadDeployments || (origin && origin !== "DEPLOYMENT")) return;
+    if (apiTokenId || !permissions.canReadDeployments || (origin && origin !== "DEPLOYMENT")) return;
     const runningWhere = deploymentStatusWhere(new Set<OperationTaskStatus>(["running"]));
     const failedWhere = deploymentStatusWhere(new Set<OperationTaskStatus>(["failed"]));
     const rejectedWhere = deploymentStatusWhere(new Set<OperationTaskStatus>(["rejected"]));
@@ -305,7 +315,7 @@ export async function computeUnfilteredOperationTaskCounts(
   };
 
   const countSyncs = async () => {
-    if (origin || !permissions.canReadStorage) return;
+    if (commandsOnly || !permissions.canReadStorage) return;
     let skip = 0;
     while (true) {
       const groups = await prisma.syncJob.groupBy({
@@ -345,7 +355,7 @@ export async function computeUnfilteredOperationTaskCounts(
     countCommands(),
     countBackups(),
     countDeployments(),
-    !origin && permissions.canReadStorage ? countVisibleDownloads(session, scopes.downloads, addBucket) : undefined,
+    !commandsOnly && permissions.canReadStorage ? countVisibleDownloads(session, scopes.downloads, addBucket) : undefined,
     countSyncs(),
   ]);
 

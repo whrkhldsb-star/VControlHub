@@ -48,6 +48,7 @@ const operationTasksQuerySchema = z.object({
   q: z.string().trim().max(200).optional(),
   awaitingApproval: z.enum(["1", "true", "0", "false"]).optional(),
   /** Where the tasks came from (a command origin, either case): `?source=api` is what came through API tokens. */
+  apiTokenId: z.string().trim().min(1).max(128).optional(),
   source: z.string().trim().max(32).refine((value) => parseCommandOriginFilter(value) !== null, "Unknown task source").optional(),
   format: z.enum(["csv", "json"]).optional(),
 });
@@ -106,6 +107,7 @@ export async function GET(request: Request) {
         sort: q.sort,
         ...(q.q ? { q: q.q } : {}),
         ...(awaitingApproval ? { awaitingApproval: true } : {}),
+        ...(q.apiTokenId ? { apiTokenId: q.apiTokenId } : {}),
         ...(q.source ? { origin: parseCommandOriginFilter(q.source)! } : {}),
       }, session);
       if (q.format === "csv") {

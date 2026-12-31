@@ -12,7 +12,7 @@ import {
 } from "./detail-visibility";
 import {
   commandJobsLeftToTheirCommand,
-  computeUnfilteredOperationTaskCounts,
+  computeUnfilteredOperationTaskCounts, commandReceiptFilter,
   deploymentStatusWhere,
   FOLDABLE_COMPLETED_JOB_TYPES,
   KNOWN_RAW_STATUSES,
@@ -164,7 +164,8 @@ export async function readOperationTaskSources(options: OperationTaskListOptions
   // Only commands record where they came from, and a deployment is filed as one: with a source chosen, the other
   // kinds cannot match it.
   const origin = options.origin ?? null;
-  const originless = origin ? null : {};
+  const { apiTokenId } = options;
+  const originless = origin || apiTokenId ? null : {};
   // ACLs and folding can discard a whole source page. Continue in the same
   // stable database order until this source has enough distinct visible rows.
   async function pageVisible<T extends { id: string }, U>(
@@ -240,16 +241,16 @@ export async function readOperationTaskSources(options: OperationTaskListOptions
   const readDownloadsWhere = mergeWhere(readStorage, downloadSearchWhere);
   const readSyncWhere = mergeWhere(readStorage, syncSearchWhere);
   const canReadDeployments = !session || sessionHasPermission(session, "deploy:read");
-  const readCommands = !session || sessionHasPermission(session, "command:read")
+  const readCommands = canReadCommands
     ? mergeWhere(
-      mergeWhere(mergeWhere(untypedWhere, { ...(awaitingApproval && { status: "PENDING_APPROVAL" }), ...(origin && { origin }) }), commandSearchWhere),
+      mergeWhere(mergeWhere(untypedWhere, { ...(awaitingApproval && { status: "PENDING_APPROVAL" }), ...commandReceiptFilter(origin, apiTokenId) }), commandSearchWhere),
       // Listed once, as its deployment.
-      canReadDeployments ? NOT_A_DEPLOYMENT_COMMAND : {},
+      canReadDeployments && !apiTokenId ? NOT_A_DEPLOYMENT_COMMAND : {},
     )
     : null;
   const canReadBackups = sessionHasPermission(session, "backup:read");
   const readBackups = !awaitingApproval && canReadBackups ? mergeWhere(mergeWhere(typedWhere, backupSearchWhere), originless) : null;
-  const readDeployments = (!session || sessionHasPermission(session, "deploy:read")) && (!origin || origin === "DEPLOYMENT")
+  const readDeployments = !apiTokenId && canReadDeployments && (!origin || origin === "DEPLOYMENT")
     ? mergeWhere(
       mergeWhere(
         untypedWhere,
@@ -295,7 +296,7 @@ export async function readOperationTaskSources(options: OperationTaskListOptions
     fetchSource("createdBy", deploymentStatusWhere, readDeployments, (where) =>
       prisma.deploymentRun.findMany({ where, take: limit, orderBy: { createdAt: "desc" }, include: { creator: { select: { username: true, displayName: true } }, template: { select: { name: true } }, commandRequest: { select: { status: true, workerId: true, workerHeartbeatAt: true, updatedAt: true } } } })),
     computeUnfilteredOperationTaskCounts(session, scopedWhere, {
-      origin,
+      origin, apiTokenId,
       canReadCommands,
       canReadStorage,
       canReadBackups,

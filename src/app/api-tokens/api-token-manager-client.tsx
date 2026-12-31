@@ -154,7 +154,8 @@ function useTokenCreation(refresh: () => void) {
 
 function TokenMetadata({ token, mode }: { token: SafeApiToken; mode: ApprovalPolicyMode }) {
   const { t, locale } = useI18n();
-  const canReadTasks = useSessionGate().permissions.includes("task:read");
+  const { permissions } = useSessionGate();
+  const canReadTasks = permissions.includes("task:read") && permissions.includes("command:read");
   const status = tokenStatus(t, token);
   return (
     <div className="min-w-0">
@@ -175,9 +176,8 @@ function TokenMetadata({ token, mode }: { token: SafeApiToken; mode: ApprovalPol
         <div><dt className="text-[var(--text-muted)]">{t("apiTokensPage.list.expiresAt")}</dt><dd>{formatDateTime(token.expiresAt, locale)}</dd></div>
         <div><dt className="text-[var(--text-muted)]">{t("apiTokensPage.list.lastUsedAt")}</dt><dd>{formatDateTime(token.lastUsedAt, locale)}</dd></div>
       </dl>
-      {/* The task centre finds what came through a token by its name. */}
       {token.lastUsedAt && canReadTasks ? <ButtonLink className="mt-3" size="xs" variant="secondary"
-        href={`/operation-tasks?${new URLSearchParams({ source: "api", q: token.name })}`}>{t("apiTokensPage.list.tasks")}</ButtonLink> : null}
+        href={`/operation-tasks?${new URLSearchParams({ apiTokenId: token.id })}`}>{t("apiTokensPage.list.tasks")}</ButtonLink> : null}
     </div>
   );
 }
