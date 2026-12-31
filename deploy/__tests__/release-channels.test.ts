@@ -41,8 +41,13 @@ describe("the Linux lifecycle menu's Git revisions", () => {
     };
     first = await commit("1.9.0");
     git(origin, "tag", "v1.9.0");
-    stable = await commit("1.10.0");
+    await commit("1.10.0");
+    git(origin, "branch", "candidate");
+    git(origin, "commit", "--allow-empty", "-qm", "final changes for 1.10.0");
+    stable = git(origin, "rev-parse", "HEAD");
     git(origin, "tag", "-a", "v1.10.0", "-m", "release");
+    git(origin, "commit", "--allow-empty", "-qm", "after 1.10.0");
+    git(origin, "branch", "ahead");
     main = await commit("1.11.0");
     git(origin, "tag", "v1.11.0-rc.1");
     git(origin, "tag", "v1.11.0+build");
@@ -77,6 +82,23 @@ describe("the Linux lifecycle menu's Git revisions", () => {
     expect(git(path.join(root, "stable"), "rev-parse", "HEAD")).toBe(stable);
   });
 
+  it("upgrades a shallow pre-release checkout carrying the same package version as the final annotated tag", () => {
+    const installed = run("install", "candidate-app", { UPGRADE_REF: "candidate" });
+    expect(installed.status, installed.text).toBe(0);
+    const result = run("update", "candidate-app");
+    expect(result.status, result.text).toBe(0);
+    expect(result.text).toContain(["driver 1.10.0", stable, stable].join(" "));
+  });
+
+  it.each(["ahead", "main"])("keeps an installed %s checkout ahead of the tag", branch => {
+    const app = `installed-${branch}`;
+    git(root, "clone", "-q", "--branch", branch, pathToFileURL(origin).href, app);
+    const result = run("update", app);
+    expect(result.status, result.text).toBe(0);
+    expect(result.text).toContain("nothing to do");
+    expect(result.text).not.toContain("driver ");
+  });
+
   it("pins the update driver to the selected tag and leaves a shallow install intact on failure", () => {
     const installed = run("install", "pinned", { UPGRADE_REF: "v1.9.0", BRANCH: "main" });
     expect(installed.status, installed.text).toBe(0);
@@ -106,20 +128,30 @@ describe("the Linux lifecycle menu's Git revisions", () => {
     expect(update.text).not.toContain("driver ");
   });
 
-  it("stages the same tag for a direct upgrade and leaves the running checkout on its original commit", async () => {
-    const app = path.join(root, "direct");
-    git(root, "clone", "-q", "--depth", "1", "--branch", "v1.9.0", pathToFileURL(origin).href, app);
+  it("refuses a diverged checkout even when the package versions match", () => {
+    git(root, "clone", "-q", "--branch", "candidate", pathToFileURL(origin).href, "diverged");
+    git(path.join(root, "diverged"), "commit", "--allow-empty", "-qm", "local work");
+    const result = run("update", "diverged");
+    expect(result.status).toBe(1);
+    expect(result.text).toContain("must fast-forward");
+    expect(result.text).not.toContain("driver ");
+  });
+
+  it.each(["v1.9.0", "candidate"])("stages the same tag for a direct upgrade from %s without changing the running checkout", async branch => {
+    const app = path.join(root, `direct-${branch}`);
+    git(root, "clone", "-q", "--depth", "1", "--branch", branch, pathToFileURL(origin).href, app);
+    const before = git(app, "rev-parse", "HEAD");
     const upgrade = await readFile("deploy/upgrade.sh", "utf8");
     const prepare = upgrade.slice(upgrade.indexOf("prepare_source()"), upgrade.indexOf("clear_candidate_env()"));
     const result = spawnSync(bash, ["-c", [
-      "set -euo pipefail", 'APP_DIR="$PWD/direct" candidate="$PWD/candidate" SCRIPT_DIR=$1',
+      "set -euo pipefail", 'APP_DIR="$PWD/direct-$2" candidate="$PWD/build-$2" SCRIPT_DIR=$1',
       'UPGRADE_REF=latest-release SKIP_PULL=0 SKIP_BUILD=0 pinned_commit=""',
       'git_app() { git -C "$APP_DIR" "$@"; }', 'log() { echo "$*"; }', 'fail() { echo "$*" >&2; exit 1; }',
       'mkdir "$candidate"', prepare, "prepare_source",
-    ].join("\n"), "--", path.resolve("deploy").replaceAll("\\", "/")], { cwd: root, encoding: "utf8" });
+    ].join("\n"), "--", path.resolve("deploy").replaceAll("\\", "/"), branch], { cwd: root, encoding: "utf8" });
     expect(result.status, result.stdout + result.stderr).toBe(0);
-    expect(git(path.join(root, "candidate"), "rev-parse", "HEAD")).toBe(stable);
-    expect(git(app, "rev-parse", "HEAD")).toBe(first);
+    expect(git(path.join(root, `build-${branch}`), "rev-parse", "HEAD")).toBe(stable);
+    expect(git(app, "rev-parse", "HEAD")).toBe(before);
   });
 
   it("refuses an older reinstall driver that would pull the live branch instead of staging the pin", async () => {

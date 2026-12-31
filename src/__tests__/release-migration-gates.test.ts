@@ -61,9 +61,8 @@ describe("S4-P2-9 / S4-P2-10: releases and upgrades go through the migration gat
     expect(bootstrap).toContain("ls-remote --tags --refs --sort=-v:refname");
     expect(bootstrap).toContain("Set UPGRADE_REF=latest-release (or a tag such as v1.4.0) to install published releases only.");
     expect(upgrade).toContain('source "${SCRIPT_DIR}/bootstrap.sh" --release-functions');
-    for (const driver of [bootstrap, upgrade]) {
-      expect(driver).toMatch(/resolve_release_ref update\s+\w+="\$\(fetch_release_commit\)"/);
-    }
+    expect(bootstrap).toMatch(/resolve_release_ref update\s+UPGRADE_COMMIT="\$\(fetch_release_commit\)"/);
+    for (const driver of [bootstrap, upgrade]) expect(driver).toMatch(/^\s+resolve_update_commit\s*$/m);
     // The dump before the migrations is the release migration's snapshot, taken only when something is pending.
     expect(upgrade).not.toMatch(/pre-upgrade-\$|run_pre_upgrade_backup/);
     expect(text("deploy/package.sh")).toContain("local args=(--pre-migrate-backup)");

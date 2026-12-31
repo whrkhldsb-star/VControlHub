@@ -4,8 +4,8 @@
 #
 # What is installed (git checkouts; a pinned UPGRADE_COMMIT takes precedence):
 #   UPGRADE_REF=latest-release  the newest published release tag (vX.Y.Z) on origin;
-#                               the default. It does nothing when the installed
-#                               version is that release or newer.
+#                               the default. Skip a newer installed version or
+#                               a checkout that already contains this release.
 #   UPGRADE_REF=v1.4.0          exactly that release
 #   UPGRADE_REF=main            the tip of a branch: this follows every commit pushed
 #                               to it, including ones no release has gone through.
@@ -140,8 +140,8 @@ prepare_source() {
       [[ ${sha} == "${pinned_commit}" ]] || fail "Pinned upgrade commit mismatch"
     else
       source "${SCRIPT_DIR}/bootstrap.sh" --release-functions
-      resolve_release_ref update
-      sha="$(fetch_release_commit)"
+      resolve_update_commit
+      sha="${UPGRADE_COMMIT}"
     fi
     git_app merge-base --is-ancestor HEAD "${sha}" || fail "Upgrade must fast-forward the installed commit"
     # Keep the authenticated fetch, including shallow history and repository-local

@@ -24,8 +24,8 @@ resolve_release_ref() {
     log "Latest published release: ${tag}"
     if [[ ${action} == update && -f ${APP_DIR}/package.json ]]; then
       installed="v$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).version' "${APP_DIR}/package.json")"
-      if [[ ${installed} =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$(printf '%s\n' "${tag}" "${installed}" | sort -V | tail -n 1)" == "${installed}" ]]; then
-        log "Version ${installed#v} is installed already: nothing to do."
+      if [[ ${installed} != "${tag}" && ${installed} =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$(printf '%s\n' "${tag}" "${installed}" | sort -V | tail -n 1)" == "${installed}" ]]; then
+        log "Installed version ${installed#v} is newer than ${tag}: nothing to do."
         log "SKIP_PULL=1 builds the installed version again, UPGRADE_REF=main installs the newest commit of main."
         exit 0
       fi
@@ -51,6 +51,19 @@ fetch_release_commit() {
   if [[ ${source} == refs/tags/* ]]; then target=${source}; source="${source}:${source}"; fi
   git -C "${APP_DIR}" fetch origin "${source}" || return 1
   git -C "${APP_DIR}" rev-parse --verify "${target}^{commit}"
+}
+
+# A development checkout can already carry the next release's package version.
+# Compare the installed history with the peeled tag, then stage that exact commit.
+resolve_update_commit() {
+  local requested=${UPGRADE_REF}
+  resolve_release_ref update
+  UPGRADE_COMMIT="$(fetch_release_commit)"
+  if [[ ${requested} == latest-release ]] && git -C "${APP_DIR}" merge-base --is-ancestor "${UPGRADE_COMMIT}" HEAD; then
+    log "Version ${UPGRADE_REF#refs/tags/v} is installed already: nothing to do."
+    log "SKIP_PULL=1 builds the installed version again, UPGRADE_REF=main installs the newest commit of main."
+    exit 0
+  fi
 }
 
 if [[ ${1:-} == --release-functions && ${BASH_SOURCE[0]:-} != "$0" ]]; then return 0; fi
@@ -276,8 +289,7 @@ run_update() (
     local repo=(git -C "${APP_DIR}")
     if [[ -z ${UPGRADE_COMMIT:-} ]]; then
       prompt_release
-      resolve_release_ref update
-      UPGRADE_COMMIT="$(fetch_release_commit)"
+      resolve_update_commit
     fi
     [[ ${UPGRADE_COMMIT} =~ ^([a-f0-9]{40}|[a-f0-9]{64})$ ]] || fail "Invalid pinned upgrade commit"
     "${repo[@]}" merge-base --is-ancestor HEAD "${UPGRADE_COMMIT}" || fail "Upgrade must fast-forward the installed commit"

@@ -56,7 +56,7 @@ cd /opt/VControlHub
 sudo bash deploy/upgrade.sh
 ```
 
-Git 安装默认从 `origin` 获取最新正式版。已安装版本相同或更高时直接结束。菜单和升级脚本都支持 `UPGRADE_REF=v0.3.0` 这样的固定版本或 `UPGRADE_REF=main`。只重建当前检出内容可用 `sudo SKIP_PULL=1 bash deploy/upgrade.sh`。
+Git 安装默认从 `origin` 获取最新正式版。已安装版本更高或当前提交已包含正式标签时直接结束。同版本的早期开发构建会快进到正式标签。菜单和升级脚本都支持 `UPGRADE_REF=v0.4.0` 这样的固定版本或 `UPGRADE_REF=main`。只重建当前检出内容可用 `sudo SKIP_PULL=1 bash deploy/upgrade.sh`。
 
 升级脚本在独立目录构建，随后停服务、迁移数据库、切换发布目录、更新 systemd 单元并启动检查。切换失败时恢复原程序和单元，已执行的数据库迁移需要通过快照恢复。详见[升级部署](deploy/README.md#升级部署)。
 
