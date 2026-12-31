@@ -3,6 +3,7 @@ import { resolveScopedApprovalPolicies } from "@/lib/command/approval-policy";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { DEFAULT_APPROVAL_POLICIES } from "@/lib/settings/command-policy";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { activityReadScope } from "../hosted-helpers";
 
 const { mocks } = vi.hoisted(() => ({
   mocks: {
@@ -215,20 +216,18 @@ describe("createAiChatResponse", () => {
     } finally { policy.mockRestore(); projection.mockRestore(); }
   });
 
-  it.each(["remote read", "inventory"])("withholds a %s whose server grant changes during execution, including from storage", async kind => {
+  it.each([
+    ["read_file", { stdout: "private-result" }, true],
+    ["list_servers", { servers: [{ id: "target", host: "private-result" }] }, false],
+    ["get_server_diagnosis", { serverId: "target", containers: [{ slug: "private-result" }] }, true],
+  ] as const)("withholds %s when its server grant changes during execution", async (actionType, data, needsConnect) => {
     repeatedTools(1);
-    const remote = kind === "remote read";
-    const original: SessionPayload = { ...session, roles: ["operator"], currentTeamId: "team", permissions: ["ai:chat", "server:read", "server:ssh"] };
-    if (remote) {
-      mocks.parseToolCall.mockImplementation(call => ({ toolCallId: call.id, args: {}, tool: { name: "read_file", actionType: "read_file", kind: "read" } }));
-      mocks.createHostedAction.mockResolvedValue({ id: "act", params: "{}", serverId: "target", teamId: "team" });
-    }
-    let visible = true;
-    mocks.prisma.server.count.mockImplementation(async () => visible ? 1 : 0);
-    mocks.executeSafeAction.mockImplementation(async () => {
-      visible = false;
-      return { success: true, data: remote ? { stdout: "private-result" } : { servers: [{ id: "target", host: "private-result" }] } };
-    });
+    const original: SessionPayload = { ...session, roles: ["operator"], currentTeamId: "team", permissions: ["ai:chat", "server:read", "server:ssh", "docker:manage"] };
+    const params = JSON.stringify({ readScope: activityReadScope(actionType, original) });
+    mocks.parseToolCall.mockImplementation(call => ({ toolCallId: call.id, args: {}, tool: { name: actionType, actionType, kind: "read" } }));
+    mocks.createHostedAction.mockResolvedValue({ id: "act", params, serverId: actionType === "read_file" ? "target" : null, teamId: "team" });
+    mocks.prisma.server.count.mockImplementation(async () => mocks.executeSafeAction.mock.calls.length ? 0 : 1);
+    mocks.executeSafeAction.mockResolvedValue({ success: true, data });
     const response = await createAiChatResponse({ body: { conversationId: conversation.id, content: "go" }, session: original, reloadSession: async () => original, locale: "en" });
     const sse = await response.text();
     expect(sse).toContain("Hosted actions have stopped");
@@ -239,7 +238,7 @@ describe("createAiChatResponse", () => {
     const where = JSON.stringify(mocks.prisma.server.count.mock.calls.at(-1));
     expect(where).toContain("target");
     expect(where).toContain("canRead");
-    if (remote) expect(where).toContain("canConnect");
+    expect(where.includes("canConnect")).toBe(needsConnect);
   });
 
   it.each(["SSE", "provider"])("rechecks returned inventory IDs at the %s boundary after persistence", async boundary => {

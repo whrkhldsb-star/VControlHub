@@ -2,8 +2,8 @@
  * One action-aware disclosure predicate for AI hosted actions, and the authorization dependencies of everything
  * the model was shown.
  *
- * - Inventory and traffic queries (`list_servers`, `query_traffic`) disclose what the server list shows: a
- *   server-read grant is enough. Every other action read remote state, ran on the server or proposed to: its
+ * - Inventory and traffic queries need read access. A diagnosis that includes managed containers also
+ *   needs connect access, just like the original query. For remote work and proposals, the
  *   stored output, config preview, command and targets need BOTH a read grant and a connect grant on each
  *   target, in the action's customer. Live chat, conversation history, pending cards, polling, output tails and
  *   decision responses all use this predicate, so revoking a per-server connect grant revokes every stored copy.
@@ -46,7 +46,10 @@ export {
 } from "./disclosure-dependencies";
 
 /** The grant a viewer needs on every target of an action to see what the action disclosed (its tool says). */
-export function disclosureCapabilityForAction(actionType: string): DisclosureCapability {
+export function disclosureCapabilityForAction(actionType: string, result?: string | null): DisclosureCapability {
+  if (actionType === "get_server_diagnosis" && result && listContainer(parseJsonObject(result) ?? {}, "containers")) {
+    return "connect";
+  }
   return getToolByActionType(actionType)?.discloses ?? "connect";
 }
 
@@ -146,7 +149,7 @@ export function actionDisclosure(
   const ids = collectHostedActionServerIds(action);
   const bodyVisible = cardBodyVisible(action, session);
   const allowed = !missingHostedPermission(session, action.actionType) && bodyVisible;
-  const capable = disclosureCapabilityForAction(action.actionType) === "connect" ? grants.connect : grants.read;
+  const capable = grants[disclosureCapabilityForAction(action.actionType, action.result)];
   const anyTeam = allowsAnyLiveTeamForAction(session, action.actionType, action.teamId);
   const visible = new Set(
     allowed && sessionHasPermission(session, "server:read")

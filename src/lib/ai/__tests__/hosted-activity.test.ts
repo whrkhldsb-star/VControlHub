@@ -132,6 +132,7 @@ describe("the operations shared by chat and API tools", () => {
     expect(mocks.diagnosis).toHaveBeenCalledWith(viewer, "s1", 6);
     expect(response.data).toMatchObject({ serverId: "s1", hours: 6 });
     expect(actionDisclosure(viewer, grants, card).allVisible).toBe(true);
+    expect(actionDisclosure(viewer, { ...grants, connect: new Map() }, card).allVisible).toBe(true);
     for (const removed of ["deploy:read", "command:read", "notification:manage", "docker:manage"]) {
       const revoked = { ...viewer, permissions: viewer.permissions!.filter(grant => grant !== removed) };
       expect(actionDisclosure(revoked, grants, card).allVisible).toBe(false);
@@ -141,6 +142,17 @@ describe("the operations shared by chat and API tools", () => {
     expect(ambiguous.response).toMatchObject({ success: false, data: null });
     expect(ambiguous.response.error).not.toContain("hidden");
     expect(mocks.diagnosis).toHaveBeenCalledTimes(1);
+  });
+
+  it("requires current connect access when replaying recorded managed containers, including an empty list", async () => {
+    const viewer: TeamSession = { ...session, permissions: [...session.permissions!, "docker:manage"] };
+    mocks.diagnosis.mockResolvedValue({ serverId: "s1", containers: [{ slug: "worker", status: "running" }] });
+    const { card } = await read("servers", { action: "diagnosis", input: { server: "s1" } }, viewer);
+    const readOnly = { ...grants, connect: new Map() };
+    expect(actionDisclosure(viewer, grants, card).allVisible).toBe(true);
+    expect(actionDisclosure(viewer, readOnly, card).allVisible).toBe(false);
+    const nested = { ...card, result: JSON.stringify({ data: { serverId: "s1", containers: [] } }) };
+    expect(actionDisclosure(viewer, readOnly, nested).allVisible).toBe(false);
   });
 
   it("reads recent task statuses without copying private titles, storage paths or logs into chat", async () => {

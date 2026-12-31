@@ -6,7 +6,7 @@ import { withChatGeneration } from "./chat-generation";
 import { publicToolArguments } from "./chat-message-payload";
 import { dispatchHostedChange, type HostedToolDispatch } from "./chat-tool-approval";
 import { chatLogger, type DisclosureScope, type HostedToolInput, type ToolResult } from "./chat-turn";
-import { knowledgeBasesOfAction, type DisclosureCapability } from "./hosted-disclosure";
+import { disclosureCapabilityForAction, knowledgeBasesOfAction, type DisclosureCapability } from "./hosted-disclosure";
 import {
   HostedServerDisclosureError,
   isNonDisclosingHostedError,
@@ -26,10 +26,12 @@ async function dispatchHostedRead(
     { actionType: tool.actionType, serverId: action.serverId, teamId: action.teamId, params },
     { session: dispatchSession, locale: input.locale, revalidate, signal: input.signal, knowledgeBudget: input.knowledgeBudget },
   );
-  scope.serverIds = collectHostedActionServerIds({ ...action, result: JSON.stringify(execution.data) });
-  if (tool.actionType === "list_command_templates" || tool.actionType === "list_scheduled_tasks") scope.listing = JSON.stringify(execution.data);
+  const result = JSON.stringify(execution.data ?? null);
+  scope.serverIds = collectHostedActionServerIds({ ...action, result });
+  scope.capability = disclosureCapabilityForAction(tool.actionType, result);
+  if (tool.actionType === "list_command_templates" || tool.actionType === "list_scheduled_tasks") scope.listing = result;
   if (tool.actionType === "search_knowledge" && execution.success) {
-    scope.knowledgeBases = knowledgeBasesOfAction({ actionType: tool.actionType, result: JSON.stringify(execution.data) });
+    scope.knowledgeBases = knowledgeBasesOfAction({ actionType: tool.actionType, result });
   }
   // Recheck live session AFTER acquiring the conversation/generation lock and BEFORE
   // persisting remote tool output into conversation history. If permissions/team/session
@@ -73,7 +75,7 @@ async function dispatchHostedRead(
       where: { id: action.id },
       data: {
         status: execution.success ? "COMPLETED" : "FAILED",
-        result: JSON.stringify(execution.data ?? null),
+        result,
         errorMessage: execution.error,
         executedAt: new Date(),
         completedAt: new Date(),

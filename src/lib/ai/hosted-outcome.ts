@@ -60,7 +60,7 @@ export async function getHostedActionLiveStatus(actionId: string, session: Hoste
   const canReadServers = canReadAction && sessionHasPermission(session, "server:read");
   const visibleServerIds = new Set<string>(disclosure.visible);
   const allTargetsVisible = disclosure.allVisible;
-  const targetGrant = disclosureCapabilityForAction(action.actionType) === "connect"
+  const targetGrant = disclosureCapabilityForAction(action.actionType, action.result) === "connect"
     ? { AND: [serverTeamWhere(teamScope), serverTeamWhere(teamScope, "connect")] }
     : serverTeamWhere(teamScope);
 
