@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { NotificationListClient } from "../notification-list-client";
+import { publishInboxChange } from "@/lib/hooks/use-inbox-changes";
 import { api } from "@/lib/http/api-client";
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 import { MORE_ACTIONS, openRowMenuItem } from "@/test/row-actions";
@@ -23,6 +24,20 @@ const INITIAL_NOW = "2026-05-25T00:05:00.000Z";
 describe("NotificationListClient", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it("shares arrivals and committed read state with the bell without double-counting a push", () => {
+    render(<NotificationListClient initialNotifications={[unreadNotification]} initialUnreadCount={1} initialNow={INITIAL_NOW} />);
+    const row = { ...unreadNotification, id: "n_2", title: "新消息" };
+    act(() => {
+      publishInboxChange({ kind: "arrival", row });
+      publishInboxChange({ kind: "arrival", row });
+    });
+    expect(screen.getByText("2 条未读通知")).toBeInTheDocument();
+    expect(screen.getAllByText("新消息")).toHaveLength(1);
+    act(() => publishInboxChange({ kind: "read" }));
+    expect(screen.getByText("所有通知已读")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "标为已读" })).toBeNull();
   });
 
   it("moves relative times on while the page stays open", () => {

@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { createPortal } from "react-dom";
 import { useEffect, useState, useCallback, useMemo, useRef, useLayoutEffect, type MouseEvent } from "react";
 import { useWsClientSnapshot } from "@/lib/ws/ws-client-store";
+import { publishInboxChange, updateInboxRows, useInboxChanges } from "@/lib/hooks/use-inbox-changes";
 import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { api } from "@/lib/http/api-client";
 import { getSafeNotificationActionUrl } from "@/lib/notification/action-url";
@@ -148,6 +149,7 @@ function useBellNotifications(isOpen: boolean) {
     if (!lastNotification || announced.current.has(lastNotification.id)) return;
     const ids = announced.current;
     ids.add(lastNotification.id);
+    publishInboxChange({ kind: "arrival", row: lastNotification });
     if (ids.size > 100) ids.delete(ids.values().next().value!);
     const preferences = readUserPreferencesCache() ?? defaultUserPreferences;
     if (!preferences.notificationsEnabled) return;
@@ -184,6 +186,22 @@ function useBellNotifications(isOpen: boolean) {
     }
   }, [lastNotification]);
 
+  useInboxChanges(change => {
+    if (change.kind === "arrival") return;
+    supersededByWrite.current = true;
+    if (hasLoaded.current) setListState("ready");
+    else if (isOpen) void reload();
+    if (!wsReady && change.kind !== "clearRead") {
+      const listed = notifications.find(row => row.id === change.id);
+      const decrement = listed ? !listed.isRead : change.kind === "read" || change.unread;
+      setFallback(prev => {
+        const count = prev?.epoch === countEpoch ? prev.count : unreadCount;
+        return { epoch: countEpoch, count: change.id ? Math.max(0, count - Number(decrement)) : 0 };
+      });
+    }
+    setNotifications(prev => updateInboxRows(prev, change));
+  });
+
   const markRead = async (id?: string) => {
     if (id && pendingSingleReads.current.has(id)) return;
     if (id) pendingSingleReads.current.add(id);
@@ -191,12 +209,7 @@ function useBellNotifications(isOpen: boolean) {
     try {
       const body = id ? { action: "markAsRead", notificationId: id } : { markAllAsRead: true };
       await api.patch("/api/notifications", body, { keepalive: Boolean(id) });
-      // A pending list or count predates the successful write, even if it fails later.
-      supersededByWrite.current = true;
-      if (hasLoaded.current) setListState("ready");
-      else void reload();
-      if (!wsReady) setFallback(prev => ({ epoch: countEpoch, count: id ? Math.max(0, (prev?.epoch === countEpoch ? prev.count : unreadCount) - 1) : 0 }));
-      setNotifications(prev => prev.map(n => !id || n.id === id ? { ...n, isRead: true } : n));
+      publishInboxChange({ kind: "read", id });
     } catch (err) {
       setFeedback({ type: "error", message: getErrorMessage(err, t(id ? "notificationsPage.error.markOneFailed" : "notificationBell.error.markAll")) });
     } finally {

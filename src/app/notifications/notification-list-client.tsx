@@ -3,6 +3,7 @@
 import { useState, useCallback, useEffect, memo, type ReactNode } from "react";
 import Link from "next/link";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
+import { publishInboxChange, updateInboxRows, useInboxChanges } from "@/lib/hooks/use-inbox-changes";
 import { useApiResource } from "@/lib/hooks/use-api-resource";
 import { api } from "@/lib/http/api-client";
 import { getSafeNotificationActionUrl } from "@/lib/notification/action-url";
@@ -176,12 +177,30 @@ function useNotificationFeed({ initialNotifications, initialUnreadCount, initial
   const hasMore = Boolean(cursor);
   const [requested, setRequested] = useState<NotificationItem>();
 
+  const [revision, setRevision] = useState(0);
+  useInboxChanges(change => {
+    if (change.kind !== "arrival") setRevision(value => value + 1);
+    setView(view => {
+      if (change.kind === "arrival") {
+        const { row } = change;
+        if (view.notifications.some(item => item.id === row.id)) return view;
+        const item = { ...row, type: "system", actionUrl: row.actionUrl ?? null, isRead: row.isRead ?? false };
+        return { notifications: [item, ...view.notifications], unreadCount: view.unreadCount + Number(!item.isRead) };
+      }
+      const rows = updateInboxRows(view.notifications, change);
+      if (change.kind === "clearRead") return { ...view, notifications: rows };
+      const target = view.notifications.find(item => item.id === change.id);
+      const count = change.id ? view.unreadCount - Number(Boolean(target && !target.isRead)) : 0;
+      return { notifications: rows, unreadCount: Math.max(0, count) };
+    });
+  });
+
   async function markAllRead() {
     setError(null);
     setInfo(null);
     await runBulk("mark-all", async () => {
       await api.patch("/api/notifications", { action: "markAllAsRead" });
-      setView((view) => ({ notifications: view.notifications.map((n) => ({ ...n, isRead: true })), unreadCount: 0 }));
+      publishInboxChange({ kind: "read" });
     }, { fallback: t("notificationsPage.error.markAllFailed"), onError: setError });
   }
 
@@ -189,15 +208,7 @@ function useNotificationFeed({ initialNotifications, initialUnreadCount, initial
     setError(null);
     try {
       await api.patch("/api/notifications", { action: "markAsRead", notificationId: id });
-      // Counted only if it is still listed and unread now (a concurrent
-      // mark-all or delete may have accounted for it already).
-      setView((view) => {
-        const target = view.notifications.find((n) => n.id === id);
-        return {
-          notifications: view.notifications.map((n) => (n.id === id ? { ...n, isRead: true } : n)),
-          unreadCount: target && !target.isRead ? Math.max(0, view.unreadCount - 1) : view.unreadCount,
-        };
-      });
+      publishInboxChange({ kind: "read", id });
     } catch (err) {
       setError(getErrorMessage(err, t("notificationsPage.error.markOneFailed")));
     }
@@ -217,7 +228,8 @@ function useNotificationFeed({ initialNotifications, initialUnreadCount, initial
         unreadCount: Math.max(0, view.unreadCount - 1),
       };
     });
-    void api.patch("/api/notifications", { action: "markAsRead", notificationId: id }, { keepalive: true }).catch(() => undefined);
+    void api.patch("/api/notifications", { action: "markAsRead", notificationId: id }, { keepalive: true })
+      .then(() => publishInboxChange({ kind: "read", id })).catch(() => undefined);
   }, []);
 
   async function deleteOne() {
@@ -225,13 +237,7 @@ function useNotificationFeed({ initialNotifications, initialUnreadCount, initial
     const { id } = pendingDelete;
     setError(null);
     await api.delete(`/api/notifications?id=${encodeURIComponent(id)}`);
-    setView((view) => {
-      const deleted = view.notifications.find((n) => n.id === id);
-      return {
-        notifications: view.notifications.filter((n) => n.id !== id),
-        unreadCount: deleted && !deleted.isRead ? Math.max(0, view.unreadCount - 1) : view.unreadCount,
-      };
-    });
+    publishInboxChange({ kind: "delete", id, unread: !pendingDelete.isRead });
     setPendingDelete(null);
   }
 
@@ -242,7 +248,7 @@ function useNotificationFeed({ initialNotifications, initialUnreadCount, initial
     // A refusal is said on the page; the dialog closes either way.
     await runBulk("clear-read", async () => {
       const result = await api.patch<{ deleted?: number }>("/api/notifications", { action: "deleteRead" });
-      setView((view) => ({ ...view, notifications: view.notifications.filter((n) => !n.isRead) }));
+      publishInboxChange({ kind: "clearRead" });
       setInfo(t("notificationsPage.clearRead.done", { count: result?.deleted ?? 0 }));
       setConfirmClearRead(false);
     }, {
@@ -259,7 +265,7 @@ function useNotificationFeed({ initialNotifications, initialUnreadCount, initial
   const query = next && new URLSearchParams({ limit: "50", cursorCreatedAt: next.createdAt, cursorId: next.id });
   const { loading: loadingMore } = useApiResource({
     // Bulk writes also affect unloaded rows. Cancel the old read and resume from the same cursor afterwards.
-    key: bulkBusy ? null : query?.toString() ?? null,
+    key: !bulkBusy && query ? JSON.stringify([revision, query.toString()]) : null,
     fetcher: (signal) => api.get<{ notifications: NotificationItem[]; hasMore: boolean }>(`/api/notifications?${query}`, { signal }),
     onSuccess: (data) => {
       setRequested(undefined);
