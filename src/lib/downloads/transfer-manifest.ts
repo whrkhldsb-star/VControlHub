@@ -34,6 +34,7 @@ export const downloadHistoryRemovable: Prisma.DownloadTaskWhereInput = {
 };
 
 export const RELAY_PAUSE_MS = 24 * 3600_000;
+export const RELAY_INACTIVITY_MS = 2 * 3600_000;
 /** When a paused relay is given up: every pause records it (`relayPauseReceipt`). */
 export function relayPausedUntil(receipt: unknown): number | undefined {
   return isRecord(receipt) && typeof receipt.pausedUntil === "number" ? receipt.pausedUntil : undefined;
@@ -50,16 +51,20 @@ export function relayMetadataGid(value: unknown): string | undefined {
   return z.string().regex(/^[a-f0-9]{16}$/i).parse(value.metadataGid);
 }
 
-export function relayState(value: unknown): { phase?: string; deadline?: number; metadataGid?: string } {
+export function relayState(value: unknown): { phase?: string; deadline?: number; metadataGid?: string; receivedBytes?: string } {
   if (!value || typeof value !== "object") return {};
   const metadataGid = relayMetadataGid(value);
   return { ...(metadataGid ? { metadataGid } : {}),
+    ...("receivedBytes" in value && typeof value.receivedBytes === "string" && /^\d+$/.test(value.receivedBytes)
+      ? { receivedBytes: value.receivedBytes } : {}),
     ...("phase" in value && typeof value.phase === "string" ? { phase: value.phase } : {}),
     ...("deadline" in value && typeof value.deadline === "number" ? { deadline: value.deadline } : {}) };
 }
 
 export function relayPauseReceipt(value: unknown, pausedUntil: number) {
-  return { ...relayState(value), pausedUntil };
+  const state = relayState(value);
+  if (state.phase === "metadataWait" || state.phase === "resumePending") state.phase = "dispatched";
+  return { ...state, pausedUntil };
 }
 
 export function parseTransferManifest(value: unknown): TransferManifest | null {

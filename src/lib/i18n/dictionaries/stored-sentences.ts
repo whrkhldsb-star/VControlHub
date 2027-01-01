@@ -2,6 +2,8 @@
 export const zh: Record<string, string> = {
   "backend.stored.media.indexing": "正在索引媒体文件",
   "backend.stored.media.scanning": "正在扫描媒体库",
+  "backend.stored.downloadMetadata": "正在获取磁链元数据，已连接 {peers} 个对等端",
+  "backend.stored.downloadWaiting": "等待下载引擎调度",
   "backend.stored.downloadActive": "{pct}% · {speed} · {completed}/{total}{filename}",
   "backend.stored.downloadDone": "已完成 · {total}{filename}",
   "backend.stored.downloadError": "下载失败 · {completed}/{total}",
@@ -203,6 +205,8 @@ export const zh: Record<string, string> = {
 export const en: Record<string, string> = {
   "backend.stored.media.indexing": "Indexing media files",
   "backend.stored.media.scanning": "Scanning the media library",
+  "backend.stored.downloadMetadata": "Fetching magnet metadata · Connected peers: {peers}",
+  "backend.stored.downloadWaiting": "Waiting for a download slot",
   "backend.stored.downloadActive": "{pct}% · {speed} · {completed}/{total}{filename}",
   "backend.stored.downloadDone": "Completed · {total}{filename}",
   "backend.stored.downloadError": "Failed · {completed}/{total}",

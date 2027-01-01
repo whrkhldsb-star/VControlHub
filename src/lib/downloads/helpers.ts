@@ -107,8 +107,25 @@ export function mapAria2RelayStatus(s: string): "RUNNING" | "FAILED" | "PENDING"
 /** aria2 reports byte counters as decimal strings; an absent or zero counter reads "0 B". */
 const ARIA2_COUNTER = { zero: "0 B", fallback: "0 B" };
 
+/** aria2 gives a magnet a single virtual file until it has a torrent info dictionary. */
+export function isMagnetMetadata(st: Aria2Status): boolean {
+  if (st.following) return false;
+  const name = st.bittorrent?.info?.name;
+  if (name) return name.startsWith("[METADATA]");
+  const file = st.files?.[0];
+  return !!file?.path && st.files.length === 1 && !file.uris?.length && path.basename(file.path).startsWith("[METADATA]");
+}
+
 /** Build a progress string from aria2 status */
 export function buildProgressText(st: Aria2Status): string {
+  const metadata = isMagnetMetadata(st);
+  if (metadata && st.status === "active") {
+    const peers = /^\d+$/.test(st.connections) ? st.connections : "0";
+    return encodeStructuredMessage({ code: "backend.stored.downloadMetadata", params: { peers } });
+  }
+  if (metadata && st.status === "waiting") {
+    return encodeStructuredMessage({ code: "backend.stored.downloadWaiting" });
+  }
   const pct = computeProgress(st.completedLength, st.totalLength);
   const speed = formatBytesPerSecond(st.downloadSpeed, ARIA2_COUNTER);
   const completed = formatBytes(st.completedLength, ARIA2_COUNTER);
@@ -116,7 +133,7 @@ export function buildProgressText(st: Aria2Status): string {
   const name =
     st.bittorrent?.info?.name ||
     (st.files?.[0]?.path ? path.basename(st.files[0].path) : "");
-  const filename = name ? ` · ${name}` : "";
+  const filename = name && !metadata ? ` · ${name}` : "";
   if (st.status === "active") {
     return encodeStructuredMessage({ code: "backend.stored.downloadActive", params: { pct, speed, completed, total, filename } });
   }

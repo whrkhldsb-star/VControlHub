@@ -62,6 +62,7 @@ vi.mock("@/lib/db", () => ({
   prisma: {
     $queryRaw: vi.fn(),
     $transaction(work: (tx: unknown) => unknown) { return work(this); },
+    job: { updateMany: vi.fn(async () => ({ count: 1 })) },
     fileEntry: { findFirst: vi.fn(async () => null) },
     downloadTask: {
       findUnique: prismaDownloadTaskFindUniqueMock,
@@ -343,30 +344,16 @@ describe("download execution durable job worker", () => {
       }));
     });
 
-    it("dispatches an aria2 relay job via executeAria2RelayDownload", async () => {
-      claimNextJobMock.mockResolvedValueOnce(
-        makeJob({
-          payload: {
-            mode: "aria2_relay",
-            taskId: "task-2",
-            userId: "u-2",
-            requestedAt: new Date().toISOString(),
-          } as Prisma.JsonValue,
-        }),
-      );
+    it.each(["completed", "deferred"])("settles a %s aria2 relay under its existing job lease", async outcome => {
+      const payload = { mode: "aria2_relay", taskId: "task-2", userId: "u-2", requestedAt: new Date().toISOString() };
+      claimNextJobMock.mockResolvedValueOnce(makeJob({ payload }));
       prismaDownloadTaskFindUniqueMock.mockResolvedValueOnce({
-        ...makeTaskRow(),
-        id: "task-2",
-        url: "magnet:?xt=urn:btih:abcdef",
-        relayMode: true,
-        maxSpeedKb: 1024,
-        fileName: null,
+        ...makeTaskRow(), id: payload.taskId, url: "magnet:?xt=urn:btih:abcdef", relayMode: true, maxSpeedKb: 1024, fileName: null,
       });
-      executeAria2RelayDownloadMock.mockResolvedValueOnce(undefined);
+      const deferUntil = new Date(Date.now() + 30_000);
+      if (outcome === "deferred") executeAria2RelayDownloadMock.mockResolvedValueOnce({ deferUntil });
 
-      const result = await runDownloadExecutionJobWorkerOnce();
-
-      expect(result).toBe(true);
+      expect(await runDownloadExecutionJobWorkerOnce()).toBe(true);
       expect(executeAria2RelayDownloadMock).toHaveBeenCalledWith({
         taskId: "task-2",
         server: expect.objectContaining({ host: "203.0.113.10", origin: "CUSTOMER" }),
@@ -379,6 +366,15 @@ describe("download execution durable job worker", () => {
         limits: LIMITS, stagedHttp: false, claim: expect.objectContaining({ id: "job-dl-1", attempts: expect.any(Number) }),
       });
       expect(executeDirectDownloadMock).not.toHaveBeenCalled();
+      if (outcome === "deferred") {
+        expect(prisma.job.updateMany).toHaveBeenCalledWith({
+          where: expect.objectContaining({ id: "job-dl-1", status: "RUNNING", attempts: 1 }),
+          data: expect.objectContaining({ status: "PENDING", availableAt: deferUntil, attempts: 0, workerId: null }),
+        });
+        expect(completeJobMock).not.toHaveBeenCalled();
+        expect(failJobMock).not.toHaveBeenCalled();
+        return;
+      }
       expect(completeJobMock).toHaveBeenCalledWith(
         "job-dl-1",
         expect.stringContaining(":download-execution:"),

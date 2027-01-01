@@ -23,8 +23,10 @@ import { requireJobForEvents } from "../event-access";
 import { cancelJobInTx, enqueueJob } from "../service";
 import { assertDisposableTestDatabase } from "@/test/assert-test-db";
 
+const readRelay = vi.hoisted(() => vi.fn(async () => ({ status: "paused" })));
 vi.mock("@/lib/aria2/service", async original => ({
   ...await original<typeof import("@/lib/aria2/service")>(),
+  tellStatus: readRelay,
   unpauseDownload: vi.fn(async () => undefined),
 }));
 vi.mock("@/lib/ssh/client", async original => ({
@@ -164,6 +166,8 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("current job
     expect(await resume()).toEqual({ success: true });
     const resumed = await prisma.downloadTask.findUniqueOrThrow({ where: { id: task.id } });
     expect(resumed.status).toBe("RUNNING");
+    expect(resumed.transferManifest).toMatchObject({ phase: "resumePending" });
+    expect(unpauseDownload).not.toHaveBeenCalled();
     expect(resumed.jobId).toBeTruthy();
     expect(resumed.jobId).not.toBe(old.id);
     expect(await resume()).toEqual({ success: true });
@@ -172,17 +176,32 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("current job
     expect(await findRunnableDownloadJob(prisma, resumed)).toEqual({ id: resumed.jobId });
   });
 
+  it("makes a deferred relay eligible without restarting aria2 ahead of worker admission", async () => {
+    const task = await prisma.downloadTask.create({ data: { ...download, relayMode: true, aria2Gid: "0000000000000002",
+      transferManifest: { phase: "dispatched", receivedBytes: "90", pausedUntil: Date.now() + 60_000 } } });
+    const job = await enqueueDownloadExecutionJob({ taskId: task.id, mode: "aria2_relay", userId: id, teamId: id });
+    await prisma.job.update({ where: { id: job.id }, data: { availableAt: new Date(Date.now() + 30_000) } });
+    expect(await controlDownloadTask(session, { action: "resume", taskId: task.id }, "en")).toEqual({ success: true });
+    const eligible = await prisma.job.findUniqueOrThrow({ where: { id: job.id } });
+    expect(eligible).toMatchObject({ status: "PENDING", attempts: 0 });
+    expect(eligible.availableAt.getTime()).toBeLessThanOrEqual(Date.now());
+    expect(await prisma.downloadTask.findUniqueOrThrow({ where: { id: task.id } })).toMatchObject({
+      status: "RUNNING", jobId: job.id, transferManifest: { phase: "resumePending", receivedBytes: "90" },
+    });
+    expect(unpauseDownload).not.toHaveBeenCalled();
+  });
+
   it.each(["replacement", "receipt"])("rejects a relay resume whose %s changed meanwhile", async change => {
     const task = await prisma.downloadTask.create({ data: { ...download, relayMode: true, aria2Gid: "0000000000000003",
       transferManifest: { pausedUntil: Date.now() + 60_000 } } });
     const data = { ...owner, type: "download.execute", title: id, payload: { taskId: task.id } };
     const job = await prisma.job.create({ data });
     await prisma.downloadTask.update({ where: { id: task.id }, data: { jobId: job.id } });
-    vi.mocked(unpauseDownload).mockImplementationOnce(async gid => {
+    readRelay.mockImplementationOnce(async () => {
       const next = change === "replacement" ? await prisma.job.create({ data }) : job;
       await prisma.downloadTask.update({ where: { id: task.id }, data: { jobId: next.id,
         ...(change === "receipt" && { transferManifest: { pausedUntil: Date.now() + 120_000 } }) } });
-      return gid;
+      return { status: "paused" };
     });
     await expect(controlDownloadTask(session, { action: "resume", taskId: task.id }, "en")).rejects.toMatchObject({ code: "CONFLICT", status: 409 });
     expect(await prisma.downloadTask.findUnique({ where: { id: task.id } })).toMatchObject({ status: "PENDING" });

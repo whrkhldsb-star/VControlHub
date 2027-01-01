@@ -16,7 +16,7 @@ vi.mock("@/lib/i18n/translations", async original => ({
   ...await original<typeof import("@/lib/i18n/translations")>(), getServerLocale: async () => "en",
 }));
 vi.mock("@/lib/aria2/service", async original => ({
-  ...await original<typeof import("@/lib/aria2/service")>(), unpauseDownload: async () => "gid",
+  ...await original<typeof import("@/lib/aria2/service")>(), tellStatus: async () => ({ status: "paused" }),
 }));
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("queued bearer downloads", () => {

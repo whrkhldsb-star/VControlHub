@@ -291,11 +291,12 @@ async function handleClaimedJob({ job, claim, signal, reportProgress }: JobConte
 
     await reportProgress(encodeStructuredMessage({ code: "backend.stored.downloadRun", params: { transfer, id: taskId } }));
     if (payload.mode === "aria2_relay" || stagedHttp) {
-      await executeAria2RelayDownload({
+      const deferred = await executeAria2RelayDownload({
         taskId: payload.taskId, server: serverForExec, urls: [task.url], targetPath: task.targetPath, fileName: task.fileName,
         maxSpeedKb: task.maxSpeedKb, userId: payload.userId ?? task.createdBy ?? undefined, signal, limits, stagedHttp,
         claim: { ...claim, ...downloadAuthority(payload) },
       });
+      if (deferred) return deferred;
     } else {
       await executeDirectDownload({
         taskId: payload.taskId, server: serverForExec, url: task.url, targetPath: task.targetPath, fileName: task.fileName,

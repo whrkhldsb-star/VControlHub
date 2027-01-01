@@ -13,8 +13,9 @@ import { directEndpointIdentity, directEndpointSelect } from "./direct-identity"
 import { resolveDownloadView, downloadDriveSelect } from "./destination";
 import { publicDownloadFields, publicDownloadText, storedByteCount } from "./dto";
 import { toJsonDto } from "@/lib/format/bigint-json";
-import { buildProgressText, deriveDownloadFileNameFromUrl } from "./helpers";
+import { deriveDownloadFileNameFromUrl } from "./helpers";
 import { relayContentStatus } from "./relay-status";
+import { liveRelayProgress } from "./relay-scheduling";
 import { taskCompletedFileRelativePath, taskDownloadAccess, taskTargetRelativePath } from "./route-helpers";
 import { downloadPermissions, evaluateDownloadTargetsReadable } from "./visibility";
 import { getDownloadTargetRelativePath } from "./target-path";
@@ -221,7 +222,7 @@ export async function listDownloadTasks(session: SessionPayload, filters: Downlo
         updates.push(
           relayContentStatus(gid).then(({ status: a }) => {
             const terminalUpdate: Aria2LiveFields = {
-              progress: a.status === "complete" ? encodeStructuredMessage({ code: "apiDownloads.transferPending" }) : buildProgressText(a),
+              progress: liveRelayProgress(task, a),
               completedBytes: storedByteCount(a.completedLength),
               totalBytes: storedByteCount(a.totalLength),
               downloadSpeed: storedByteCount(a.downloadSpeed),

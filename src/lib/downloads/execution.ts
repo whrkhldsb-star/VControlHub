@@ -12,6 +12,7 @@ import { relayContentStatus } from "./relay-status";
 import { receiveAgentHttpDownload } from "./agent-relay";
 import { prisma } from "@/lib/db";
 import { logError } from "@/lib/logging";
+import { isRecord } from "@/lib/type-guards";
 import {
   Aria2GidNotFoundError,
   ensureAria2Daemon, addUri, changeOption, tellStatus, removeDownload,
@@ -25,7 +26,7 @@ import type { StorageWriteCapacity } from "@/lib/storage";
 import { relayTempDir } from "@/lib/runtime/platform-paths";
 import { randomBytes } from "node:crypto";
 import {
-  relayState, relayMetadataGid, relayPausedUntil,
+  RELAY_INACTIVITY_MS, relayState, relayMetadataGid, relayPausedUntil, relayPauseOver,
   hashTransferFile, parseTransferManifest, type TransferManifest,
 } from "./transfer-manifest";
 import { pinHttpSourceForAria2, resolveDownloadRedirects } from "@/lib/downloads/redirect-chain";
@@ -35,6 +36,7 @@ import {
   publishSftpDownloadFile, publishRelayFiles, cleanupTemp,
 } from "./relay-publication";
 import { notifyRelayResult, pollRelayUntilComplete, type RelayRun } from "./relay-poll";
+import { relayDeferred } from "./relay-scheduling";
 
 export type { DownloadServer } from "./execution-context";
 export { executeDirectDownload } from "./direct-execution";
@@ -98,7 +100,7 @@ async function startRelayDownload(run: RelayRun, reservedGid: string, reservatio
   catch { throw new RelayLaunchUnconfirmed(); }
   run.ownedGid = run.gid;
   if (run.gid !== reservedGid) throw new Error("Aria2 did not honor the reserved gid");
-  return recordRelayLaunch(run, reservedGid, reservation.deadline ?? Date.now() + 7200_000);
+  return recordRelayLaunch(run, reservedGid, reservation.deadline ?? Date.now() + RELAY_INACTIVITY_MS);
 }
 
 /**
@@ -114,6 +116,7 @@ async function recordRelayLaunch(run: RelayRun, reservedGid: string, deadline: n
    SELECT status, "transferManifest" FROM download_tasks
    WHERE id = ${run.taskId} AND "aria2Gid" = ${reservedGid} AND status IN ('RUNNING', 'PENDING') FOR UPDATE`;
     if (!row) return false;
+    if (relayState(row.transferManifest).phase === "resumePending") return true;
     const launched = { phase: "dispatched", deadline };
     await tx.downloadTask.update({ where: { id: run.taskId }, data: row.status === "PENDING"
         ? { transferManifest: { ...relayState(row.transferManifest), ...launched, pausedUntil: relayPausedUntil(row.transferManifest) } }
@@ -130,7 +133,7 @@ type RelayTaskRow = { status: string; aria2Gid: string | null; transferManifest:
  * and never wipe the shared tempDir a live sibling worker may be writing to.
  * Returns false when there is nothing left to poll.
  */
-async function resumeRelayDownload(run: RelayRun, current: RelayTaskRow): Promise<boolean> {
+async function resumeRelayDownload(run: RelayRun, current: RelayTaskRow): Promise<boolean | ReturnType<typeof relayDeferred>> {
   const { taskId, urls } = run;
   if (current?.status === "RUNNING") run.preparedManifest = parseTransferManifest(current.transferManifest);
   if (run.preparedManifest) {
@@ -150,11 +153,19 @@ async function resumeRelayDownload(run: RelayRun, current: RelayTaskRow): Promis
   }
   run.gid = current.aria2Gid;
   run.metadataGid = relayMetadataGid(current.transferManifest);
+  if (current.status === "PENDING") return true;
   await ensureAria2Daemon();
   if (urls.some(isMagnetLink)) {
     const content = await relayContentStatus(run.gid);
     if (["active", "waiting", "paused"].includes(content.status.status)) {
-      run.trackerEgress = await prepareTrackerEgress(urls);
+      try {
+        run.trackerEgress = await prepareTrackerEgress(urls, undefined, content.gid);
+      } catch (error) {
+        // A retiring owner may still be closing the callback that this GID
+        // announces to. Keep the task and the daemon's original endpoint.
+        if (run.claim && isRecord(error) && (error.code === "EADDRINUSE" || error.code === "EAGAIN")) return relayDeferred();
+        throw error;
+      }
       run.signal?.throwIfAborted();
       await changeOption(content.gid, run.trackerEgress.options);
     }
@@ -174,18 +185,23 @@ async function resumeRelayDownload(run: RelayRun, current: RelayTaskRow): Promis
  * continue it, not start a second aria2 download into the same tempDir.
  * Returns false when there is nothing left to poll.
  */
-async function claimRelayDownload(run: RelayRun): Promise<boolean> {
+async function claimRelayDownload(run: RelayRun) {
   let reservedGid = randomBytes(8).toString("hex");
   run.signal?.throwIfAborted();
   const claimed = await startDownload(run.claim, run.signal, run.maxSpeedKb, {
     where: { id: run.taskId, status: "PENDING", aria2Gid: null },
-    data: { status: "RUNNING", aria2Gid: reservedGid, transferManifest: { phase: "reserved", deadline: Date.now() + 7200_000 }, progress: encodeStructuredMessage({ code: "backend.downloads.progress.relayStarting" }) },
+    data: { status: "RUNNING", aria2Gid: reservedGid, transferManifest: { phase: "reserved", deadline: Date.now() + RELAY_INACTIVITY_MS }, progress: encodeStructuredMessage({ code: "backend.downloads.progress.relayStarting" }) },
   });
 
   run.maxSpeedKb = claimed.maxSpeedKb;
   const current = claimed.count ? null : await prisma.downloadTask.findUnique({
     where: { id: run.taskId }, select: { status: true, aria2Gid: true, transferManifest: true },
   });
+  // Finish a reclaimed pause before entering the poll loop. A resume racing
+  // this decision must come through a fresh claim and rebuild its callbacks.
+  if (run.claim && current?.status === "PENDING" && current.aria2Gid && !relayPauseOver(current.transferManifest)) {
+    return relayDeferred();
+  }
   const reservation = relayState(current?.transferManifest);
   let start = claimed.count > 0;
   if (!start && current?.status === "RUNNING" && current.aria2Gid && reservation.phase === "reserved") {
@@ -300,9 +316,12 @@ export async function executeAria2RelayDownload(input: {
     preparedManifest: null,
   };
   try {
-    if (!(await claimRelayDownload(run))) return;
+    const claimed = await claimRelayDownload(run);
+    if (!claimed) return;
+    if (claimed !== true) return claimed;
     const completion = await pollRelayUntilComplete(run);
     if (!completion) return;
+    if ("deferUntil" in completion) return completion;
     await publishCompletedRelay(run, completion.torrentFiles);
   } catch (error) {
     if (error instanceof DownloadBandwidthBusy) throw error;

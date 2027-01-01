@@ -1,26 +1,27 @@
 /**
  * The polling half of an aria2 relay download: follows the aria2 job every five
  * seconds until it completes, fails, is cancelled or paused for too long, or
- * the two-hour budget runs out. `executeAria2RelayDownload` (./execution)
+ * its inactivity budget runs out. `executeAria2RelayDownload` (./execution)
  * dispatches the job before and publishes the files after.
  */
 import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import path from "path";
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { logError } from "@/lib/logging";
 import { notifyDownloadResult } from "@/lib/notification/service";
 import { removeDownload } from "@/lib/aria2/service";
-import { buildProgressText, isMagnetLink } from "@/lib/downloads/helpers";
+import { buildProgressText, isMagnetLink, isMagnetMetadata } from "@/lib/downloads/helpers";
 import { downloadSourceLabel } from "@/lib/text/download-source";
 import type { StorageWriteCapacity } from "@/lib/storage";
 import type { DownloadClaim } from "./claim";
 import { notifyLogger, type DownloadServer } from "./execution-context";
 import { relayCapacityProblem, cleanupTemp } from "./relay-publication";
 import { relayContentStatus } from "./relay-status";
+import { relayDeferred, waitingForTurn, wakeRelay, yieldMetadataSlot } from "./relay-scheduling";
 import type { prepareTrackerEgress } from "./tracker-egress";
-import { relayMetadataGid, relayPauseOver, relayState, type TransferManifest } from "./transfer-manifest";
+import { RELAY_INACTIVITY_MS, relayMetadataGid, relayPauseOver, relayState, type TransferManifest } from "./transfer-manifest";
 
 /** One relay execution: its inputs and the aria2 identity it follows while it runs. */
 export type RelayRun = {
@@ -56,7 +57,7 @@ export type RelayRun = {
 export type RelayCompletion = { torrentFiles?: Map<string, string> };
 
 const POLL_INTERVAL_MS = 5000;
-const MAX_WAIT_SECONDS = 7200;
+const METADATA_TURN_MS = 120_000;
 
 export function notifyRelayResult(run: RelayRun, status: "completed" | "failed", reason?: Parameters<typeof notifyDownloadResult>[3]) {
   if (!run.userId) return;
@@ -69,11 +70,24 @@ async function removeRelayGid(gid: string) {
   try { await removeDownload(gid, true); } catch { /* terminal cleanup retries */ }
 }
 
-type PollStep = "next" | "stop" | RelayCompletion;
+type RelayDeferral = ReturnType<typeof relayDeferred>;
+type PollStep = "next" | "stop" | RelayCompletion | RelayDeferral;
+
+async function expireRelay(run: RelayRun, updatedAt: Date): Promise<PollStep> {
+  const failed = await run.update({
+    where: { id: run.taskId, status: "RUNNING", aria2Gid: run.gid, updatedAt },
+    data: { status: "FAILED", errorMessage: encodeStructuredMessage({ code: "apiCopy.download.timed.out.2.hour.limit.1edecc2e" }) },
+  });
+  if (!failed.count) return "next";
+  await removeRelayGid(run.gid);
+  notifyRelayResult(run, "failed", { key: "notification.reason.downloadTimedOut" });
+  await cleanupTemp(run.tempDir);
+  return "stop";
+}
 
 /** Paused by the user (the row went back to PENDING): give up on a task left paused too long. */
-async function checkPausedRelay(run: RelayRun, current: { transferManifest: unknown; updatedAt: Date }): Promise<"next" | "stop"> {
-  if (!relayPauseOver(current.transferManifest)) return "next";
+async function checkPausedRelay(run: RelayRun, current: { transferManifest: unknown; updatedAt: Date }): Promise<PollStep> {
+  if (!relayPauseOver(current.transferManifest)) return run.claim ? relayDeferred() : "next";
   const expired = await run.update({ where: { id: run.taskId, status: "PENDING", updatedAt: current.updatedAt }, data: { status: "FAILED", errorMessage: encodeStructuredMessage({ code: "backend.downloads.relayPausedTooLong" }) } });
   if (!expired.count) return "next";
   await removeRelayGid(run.gid);
@@ -93,12 +107,32 @@ function completedTorrentFiles(st: Awaited<ReturnType<typeof relayContentStatus>
   return torrentFiles;
 }
 
-async function pollRelayOnce(run: RelayRun, budget: { elapsed: number }): Promise<PollStep> {
+// UI refreshes also write completedBytes and updatedAt. Keep the worker's
+// high-water mark with its deadline so neither a refresh nor a reclaim buys
+// another two hours. Older rows have only the last sampled counter.
+function progressReceipt(current: { transferManifest: unknown; completedBytes: string | null; updatedAt: Date }, bytes: string, metadata: boolean) {
+  const state = relayState(current.transferManifest);
+  // A successful poll also confirms an older launch without a receipt.
+  if (!state.phase || state.phase === "reserved") state.phase = "dispatched";
+  const now = Date.now();
+  if (metadata) return { ...state, deadline: state.deadline ?? now + RELAY_INACTIVITY_MS };
+  const previous = state.receivedBytes ?? (current.completedBytes && /^\d+$/.test(current.completedBytes) ? current.completedBytes : "0");
+  const advanced = /^\d+$/.test(bytes) && BigInt(bytes) > BigInt(previous);
+  let deadline = state.deadline ?? now + RELAY_INACTIVITY_MS;
+  if (advanced) deadline = now + RELAY_INACTIVITY_MS;
+  else if (state.receivedBytes === undefined && BigInt(previous) > BigInt(0)) {
+    // A legacy deadline was measured from launch, even for a progressing payload.
+    deadline = Math.max(deadline, current.updatedAt.getTime() + RELAY_INACTIVITY_MS);
+  }
+  return { ...state, receivedBytes: advanced ? bytes : previous, deadline };
+}
+
+async function pollRelayOnce(run: RelayRun, turn: { nextYieldAt: number }): Promise<PollStep> {
   const { taskId } = run;
   // Stop if cancelled/terminal while polling.
   const current = await prisma.downloadTask.findUnique({
     where: { id: taskId },
-    select: { status: true, aria2Gid: true, transferManifest: true, updatedAt: true },
+    select: { status: true, aria2Gid: true, transferManifest: true, updatedAt: true, completedBytes: true },
   });
   if (!current || current.status === "CANCELLED" || current.status === "FAILED" || current.status === "COMPLETED") {
     return "stop";
@@ -106,10 +140,7 @@ async function pollRelayOnce(run: RelayRun, budget: { elapsed: number }): Promis
 
   // Paused by the user (the row goes back to PENDING): the download is stopped in aria2, the wait does not
   // count against the two-hour budget, and a task left paused for a day is given up.
-  if (current.status === "PENDING") {
-    budget.elapsed -= 5;
-    return checkPausedRelay(run, current);
-  }
+  if (current.status === "PENDING") return checkPausedRelay(run, current);
   // Pause can persist the content GID before this polling worker observes metadata completion.
   if (current.aria2Gid && current.aria2Gid !== run.gid && relayMetadataGid(current.transferManifest) === run.gid) {
     run.metadataGid = run.gid;
@@ -119,34 +150,61 @@ async function pollRelayOnce(run: RelayRun, budget: { elapsed: number }): Promis
 
   const { gid: contentGid, status: st } = await relayContentStatus(run.gid);
   if (run.gid !== contentGid) {
+    const receipt = {
+      ...(waitingForTurn(current.transferManifest) ? relayState(current.transferManifest) : { phase: "dispatched" }),
+      metadataGid: run.metadataGid ?? run.gid, receivedBytes: "0", deadline: Date.now() + RELAY_INACTIVITY_MS,
+    };
     const advanced = await run.update({
-      where: { id: taskId, aria2Gid: run.gid, status: "RUNNING" },
-      data: { aria2Gid: contentGid, transferManifest: { ...relayState(current.transferManifest), metadataGid: run.metadataGid ?? run.gid, phase: "dispatched" } },
+      where: { id: taskId, aria2Gid: run.gid, status: "RUNNING", transferManifest: { equals: current.transferManifest ?? Prisma.DbNull } },
+      data: { aria2Gid: contentGid, transferManifest: receipt },
     });
     if (!advanced.count) return "next";
     run.metadataGid ??= run.gid;
     run.gid = contentGid;
+    current.transferManifest = receipt;
     if (run.ownedGid) run.ownedGid = run.gid;
   }
-  const progress = buildProgressText(st);
-  await run.update({
-    where: { id: taskId, status: "RUNNING" },
-    data: { progress, completedBytes: st.completedLength, totalBytes: st.totalLength, downloadSpeed: st.downloadSpeed },
-  });
+  const active = !["complete", "error", "removed"].includes(st.status);
+  const snapshot = {
+    id: taskId, status: "RUNNING" as const, aria2Gid: run.gid,
+    transferManifest: { equals: current.transferManifest ?? Prisma.DbNull },
+  };
 
   // A torrent announces its size early. Hold it to the creator's limits and to the disk it is written to now,
   // not after hours of downloading (the limits used to be checked only once everything had arrived).
-  if (st.status !== "complete" && st.status !== "error" && st.status !== "removed" && Number(st.totalLength) > 0) {
+  if (active && Number(st.totalLength) > 0) {
     const problem = await relayCapacityProblem(Number(st.totalLength), Number(st.completedLength) || 0, run.limits, run.tempDir, st.files);
     if (problem) {
-      const failed = await run.update({ where: { id: taskId, status: { in: ["PENDING", "RUNNING"] } }, data: { status: "FAILED", errorMessage: problem } });
-      if (!failed.count) return "stop";
+      const failed = await run.update({ where: snapshot, data: { status: "FAILED", errorMessage: problem } });
+      if (!failed.count) return "next";
       await removeRelayGid(run.gid);
       notifyRelayResult(run, "failed", problem);
       await cleanupTemp(run.tempDir);
       return "stop";
     }
   }
+
+  const metadata = !run.metadataGid && run.urls.some(isMagnetLink) && isMagnetMetadata(st);
+  const receipt = progressReceipt(current, st.completedLength, metadata);
+  if (active) {
+    if (receipt.phase !== "resumePending" && receipt.deadline <= Date.now()) return expireRelay(run, current.updatedAt);
+    if (waitingForTurn(current.transferManifest)) {
+      await wakeRelay(run, current.transferManifest, st);
+      return "next";
+    }
+    if (metadata && Date.now() >= turn.nextYieldAt) {
+      turn.nextYieldAt = Date.now() + METADATA_TURN_MS;
+      if (await yieldMetadataSlot(run, st, current.transferManifest)) return relayDeferred();
+    }
+  }
+  const recorded = await run.update({
+    where: snapshot,
+    data: {
+      progress: buildProgressText(st), completedBytes: st.completedLength, totalBytes: st.totalLength,
+      downloadSpeed: st.downloadSpeed, ...(active && { transferManifest: receipt }),
+    },
+  });
+  if (!recorded.count) return "next";
 
   if (st.status === "complete") {
     return { torrentFiles: run.urls.some(isMagnetLink) ? completedTorrentFiles(st) : undefined };
@@ -186,13 +244,10 @@ async function failUnverifiedRelay(run: RelayRun, err: unknown) {
  * Poll until aria2 reports the download complete. Returns what to publish, or
  * null when the task ended here (failed, cancelled, timed out or lease lost).
  */
-export async function pollRelayUntilComplete(run: RelayRun): Promise<RelayCompletion | null> {
-  const budget = { elapsed: 0 };
-  // Seconds the user has kept the task paused are not part of the two-hour budget, but not for ever either
-  // (a paused task holds one of the worker's places).
-  while (budget.elapsed < MAX_WAIT_SECONDS) {
+export async function pollRelayUntilComplete(run: RelayRun): Promise<RelayCompletion | RelayDeferral | null> {
+  const turn = { nextYieldAt: Date.now() + METADATA_TURN_MS };
+  for (;;) {
     await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS));
-    budget.elapsed += 5;
 
     // Lease lost mid-transfer: stop polling and return WITHOUT marking the row
     // terminal, leaving the aria2 download running. A reclaiming worker resumes
@@ -205,7 +260,7 @@ export async function pollRelayUntilComplete(run: RelayRun): Promise<RelayComple
 
     let step: PollStep;
     try {
-      step = await pollRelayOnce(run, budget);
+      step = await pollRelayOnce(run, turn);
     } catch (err) {
       await failUnverifiedRelay(run, err);
       return null;
@@ -213,11 +268,4 @@ export async function pollRelayUntilComplete(run: RelayRun): Promise<RelayComple
     if (step === "stop") return null;
     if (step !== "next") return step;
   }
-
-  const failed = await run.update({ where: { id: run.taskId, status: { in: ["PENDING", "RUNNING"] } }, data: { status: "FAILED", errorMessage: encodeStructuredMessage({ code: "apiCopy.download.timed.out.2.hour.limit.1edecc2e" }) } });
-  if (!failed.count) return null;
-  await removeRelayGid(run.gid);
-  notifyRelayResult(run, "failed", { key: "notification.reason.downloadTimedOut" });
-  await cleanupTemp(run.tempDir);
-  return null;
 }

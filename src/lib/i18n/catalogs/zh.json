@@ -5157,7 +5157,7 @@
   "notification.downloadFailed.message": "下载失败：{url}",
   "notification.downloadFailedWithReason.title": "下载失败",
   "notification.downloadFailedWithReason.message": "下载失败：{url} — {error}",
-  "notification.reason.downloadTimedOut": "下载超时（超过 2 小时）",
+  "notification.reason.downloadTimedOut": "下载超时，已连续 2 小时没有进展",
   "notification.reason.downloadFileMissing": "下载已完成，但找不到文件",
   "notification.taskConsecutiveFailed.title": "定时任务连续失败：{task}",
   "notification.taskConsecutiveFailed.message": "定时任务“{task}”已连续失败 {count} 次。最近一次错误：{error}",

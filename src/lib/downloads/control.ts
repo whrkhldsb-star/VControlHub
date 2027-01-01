@@ -1,7 +1,7 @@
 import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
-import { changeGlobalOption, changeOption, ensureAria2Daemon, pauseDownload, unpauseDownload } from "@/lib/aria2/service";
+import { changeGlobalOption, changeOption, ensureAria2Daemon, pauseDownload } from "@/lib/aria2/service";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { SessionPayload } from "@/lib/auth/session";
 import { isGlobalTeamManager, lockLiveCustomer } from "@/lib/auth/team-scope";
@@ -18,11 +18,12 @@ import { completeDirectDownload } from "./direct-publication";
 import { enqueueDownloadExecutionJob } from "./execution-worker";
 import { downloadAuthority } from "./execution-context";
 import { captureDownloadAttempt, downloadExecutor, findRunnableDownloadJob } from "./job-link";
-import { isMagnetLink, mapAria2RelayStatus, buildProgressText } from "./helpers";
+import { isMagnetLink, mapAria2RelayStatus } from "./helpers";
 import { directProgress, probeDirectDownloadRemote } from "./reconcile";
 import { relayContentStatus } from "./relay-status";
+import { liveRelayProgress, waitingForTurn, withRelayControl } from "./relay-scheduling";
 import { requireDownloadTask, taskDownloadAccess } from "./route-helpers";
-import { RELAY_PAUSE_MS, parseTransferManifest, relayMetadataGid, relayPauseOver, relayState, relayPauseReceipt } from "./transfer-manifest";
+import { RELAY_INACTIVITY_MS, RELAY_PAUSE_MS, parseTransferManifest, relayMetadataGid, relayPausedUntil, relayPauseOver, relayState, relayPauseReceipt } from "./transfer-manifest";
 
 export const patchDownloadSchema = z.object({
   taskId: z.string().optional(),
@@ -55,6 +56,13 @@ async function currentOutcome(taskId: string, locale: Locale, conflict = false) 
 }
 
 export async function controlDownloadTask(session: SessionPayload, body: z.infer<typeof patchDownloadSchema>, locale: Locale) {
+  if (body.taskId && (body.action === "pause" || body.action === "resume")) {
+    return withRelayControl(body.taskId, () => applyDownloadControl(session, body, locale));
+  }
+  return applyDownloadControl(session, body, locale);
+}
+
+async function applyDownloadControl(session: SessionPayload, body: z.infer<typeof patchDownloadSchema>, locale: Locale) {
   const { taskId, action, maxSpeedKb, globalMaxSpeedKb } = body;
 
   // Global speed limit
@@ -119,24 +127,28 @@ export async function controlDownloadTask(session: SessionPayload, body: z.infer
     if (task.status === "PENDING") return currentOutcome(taskId, locale);
     let contentGid = task.aria2Gid;
     try {
-      if (task.url && isMagnetLink(task.url)) contentGid = (await relayContentStatus(task.aria2Gid)).gid;
-      await pauseDownload(contentGid);
+      const live = (task.url && isMagnetLink(task.url)) || waitingForTurn(task.transferManifest)
+        ? await relayContentStatus(task.aria2Gid) : null;
+      contentGid = live?.gid ?? task.aria2Gid;
+      if (live?.status.status !== "paused") await pauseDownload(contentGid);
     } catch (err) {
       logError("[DownloadAPI] Failed to pause aria2 download:", err);
       throw new DownloadOutcomeError("EXTERNAL_SERVICE_ERROR", t("apiDownloads.pauseFailed", locale));
     }
     const pausedUntil = Date.now() + RELAY_PAUSE_MS;
     const pause = (previous: typeof task.transferManifest, previousGid: string) => prisma.downloadTask.updateMany({
-      where: { id: taskId, status: "RUNNING", aria2Gid: previousGid, transferManifest: { equals: previous ?? Prisma.DbNull } },
+      where: { id: taskId, jobId: task.jobId, status: "RUNNING", aria2Gid: previousGid, transferManifest: { equals: previous ?? Prisma.DbNull } },
       data: { status: "PENDING", aria2Gid: contentGid, transferManifest: {
         ...relayPauseReceipt(previous, pausedUntil),
-        ...(contentGid !== task.aria2Gid ? { metadataGid: relayMetadataGid(previous) ?? task.aria2Gid! } : {}),
+        ...(contentGid !== task.aria2Gid ? { metadataGid: relayMetadataGid(previous) ?? task.aria2Gid!, receivedBytes: "0" } : {}),
       }, progress: encodeStructuredMessage({ code: "apiDownloads.paused" }) },
     });
     let changed = await pause(task.transferManifest, task.aria2Gid);
-    if (!changed.count && contentGid !== task.aria2Gid) {
-      const live = await prisma.downloadTask.findUnique({ where: { id: taskId }, select: { status: true, aria2Gid: true, transferManifest: true } });
-      if (live?.status === "RUNNING" && live.aria2Gid === contentGid && relayMetadataGid(live.transferManifest) === task.aria2Gid
+    if (!changed.count) {
+      // A poll may have recorded new bytes or the metadata-to-payload handoff while aria2 answered.
+      const live = await prisma.downloadTask.findUnique({ where: { id: taskId }, select: { jobId: true, status: true, aria2Gid: true, transferManifest: true } });
+      if (live?.jobId === task.jobId && live?.status === "RUNNING" && live.aria2Gid === contentGid
+        && (contentGid === task.aria2Gid || relayMetadataGid(live.transferManifest) === task.aria2Gid)
         && !parseTransferManifest(live.transferManifest)) changed = await pause(live.transferManifest, contentGid);
     }
     if (!changed.count) return currentOutcome(taskId, locale, true);
@@ -144,29 +156,42 @@ export async function controlDownloadTask(session: SessionPayload, body: z.infer
   }
 
   if (action === "resume" && task.aria2Gid) {
+    if (task.status === "RUNNING" && waitingForTurn(task.transferManifest)) return { success: true };
     if (task.status === "PENDING" && relayPauseOver(task.transferManifest)) return currentOutcome(taskId, locale, true);
     const attempt = await captureDownloadAttempt(task);
-    try {
-      await unpauseDownload(task.aria2Gid);
-    } catch (err) {
-      logError("[DownloadAPI] Failed to unpause aria2 download:", err);
-      // A preceding resume may have reached the daemon but lost its DB transaction.
-      const live = await relayContentStatus(task.aria2Gid).catch(() => null);
-      if (!live || !["active", "waiting", "complete"].includes(live.status.status)) {
-        throw new DownloadOutcomeError("EXTERNAL_SERVICE_ERROR", t("apiDownloads.unpauseFailed", locale));
-      }
+    // Check the GID for immediate feedback. Only an admitted worker may restart
+    // the engine, after rechecking access and rebuilding its tracker callback.
+    const live = await relayContentStatus(task.aria2Gid).catch(() => null);
+    if (!live || live.status.status === "removed" || live.status.status === "error") {
+      throw new DownloadOutcomeError("EXTERNAL_SERVICE_ERROR", t("apiDownloads.unpauseFailed", locale));
     }
-    const receipt = relayState(task.transferManifest);
+    if (task.status === "RUNNING" && live.status.status !== "paused") return { success: true };
+    if (parseTransferManifest(task.transferManifest)) throw new DownloadOutcomeError("CONFLICT", t("apiDownloads.finishingTransfer", locale));
     const resumed = await prisma.$transaction(async tx => {
-      // Archived while aria2 answered: a customer's row is held until its task runs again.
       if (task.teamId) await lockLiveCustomer(tx, task.teamId);
+      // Lock in the worker's order (executor, then detail), including cancellation.
+      if (task.jobId) await tx.$queryRaw`SELECT id FROM jobs WHERE id = ${task.jobId} FOR NO KEY UPDATE`;
+      if (task.status === "PENDING" && relayPauseOver(task.transferManifest)) return false;
+      const now = new Date();
       const changed = await tx.downloadTask.updateMany({
         where: { ...relaySnapshot(task), ...attempt.where },
-        data: { status: "RUNNING", ...(task.status === "PENDING" ? { transferManifest: { ...receipt, deadline: Date.now() + 7200_000 } } : {}), progress: encodeStructuredMessage({ code: "apiDownloads.resuming" }) },
+        data: {
+          status: "RUNNING", progress: encodeStructuredMessage({ code: "apiDownloads.resuming" }),
+          transferManifest: {
+            ...relayState(task.transferManifest), phase: "resumePending",
+            pausedUntil: relayPausedUntil(task.transferManifest) ?? now.getTime() + RELAY_PAUSE_MS,
+            deadline: now.getTime() + RELAY_INACTIVITY_MS,
+          },
+        },
       });
       if (!changed.count) return false;
       const executor = await findRunnableDownloadJob(tx, attempt.detail);
-      if (!executor) {
+      if (executor) {
+        await tx.job.updateMany({
+          where: { id: executor.id, status: "PENDING", availableAt: { gt: now } },
+          data: { availableAt: now },
+        });
+      } else {
         // The task is locked and still linked to this attempt. A replacement must retain its original credential.
         const previous = task.jobId ? await tx.job.findUniqueOrThrow({
           where: { id: task.jobId, type: downloadExecutor.type, teamId: task.teamId, payload: { path: [downloadExecutor.payloadKey], equals: taskId } },
@@ -177,9 +202,6 @@ export async function controlDownloadTask(session: SessionPayload, body: z.infer
           ...downloadAuthority(previous?.payload) }, tx);
       }
       return true;
-    }).catch(async (error: unknown) => {
-      if (error instanceof NotFoundError) await pauseDownload(task.aria2Gid!).catch((cause: unknown) => logError("[DownloadAPI] Failed to pause aria2 download:", cause));
-      throw error;
     });
     if (!resumed) return currentOutcome(taskId, locale, true);
     return { success: true };
@@ -214,11 +236,10 @@ async function refreshDownload(task: DownloadTask, locale: Locale, viewConnectio
     try {
       await ensureAria2Daemon();
       const { status: st } = await relayContentStatus(task.aria2Gid);
-      const progress = st.status === "complete"
-        ? encodeStructuredMessage({ code: "apiDownloads.transferPending" })
-        : buildProgressText(st);
+      const scheduled = task.status === "RUNNING" && st.status === "paused" && waitingForTurn(task.transferManifest);
+      const progress = liveRelayProgress(task, st);
       const newStatus = mapAria2RelayStatus(st.status);
-      const status = task.status === "PENDING" && newStatus !== "FAILED" ? task.status : newStatus;
+      const status = scheduled || (task.status === "PENDING" && newStatus !== "FAILED") ? task.status : newStatus;
       // A running task that aria2 reports paused starts its pause here; a paused one keeps the deadline it has.
       const pauseReceipt = task.status === "RUNNING" && status === "PENDING" && !parseTransferManifest(task.transferManifest)
         ? relayPauseReceipt(task.transferManifest, Date.now() + RELAY_PAUSE_MS)

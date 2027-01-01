@@ -5157,7 +5157,7 @@
   "notification.downloadFailed.message": "Download failed: {url}",
   "notification.downloadFailedWithReason.title": "Download failed",
   "notification.downloadFailedWithReason.message": "Download failed: {url} — {error}",
-  "notification.reason.downloadTimedOut": "Download timed out (2 hour limit)",
+  "notification.reason.downloadTimedOut": "Download timed out after 2 hours without progress",
   "notification.reason.downloadFileMissing": "Download completed but the file was not found",
   "notification.taskConsecutiveFailed.title": "Task failing repeatedly: {task}",
   "notification.taskConsecutiveFailed.message": "Task “{task}” has failed {count} {count|time|times} in a row. Last error: {error}",
