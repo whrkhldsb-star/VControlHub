@@ -9,5 +9,5 @@ export async function handleLocalStorageGet(
   locale: Locale,
 ) {
   const query = parseSearchParams(request, contentDownloadQuerySchema);
-  return downloadLocalFile(session, query, request.headers.get("range"), locale);
+  return downloadLocalFile(session, query, request, locale);
 }

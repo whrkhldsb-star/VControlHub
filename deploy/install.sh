@@ -362,7 +362,7 @@ install_packages() {
 
   # Core tools that come from apt. iproute2 provides `ss` and interface
   # inspection utilities used by the installer and traffic dashboard checks.
-  for pkg_cmd in "update-ca-certificates:ca-certificates" "curl:curl" "gpg:gnupg" "git:git" "ssh:openssh-client" "sshpass:sshpass" "rsync:rsync" "ss:iproute2" "ip:iproute2" "aria2c:aria2" "make:build-essential" "gcc:build-essential" "python3:python3" "openssl:openssl" "sudo:sudo"; do
+  for pkg_cmd in "update-ca-certificates:ca-certificates" "curl:curl" "gpg:gnupg" "git:git" "ssh:openssh-client" "sshpass:sshpass" "rsync:rsync" "ss:iproute2" "ip:iproute2" "aria2c:aria2" "ffmpeg:ffmpeg" "make:build-essential" "gcc:build-essential" "python3:python3" "openssl:openssl" "sudo:sudo"; do
     local cmd="${pkg_cmd%%:*}"
     local pkg="${pkg_cmd##*:}"
     [[ ${SKIP_BUILD} != 1 || ${pkg} != build-essential ]] || continue

@@ -1,4 +1,5 @@
 /** Server operations. Browser callers use @/lib/storage/client. */
+export { serveVideoQuality } from "./video-quality";
 export {
   assertStorageAccess,
   getStorageAccessCapabilities,

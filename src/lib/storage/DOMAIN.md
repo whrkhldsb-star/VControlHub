@@ -16,6 +16,7 @@ Outside this domain, use `@/lib/storage/agent` for the file Agent protocol and w
 | `agent-file-client.ts`, `agent-file-queue.ts`, `webdav-client.ts` | AGENT and WebDAV clients (`createRemoteStorageClient`) |
 | `drivers/capabilities.ts`, `drivers/index.ts` | Browser-safe driver metadata and the server registry for node-bound `StorageDriver` implementations |
 | `fs-backend.ts`, `file-content.ts` | Backing-object and content entry points, including node loading and download routes |
+| `video-quality.ts`, `video-transcode.ts` | On-demand low-bitrate playback. Each playlist or segment uses the caller's authorized range reader. Only an ephemeral loopback address reaches FFmpeg. The original and its download stay on the normal storage path. |
 | `access-control.ts`, `quota-policy.ts`, `readable-scope.ts` | The authorization gate, path grants, quota, listing scope |
 | `mutation-lock.ts`, `operation-lock.ts`, `file-overwrite-lock.ts` | Advisory-lock rules |
 | `archive-access.ts`, `recycled-backing.ts`, `recycled-parking.ts`, `file-versions.ts`, `version-blobs.ts` | Recycle bin, a recycled object stepping aside, permanent purge; version snapshots, restore, retention |

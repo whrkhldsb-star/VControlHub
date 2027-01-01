@@ -10,6 +10,9 @@ const EXT_TO_MIME: Record<string, string> = {
   ".bmp": "image/bmp",
   ".ico": "image/x-icon",
   ".mp4": "video/mp4",
+  ".m4v": "video/mp4",
+  ".mov": "video/quicktime",
+  ".ogv": "video/ogg",
   ".webm": "video/webm",
   ".mkv": "video/x-matroska",
   ".avi": "video/x-msvideo",
@@ -35,7 +38,10 @@ const EXT_TO_MIME: Record<string, string> = {
 };
 
 export function guessContentType(fileName: string, mimeType?: string | null): string {
-  if (mimeType) return mimeType;
-  const ext = extname(fileName).toLowerCase();
-  return EXT_TO_MIME[ext] ?? "application/octet-stream";
+  const inferred = EXT_TO_MIME[extname(fileName).toLowerCase()];
+  // Old file indexes can carry a generic upload type even for playable videos.
+  if (inferred?.startsWith("video/") && /^(?:application\/octet-stream|video\/\*)\s*(?:;|$)/i.test(mimeType ?? "")) {
+    return inferred;
+  }
+  return mimeType || inferred || "application/octet-stream";
 }

@@ -15,6 +15,7 @@ import { openManagedLocalFile } from "@/lib/storage/open-local-file";
 import { normalizeStorageRelativePath } from "@/lib/storage/path-utils";
 import type { contentDownloadQuerySchema } from "@/lib/storage/schema";
 import { parseStorageRange, storageStreamResponse } from "@/lib/storage/streaming";
+import { serveVideoQuality } from "./video-quality";
 import type { z } from "zod";
 
 /** The server's own disk refused, and this says why; anything else reads as a file that is gone. */
@@ -27,7 +28,7 @@ function unavailable(error: unknown, locale: Locale) {
 export async function downloadLocalFile(
   session: SessionPayload,
   query: z.infer<typeof contentDownloadQuerySchema>,
-  rangeHeader: string | null,
+  request: Request,
   locale: Locale,
 ) {
   const { path: relativePath, nodeId: storageNodeId, download } = query;
@@ -68,12 +69,21 @@ export async function downloadLocalFile(
     );
   }
   await assertNotRecycled(storageNodeId, entry.relativePath, "read", "LOCAL");
+  return serveVideoQuality(request, sourceRequest =>
+    openLocalDownload(sourceRequest, entry, normalizedDownloadPath.path, download, locale));
+}
+
+async function openLocalDownload(
+  request: Request,
+  entry: { name: string; mimeType: string | null; storageNode: { basePath: string } },
+  relativePath: string,
+  download: boolean,
+  locale: Locale,
+) {
+  request.signal.throwIfAborted();
   let handle: Awaited<ReturnType<typeof openManagedLocalFile>>;
   try {
-    handle = await openManagedLocalFile(
-      entry.storageNode.basePath,
-      normalizedDownloadPath.path,
-    );
+    handle = await openManagedLocalFile(entry.storageNode.basePath, relativePath);
   } catch (error) {
     if (error instanceof ValidationError) {
       return NextResponse.json(
@@ -105,10 +115,10 @@ export async function downloadLocalFile(
         { status: 400 },
       );
     }
-    const range = parseStorageRange(rangeHeader, fileStat.size);
+    const range = parseStorageRange(request.headers.get("range"), fileStat.size);
     if (range instanceof Response) return range;
     const streamOptions = range.status === 206 ? { start: range.start, end: range.end } : undefined;
-    const stream = handle.createReadStream(streamOptions);
+    const stream = handle.createReadStream({ ...streamOptions, signal: request.signal });
     handedOff = true;
     return storageStreamResponse({
       stream,

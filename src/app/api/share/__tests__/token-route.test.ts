@@ -6,11 +6,21 @@ import { ForbiddenError, NotFoundError } from "@/lib/errors";
 const mocks = vi.hoisted(() => ({
   withRateLimit: vi.fn(), resolveShareToken: vi.fn(), authorizeShareDownload: vi.fn(), releaseShareQuotaClaim: vi.fn(),
   assertShareStillAt: vi.fn(), recordShareDownload: vi.fn(), assertShareTargetNotDeleted: vi.fn(), streamStorageFile: vi.fn(),
+  transcode: vi.fn(), readRange: vi.fn(), traffic: vi.fn(),
+}));
+vi.mock("@/lib/storage/video-transcode", () => ({ VIDEO_SEGMENT_SECONDS: 8, transcodeVideo: mocks.transcode }));
+vi.mock("@/lib/share-link/child-path", () => ({
+  resolveSharedChildPath: async (_token: string, file: string) => file ? "docs/" + file : null,
+}));
+vi.mock("@/lib/storage/agent-file-client", () => ({
+  createRemoteStorageClient: () => ({
+    stat: async () => ({ size: 10, isDirectory: false, etag: '"version"' }), stream: mocks.readRange,
+  }),
 }));
 vi.mock("@/lib/storage/file-overwrite-lock", () => ({ lockStorageFileOverwrite: async () => async () => {} }));
 vi.mock("@/lib/share-link/access-logs", async original => ({
   ...await original<typeof import("@/lib/share-link/access-logs")>(),
-  recordShareTraffic: vi.fn(),
+  recordShareTraffic: mocks.traffic,
 }));
 vi.mock("@/lib/http/rate-limit-presets", async (original) => ({ ...((await original()) as Record<string, unknown>), withRateLimit: mocks.withRateLimit }));
 vi.mock("@/lib/share-link/service", async (original) => ({
@@ -22,6 +32,7 @@ vi.mock("@/lib/share-link/service", async (original) => ({
 vi.mock("@/lib/storage/file-content", async (original) => ({ ...((await original()) as Record<string, unknown>), streamStorageFile: mocks.streamStorageFile }));
 
 const route = await import("../[token]/route");
+const childRoute = await import("../[token]/files/route");
 const TOKEN = "share-token-0123456789";
 const get = (query = "", headers: Record<string, string> = {}) => route.GET(new Request(`http://local/api/share/${TOKEN}${query}`, { headers }), { params: Promise.resolve({ token: TOKEN }) });
 const post = (body: unknown) => route.POST(new Request(`http://local/api/share/${TOKEN}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }), { params: Promise.resolve({ token: TOKEN }) });
@@ -64,6 +75,51 @@ describe("/api/share/[token]", () => {
     expect(mocks.streamStorageFile).toHaveBeenCalledWith(webdavNode, "docs/a.txt");
     expect(mocks.releaseShareQuotaClaim).not.toHaveBeenCalled();
     expect(mocks.recordShareDownload).toHaveBeenCalledTimes(1);
+  });
+
+  it("counts one video viewing, measures the playlist and segment, and authorizes every request", async () => {
+    const share = { ...dirShare, maxDownloads: 1, accessCount: 0 };
+    mocks.resolveShareToken.mockResolvedValue(share);
+    mocks.readRange.mockImplementation(async (_path, range) =>
+      new Response("0123456789".slice(range.start, range.end + 1)).body);
+    mocks.transcode.mockImplementation(async ({ url, segment }) => {
+      const seek = await fetch(url, { headers: { Range: "bytes=2-4" } });
+      if (seek.status !== 206 || await seek.text() !== "234") throw new Error("Invalid video seek");
+      return segment === null ? 15 : Buffer.from("fragment");
+    });
+
+    const child = (query: string, headers: Record<string, string> = {}) => childRoute.GET(
+      new Request(`http://local/api/share/${TOKEN}/files${query}`, { headers }), { params: Promise.resolve({ token: TOKEN }) });
+    const manifest = await child("?inline=1&file=clip.mp4&quality=low&path=other.mp4");
+    expect(manifest.headers.get("content-type")).toContain("mpegurl");
+    const playlist = await manifest.text();
+    expect(playlist).toContain("file=clip.mp4");
+    expect(playlist).not.toMatch(/path=|docs|other\.mp4/);
+    const segment = playlist.split("\n").find(line => line.endsWith("&segment=0"))!;
+    const cookie = manifest.headers.getSetCookie()[0]!.split(";")[0]!;
+    mocks.resolveShareToken.mockResolvedValue({ ...share, accessCount: 1 });
+    expect((await child(segment)).status).toBe(404);
+    const part = await child(segment, { cookie });
+    expect(part.headers.get("content-type")).toBe("video/mp2t");
+    expect(await part.text()).toBe("fragment");
+    mocks.resolveShareToken.mockRejectedValueOnce(new NotFoundError("revoked"));
+    expect((await child(segment, { cookie })).status).toBe(404);
+    expect(mocks.transcode).toHaveBeenCalledTimes(2);
+    expect(mocks.recordShareDownload).toHaveBeenCalledOnce();
+    expect(mocks.traffic.mock.calls.map(([event]) => event.bytesSent)).toEqual([BigInt(Buffer.byteLength(playlist)), BigInt(8)]);
+    expect(mocks.readRange).toHaveBeenCalledWith("docs/clip.mp4", { start: 2, end: 4 }, 10, '"version"');
+  });
+
+  it("keeps preview-only video inline and refuses invalid targets before the decoder runs", async () => {
+    mocks.resolveShareToken.mockResolvedValue({ ...dirShare, permissionLevel: "preview" });
+    const query = "?quality=low&path=docs%2Fclip.mp4";
+    expect((await get(query)).status).toBe(403);
+    expect((await get("?quality=low&inline=1&path=other%2Fclip.mp4")).status).toBe(403);
+    mocks.assertShareTargetNotDeleted.mockRejectedValueOnce(new NotFoundError("recycled"));
+    expect((await get(query + "&inline=1")).status).toBe(404);
+    expect(mocks.readRange).not.toHaveBeenCalled();
+    expect(mocks.transcode).not.toHaveBeenCalled();
+    expect(mocks.recordShareDownload).not.toHaveBeenCalled();
   });
 
   it("does not claim quota when a directory share is misused", async () => {

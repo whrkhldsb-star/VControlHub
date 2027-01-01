@@ -2,13 +2,15 @@ import { storageDirectoryListing } from "@/lib/storage/client";
 import {
   assertNotRecycled,
   assertStorageAccess,
-  buildStorageStreamHeaders,
   contentDownloadQuerySchema,
   createRemoteStorageClient,
   getStorageFileNode,
   normalizeStorageRelativePath,
+  openRemoteRead,
   parseStorageRange,
+  serveVideoQuality,
   storageAccessDeniedCopy,
+  storageStreamResponse,
 } from "@/lib/storage";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import path from "node:path";
@@ -31,13 +33,17 @@ export async function GET(request: Request) {
     if (!access.allowed) throw new ForbiddenError(storageAccessDeniedCopy(access.reason));
     await assertNotRecycled(node.id, normalized.path);
     const client = createRemoteStorageClient(node);
-    const entry = await client.stat(normalized.path);
+    const needsSize = !query.download && new URL(request.url).searchParams.get("quality") === "low";
+    const entry = await client.stat(normalized.path, false, needsSize);
     if (!entry || entry.isDirectory) throw new NotFoundError(apiCopy("apiCopy.file.unavailable.b3b9efed"));
-    const range = parseStorageRange(request.headers.get("range"), entry.size);
-    if (range instanceof Response) return range;
-    // The client validates the upstream GET against this same metadata, including the range total.
-    const body = await client.stream(normalized.path, range.status === 206 ? range : undefined, entry.size, entry.etag);
-    const headers = buildStorageStreamHeaders({ range, fileName: path.posix.basename(normalized.path), fileSize: entry.size, contentType: guessContentType(normalized.path), download: query.download });
-    return new Response(body, { status: range.status, headers });
+    return serveVideoQuality(request, async sourceRequest => {
+      const range = parseStorageRange(sourceRequest.headers.get("range"), entry.size);
+      if (range instanceof Response) return range;
+      const { stream } = await openRemoteRead(client, normalized.path, entry, range.status === 206 ? range : undefined, sourceRequest.signal);
+      return storageStreamResponse({
+        stream, range, fileName: path.posix.basename(normalized.path), fileSize: entry.size,
+        contentType: guessContentType(normalized.path), download: query.download,
+      });
+    });
   });
 }

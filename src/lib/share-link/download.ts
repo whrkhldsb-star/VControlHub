@@ -6,7 +6,7 @@ import { apiError } from "@/lib/http/api-error";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { isRequestHttps } from "@/lib/http/request-https";
 import { t, type Locale } from "@/lib/i18n/service-translations";
-import { lockStorageFileOverwrite } from "@/lib/storage";
+import { lockStorageFileOverwrite, serveVideoQuality } from "@/lib/storage";
 import { isDocumentNavigation, resolveShareDownloadAccess, type ResolvedShare, type ShareDownloadRequest } from "./download-access";
 import { shareDownloadLimitReached } from "./download-accounting";
 import { openShareResponse } from "./download-stream";
@@ -56,7 +56,8 @@ export async function serveShareDownload(input: ShareDownloadRequest, head: bool
     // A preview-only link serves a file the browser shows without running anything from it, inline, and
     // nothing else: no archive, no attachment, no other type (lib/share-link/preview.ts).
     const previewOnly = share.permissionLevel === "preview";
-    if (previewOnly && (target.wantsArchive || !target.inline || !sharePreviewKind(target.targetPath.split("/").pop() || share.name || target.targetPath))) {
+    const previewKind = sharePreviewKind(target.targetPath.split("/").pop() || share.name || target.targetPath);
+    if (previewOnly && (target.wantsArchive || !target.inline || !previewKind)) {
       return apiError({ code: "FORBIDDEN", message: t("backend.shareLink.previewOnly", locale), status: 403 });
     }
     const passCovers = viewPass?.covers(share.id, target.targetPath) ?? false;
@@ -67,8 +68,16 @@ export async function serveShareDownload(input: ShareDownloadRequest, head: bool
     // the rest of the file as often as they liked, whatever maxDownloads said.
     if (!passCovers && shareDownloadLimitReached(share)) return limitReached();
     release = await lockStorageFileOverwrite(share.storageNodeId, share.path);
-    await assertShareStillAt(share.id, share.storageNodeId, share.path);
-    response = await openShareResponse(share, request, head, locale, { ...target, preview: previewOnly });
+    const video = !head && target.inline && !target.wantsArchive && previewKind === "video"
+      && new URL(request.url).searchParams.has("quality");
+    const openOriginal = async (sourceRequest: Request) => {
+      await assertShareStillAt(share.id, share.storageNodeId, share.path);
+      return openShareResponse(share, sourceRequest, head, locale, {
+        ...target, preview: previewOnly, requireSize: video,
+      });
+    };
+    // Only the viewer's response spends a download and records traffic. Decoder seeks stay under this path lock.
+    response = video ? await serveVideoQuality(request, openOriginal) : await openOriginal(request);
     // A look at a preview-only link is not a download: it is neither counted nor given a download pass.
     if (!head && response.ok && !previewOnly) {
       request.signal.throwIfAborted();

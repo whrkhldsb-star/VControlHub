@@ -54,6 +54,10 @@ vi.mock("ssh2", async () => {
 vi.mock("@/lib/auth/require-api-permission", () => ({
   requireApiPermission: requireApiPermissionMock,
 }));
+vi.mock("@/lib/storage/video-transcode", () => ({
+  VIDEO_SEGMENT_SECONDS: 8,
+  transcodeVideo: async ({ segment }: { segment: number }) => Buffer.from("segment " + segment),
+}));
 
 vi.mock("@/lib/db", () => ({
   prisma: prismaMock,
@@ -241,6 +245,19 @@ describe("/api/storage/sftp-download", () => {
     expect(response.headers.get("content-range")).toBe("bytes 2-5/12");
     expect(response.headers.get("content-length")).toBe("4");
     expect(sftpCreateReadStreamMock).toHaveBeenCalledWith("/data/storage/movies/demo.mp4", { handle: fileHandle, start: 2, end: 5 });
+  });
+
+  it("opens an authorized SFTP range for a low-quality segment and leaves attachments on the original range", async () => {
+    const url = "https://example.com/api/storage/sftp-download?nodeId=node_1&path=demo.mp4&quality=low&segment=2";
+    const headers = { range: "bytes=2-5" };
+    const segment = await GET(new Request(url, { headers }));
+    expect(segment.headers.get("content-type")).toBe("video/mp2t");
+    expect(await segment.text()).toBe("segment 2");
+    expect(sftpCreateReadStreamMock).toHaveBeenCalledWith("/data/storage/demo.mp4", { handle: fileHandle, start: 0, end: 11 });
+    const attachment = await GET(new Request(url + "&download=true", { headers }));
+    expect(attachment.headers.get("content-disposition")).toContain("attachment");
+    expect(attachment.headers.get("content-range")).toBe("bytes 2-5/12");
+    await attachment.body?.cancel();
   });
 
   it("returns 416 for unsatisfiable range without opening a data stream", async () => {

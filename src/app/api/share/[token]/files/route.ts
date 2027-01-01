@@ -12,12 +12,21 @@ async function serveChild(request: Request, { params }: Context, head: boolean) 
   const limit = await withRateLimit(request, { bucketKey: "share-child", windowMs: 60_000, maxRequests: 120 });
   if (!limit.allowed) return rateLimitResponse(limit.retryAfterMs);
   const url = new URL(request.url);
-  const path = await resolveSharedChildPath(token, url.searchParams.get("file"));
+  const file = url.searchParams.get("file");
+  const path = await resolveSharedChildPath(token, file);
   if (!path) return new Response(null, { status: 404 });
-  const inline = url.searchParams.get("inline") === "1";
-  url.search = "";
-  url.searchParams.set("path", path);
-  if (inline) url.searchParams.set("inline", "1");
+  const query = new URLSearchParams({ path });
+  if (url.searchParams.get("inline") === "1") {
+    query.set("inline", "1");
+    if (!head && file && url.searchParams.has("quality")) {
+      // The playlist names the public child. Only this server uses the resolved path.
+      query.set("file", file);
+      for (const key of ["quality", "segment"]) {
+        for (const value of url.searchParams.getAll(key)) query.append(key, value);
+      }
+    }
+  }
+  url.search = query.toString();
   const forwarded = new Request(url, { method: request.method, headers: request.headers, signal: request.signal });
   return (head ? inspectShare : downloadShare)(forwarded, { params: Promise.resolve({ token }) });
 }

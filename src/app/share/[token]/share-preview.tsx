@@ -1,4 +1,6 @@
 import { ArrowLeft, Eye } from "@/components/icons";
+import { videoLabels } from "@/components/media/video-labels";
+import { VideoPlayer } from "@/components/media/video-player";
 import { t, type Locale } from "@/lib/i18n/translations";
 import type { SharePreviewKind } from "@/lib/share-link/preview";
 
@@ -57,9 +59,7 @@ export function SharePreview({
   }
   if (kind === "video") {
     return (
-      <video src={href} aria-label={name} controls controlsList="nodownload" playsInline preload="metadata" className={`max-h-[70vh] w-full rounded-lg bg-black sm:max-h-[50vh] ${className ?? ""}`}>
-        <track kind="captions" />
-      </video>
+      <VideoPlayer key={href} href={href} name={name} labels={videoLabels(key => t(key, locale))} shared className={className} />
     );
   }
   if (kind === "audio") {

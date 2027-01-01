@@ -41,6 +41,7 @@ type ShareTarget = {
   inline: boolean;
   ignoreCase: boolean;
   preview: boolean;
+  requireSize?: boolean;
 };
 
 /** The landing page can offer an archive only on transports that can actually stream it. */
@@ -60,7 +61,7 @@ export async function openShareResponse(
   request: Request,
   head: boolean,
   locale: Locale,
-  { targetPath, wantsArchive, inline, ignoreCase, preview }: ShareTarget,
+  { targetPath, wantsArchive, inline, ignoreCase, preview, requireSize }: ShareTarget,
 ) {
   const node = share.storageNode;
   try {
@@ -85,7 +86,7 @@ export async function openShareResponse(
       let opened;
       if (head || request.headers.has("range")) {
         const client = createRemoteStorageClient(remoteNode);
-        const entry = await client.stat(targetPath, true);
+        const entry = await client.stat(targetPath, true, requireSize);
         if (!entry || entry.isDirectory) throw new Error("Missing share target");
         if (head) return headResponse(entry.size ?? undefined);
         if (entry.size !== null) {
@@ -145,7 +146,7 @@ export async function openShareResponse(
         if (head) { await handle.close(); return headResponse(size); }
         const range = requestedShareRange(request, size);
         if (range === "unsatisfiable") { await handle.close(); return rangeNotSatisfiable(size); }
-        return fileResponse(handle.createReadStream(range ?? undefined), { size, fileName, inline, range, preview });
+        return fileResponse(handle.createReadStream({ ...range, signal: request.signal }), { size, fileName, inline, range, preview });
       } catch (error) { await handle.close(); throw error; }
     } catch {
       return apiError({ code: "NOT_FOUND", message: t("apiShareToken.localNotFound", locale), status: 404 });
@@ -176,13 +177,14 @@ export async function openShareResponse(
           });
         }
         try {
-          remotePath = await assertRemotePathContained(credentials, node.basePath, remotePath);
+          const connection = { ...credentials, signal: request.signal };
+          remotePath = await assertRemotePathContained(connection, node.basePath, remotePath);
           if (head) {
             const entry = await statRemoteEntry({ ...credentials, remotePath });
             if (entry.type !== "file") throw new Error("Missing share target");
             return headResponse(entry.size);
           }
-          const buffer = await readRemoteFile({ ...credentials, remotePath });
+          const buffer = await readRemoteFile({ ...connection, remotePath });
           const range = requestedShareRange(request, buffer.length);
           if (range === "unsatisfiable") return rangeNotSatisfiable(buffer.length);
           return fileResponse(Readable.from(range ? buffer.subarray(range.start, range.end + 1) : buffer), { size: buffer.length, fileName, inline: inline && !wantsArchive, range, preview });

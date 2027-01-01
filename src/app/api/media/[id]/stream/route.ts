@@ -9,6 +9,7 @@ import {
   openManagedLocalFile,
   openRemoteRead,
   parseStorageRange,
+  serveVideoQuality,
   storageAccessDeniedCopy,
   storageStreamResponse,
   toClientStorageError,
@@ -21,6 +22,7 @@ import { z } from "zod";
 
 import { connectSsh, readRemoteFile, usesAgentOnly } from "@/lib/ssh/client";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
+import { guessContentType } from "@/lib/http/mime-types";
 import { createLogger } from "@/lib/logging";
 import { getMediaItem } from "@/lib/media/service";
 import { resolveStorageSshCredentials } from "@/lib/ssh/sftp-credentials";
@@ -58,22 +60,23 @@ export async function GET(
             .transform((value) => value === "1"),
         }),
       );
-      const item = await getMediaItem(id, session, {
+      const source = await getMediaItem(id, session, {
         includeCredentials: true,
       });
-      if (!item || !item.storageNode)
+      if (!source || !source.storageNode)
         return apiError({
           code: "NOT_FOUND",
           message: apiCopy("apiCopy.media.not.found.287cb4d8"),
           status: 404,
         });
 
-      const node = item.storageNode;
+      const node = source.storageNode;
+      const item = { id, name: source.name, mimeType: guessContentType(source.name, source.mimeType) };
       // Normalize once and authorize once — on the NORMALIZED path. The
       // previous flow ran a first ACL on the raw stored path and a second one
       // after normalization, doubling every node/grant lookup per request (and
       // authorizing the pre-normalization path in the first pass).
-      const normalizedRelative = normalizeStorageRelativePath(item.relativePath);
+      const normalizedRelative = normalizeStorageRelativePath(source.relativePath);
       if (!normalizedRelative.ok) {
         return jsonResponse(
           toClientStorageError(
@@ -98,17 +101,21 @@ export async function GET(
 
       const transport = findStorageDriverCapabilities(node.driver)?.transport;
       if (transport === "filesystem") {
-        return streamLocalMedia(request, item, node.basePath, normalizedRelative.path, download);
+        return serveVideoQuality(request, sourceRequest =>
+          streamLocalMedia(sourceRequest, item, node.basePath, normalizedRelative.path, download));
       }
 
       if (transport === "webdav" || transport === "file-agent") {
         const client = createRemoteStorageClient(node);
-        const entry = await client.stat(normalizedRelative.path);
+        const needsSize = !download && new URL(request.url).searchParams.get("quality") === "low";
+        const entry = await client.stat(normalizedRelative.path, false, needsSize);
         if (!entry || entry.isDirectory) return apiError({ code: "NOT_FOUND", message: apiCopy("apiCopy.file.not.found.or.temporarily.cannot.be.read.3cc644d2"), status: 404 });
-        const range = parseStorageRange(request.headers.get("range"), entry.size);
-        if (range instanceof Response) return range;
-        const { stream } = await openRemoteRead(client, normalizedRelative.path, entry, range.status === 206 ? range : undefined, request.signal);
-        return storageStreamResponse({ stream, range, contentType: item.mimeType, fileName: item.name, fileSize: entry.size, download });
+        return serveVideoQuality(request, async sourceRequest => {
+          const range = parseStorageRange(sourceRequest.headers.get("range"), entry.size);
+          if (range instanceof Response) return range;
+          const { stream } = await openRemoteRead(client, normalizedRelative.path, entry, range.status === 206 ? range : undefined, sourceRequest.signal);
+          return storageStreamResponse({ stream, range, contentType: item.mimeType, fileName: item.name, fileSize: entry.size, download });
+        });
       }
 
       if (transport !== "ssh") {
@@ -152,73 +159,75 @@ export async function GET(
           status: 400,
         });
       }
-      const connection = { ...connectionCredentials, signal: request.signal };
-      let file: Awaited<ReturnType<typeof openContainedSftpRead>> | undefined;
-      try {
-        if (usesAgentOnly(connectionCredentials)) {
-          normalizedRemotePath = await assertRemotePathContained(connection, node.basePath, normalizedRemotePath);
-          const buffer = await readRemoteFile({ ...connectionCredentials, remotePath: normalizedRemotePath });
-          const range = parseStorageRange(request.headers.get("range"), buffer.length);
-          if (range instanceof Response) return range;
-          const selected = buffer.subarray(range.start, range.end + 1);
+      return serveVideoQuality(request, async sourceRequest => {
+        const connection = { ...connectionCredentials, signal: sourceRequest.signal };
+        let file: Awaited<ReturnType<typeof openContainedSftpRead>> | undefined;
+        try {
+          if (usesAgentOnly(connectionCredentials)) {
+            const containedPath = await assertRemotePathContained(connection, node.basePath, normalizedRemotePath);
+            const buffer = await readRemoteFile({ ...connection, remotePath: containedPath });
+            const range = parseStorageRange(sourceRequest.headers.get("range"), buffer.length);
+            if (range instanceof Response) return range;
+            const selected = buffer.subarray(range.start, range.end + 1);
+            return storageStreamResponse({
+              stream: Readable.from(selected),
+              range,
+              contentType: item.mimeType,
+              fileName: item.name,
+              fileSize: buffer.length,
+              download,
+            });
+          }
+          const client = await connectSsh({
+            host: connectionCredentials.host,
+            pinCustomerHost: connectionCredentials.pinCustomerHost,
+            port: connectionCredentials.port,
+            username: connectionCredentials.username,
+            hostKeySha256: connectionCredentials.hostKeySha256,
+            // Fail closed on unpinned SFTP nodes, matching the terminal and
+            // command channels — this path sends the stored credential.
+            enforceHostKeyPin: true,
+            privateKey: connectionCredentials.privateKey,
+            passphrase: connectionCredentials.passphrase,
+            password: connectionCredentials.password,
+          }, sourceRequest.signal);
+          // Contained and read on one connection, as the file manager's download does: one handshake per range request.
+          file = await openContainedSftpRead(client, connection, node.basePath, normalizedRemotePath);
+          const range = parseStorageRange(sourceRequest.headers.get("range"), file.stats.size);
+          if (range instanceof Response) {
+            file.close();
+            return range;
+          }
           return storageStreamResponse({
-            stream: Readable.from(selected),
+            stream: file.read(range.status === 206 ? range : undefined),
             range,
             contentType: item.mimeType,
             fileName: item.name,
-            fileSize: buffer.length,
+            fileSize: file.stats.size,
             download,
+            idleTimeoutMs: SFTP_TRANSFER_IDLE_TIMEOUT_MS,
           });
+        } catch (error) {
+          file?.close();
+          if (error instanceof ValidationError) return jsonResponse(toClientStorageError(error.message), { status: 400 });
+          // Typed errors already carry the real reason and status — the agent-only
+          // read path throws BusinessError("agent-only reads are limited to 5 MB")
+          // at 422, and flattening that into the generic 502 below told the user
+          // the node could not be reached when in fact the file was simply too
+          // large for that transport. Let withApiRoute render them as-is.
+          if (isAppError(error)) throw error;
+          if (!sourceRequest.signal.aborted) logger.error("read remote media stream failed", error, {
+            id,
+            nodeId: node.id,
+          });
+          return jsonResponse(
+            toClientStorageError(
+              "Failed to fetch remote media, please check if the file exists or the node can be connected",
+            ),
+            { status: 502 },
+          );
         }
-        const client = await connectSsh({
-          host: connectionCredentials.host,
-          pinCustomerHost: connectionCredentials.pinCustomerHost,
-          port: connectionCredentials.port,
-          username: connectionCredentials.username,
-          hostKeySha256: connectionCredentials.hostKeySha256,
-          // Fail closed on unpinned SFTP nodes, matching the terminal and
-          // command channels — this path sends the stored credential.
-          enforceHostKeyPin: true,
-          privateKey: connectionCredentials.privateKey,
-          passphrase: connectionCredentials.passphrase,
-          password: connectionCredentials.password,
-        }, request.signal);
-        // Contained and read on one connection, as the file manager's download does: one handshake per range request.
-        file = await openContainedSftpRead(client, connection, node.basePath, normalizedRemotePath);
-        const range = parseStorageRange(request.headers.get("range"), file.stats.size);
-        if (range instanceof Response) {
-          file.close();
-          return range;
-        }
-        return storageStreamResponse({
-          stream: file.read(range.status === 206 ? range : undefined),
-          range,
-          contentType: item.mimeType,
-          fileName: item.name,
-          fileSize: file.stats.size,
-          download,
-          idleTimeoutMs: SFTP_TRANSFER_IDLE_TIMEOUT_MS,
-        });
-      } catch (error) {
-        file?.close();
-        if (error instanceof ValidationError) return jsonResponse(toClientStorageError(error.message), { status: 400 });
-        // Typed errors already carry the real reason and status — the agent-only
-        // read path throws BusinessError("agent-only reads are limited to 5 MB")
-        // at 422, and flattening that into the generic 502 below told the user
-        // the node could not be reached when in fact the file was simply too
-        // large for that transport. Let withApiRoute render them as-is.
-        if (isAppError(error)) throw error;
-        logger.error("read remote media stream failed", error, {
-          id,
-          nodeId: node.id,
-        });
-        return jsonResponse(
-          toClientStorageError(
-            "Failed to fetch remote media, please check if the file exists or the node can be connected",
-          ),
-          { status: 502 },
-        );
-      }
+      });
     },
   );
 }
@@ -257,6 +266,7 @@ async function streamLocalMedia(
       start: range.start,
       end: range.end,
       autoClose: true,
+      signal: request.signal,
     });
     streamed = true;
     return storageStreamResponse({

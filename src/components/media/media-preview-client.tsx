@@ -3,6 +3,8 @@
 import { useI18n } from "@/lib/i18n/use-locale";
 import { findStorageDriverCapabilities } from "@/lib/storage/client";
 import { Music2 } from "@/components/icons";
+import { videoLabels } from "./video-labels";
+import { VideoPlayer } from "./video-player";
 
 export function MediaPreviewClient({
   href,
@@ -22,15 +24,7 @@ export function MediaPreviewClient({
   return (
     <div className="flex flex-col items-center gap-4">
       {isVideo ? (
-        <video
-          src={href}
-          controls
-          autoPlay
-          className="max-h-[80vh] max-w-full rounded-2xl"
-        >
-          <track kind="captions" />
-          {t("mediaPreview.videoUnsupported")}
-        </video>
+        <VideoPlayer key={href} href={href} name={name} labels={videoLabels(t)} />
       ) : isAudio ? (
         <div className="flex flex-col items-center gap-4 py-8">
           <Music2 size={64} aria-hidden="true" />

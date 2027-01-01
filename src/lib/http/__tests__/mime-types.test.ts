@@ -16,6 +16,13 @@ describe("guessContentType", () => {
     expect(guessContentType("file.xyz")).toBe("application/octet-stream");
     expect(guessContentType("noext")).toBe("application/octet-stream");
   });
+  it("recovers video types from generic file indexes without reinterpreting other files", () => {
+    expect(guessContentType("clip.MOV", "application/octet-stream; charset=binary")).toBe("video/quicktime");
+    expect(guessContentType("clip.m4v", "video/*")).toBe("video/mp4");
+    expect(guessContentType("clip.ogv")).toBe("video/ogg");
+    expect(guessContentType("page.html", "application/octet-stream")).toBe("application/octet-stream");
+    expect(guessContentType("clip.MOV", "audio/mp4")).toBe("audio/mp4");
+  });
   it("ignores mimeType when null/empty", () => {
     expect(guessContentType("a.png", null)).toBe("image/png");
     expect(guessContentType("a.png", "")).toBe("image/png");

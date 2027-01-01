@@ -23,7 +23,8 @@ vi.mock("@/lib/http/rate-limit-presets", () => ({
 
 const base = mkdtempSync(path.join(tmpdir(), "media-"));
 writeFileSync(path.join(base, "clip.mp4"), "0123456789");
-const mocks = vi.hoisted(() => ({ getMediaItem: vi.fn(), assertStorageAccess: vi.fn() }));
+const mocks = vi.hoisted(() => ({ getMediaItem: vi.fn(), assertStorageAccess: vi.fn(), transcode: vi.fn() }));
+vi.mock("@/lib/storage/video-transcode", () => ({ VIDEO_SEGMENT_SECONDS: 8, transcodeVideo: mocks.transcode }));
 vi.mock("@/lib/storage/webdav-client", () => ({ createWebDavClient: () => ({ stat: async () => ({ size: 10, isDirectory: false }), stream: async (_path: string, range?: { start: number; end: number }) => Readable.toWeb(Readable.from([range ? "0123456789".slice(range.start, range.end + 1) : "0123456789"])) }) }));
 vi.mock("@/lib/media/service", () => ({ getMediaItem: mocks.getMediaItem }));
 vi.mock("@/lib/storage/access-control", () => ({ assertStorageAccess: mocks.assertStorageAccess }));
@@ -57,6 +58,20 @@ describe("GET /api/media/[id]/stream", () => {
     mocks.assertStorageAccess.mockResolvedValueOnce({ allowed: false, reason: "no-access" });
     expect((await get()).status).toBe(403);
     expect(mocks.assertStorageAccess).toHaveBeenCalledWith(expect.objectContaining({ storageNodeId: "node_1", relativePath: "clip.mp4", operation: "read" }));
+  });
+
+  it.each(["LOCAL", "WEBDAV"])("authorizes the %s source for every low-bandwidth request", async driver => {
+    mocks.getMediaItem.mockResolvedValue({
+      ...item, mimeType: "application/octet-stream", storageNode: { ...item.storageNode, driver },
+    });
+    mocks.assertStorageAccess.mockResolvedValueOnce({ allowed: false, reason: "no-access" });
+    expect((await get({}, "?quality=low")).status).toBe(403);
+    expect(mocks.transcode).not.toHaveBeenCalled();
+    mocks.transcode.mockResolvedValueOnce(12);
+    const manifest = await get({ range: "bytes=99-100" }, "?quality=low");
+    expect(await manifest.text()).toContain("quality=low&segment=1");
+    expect(mocks.transcode).toHaveBeenCalledOnce();
+    expect(mocks.assertStorageAccess).toHaveBeenCalledTimes(2);
   });
 
   it("streams a local file whole or by byte range, and as an attachment on download=1", async () => {

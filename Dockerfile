@@ -43,6 +43,7 @@ RUN apt-get update \
       curl \
       docker.io \
       docker-compose \
+      ffmpeg \
       openssh-client \
       openssl \
       python3 \

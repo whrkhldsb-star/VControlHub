@@ -80,6 +80,7 @@
     "dotenv": "18.0.2",
     "fast-xml-parser": "^5.12.1",
     "guacamole-common-js": "^1.5.0",
+    "hls.js": "1.7.5",
     "next": "^16.4.6",
     "nodemailer": "10.2.1",
     "otplib": "^13.4.0",

@@ -19,6 +19,7 @@ import {
   normalizeRemoteTargetPath,
   openContainedSftpRead,
   parseStorageRange,
+  serveVideoQuality,
   storageAccessDeniedCopy,
   storageStreamResponse,
   toClientStorageError,
@@ -56,7 +57,7 @@ export async function GET(request: Request) {
       const { node, credentials: connectionCredentials } = await getSftpNodeConnection(nodeId, session);
 
       const normalizedRelativePath = normalizeRemoteRelativePath(remotePath);
-      let normalizedRemotePath = normalizeRemoteTargetPath(node.basePath, normalizedRelativePath);
+      const normalizedRemotePath = normalizeRemoteTargetPath(node.basePath, normalizedRelativePath);
 
       const accessDecision = await assertStorageAccess({
         session,
@@ -74,53 +75,55 @@ export async function GET(request: Request) {
       const fileName = path.basename(normalizedRemotePath);
       const contentType = guessContentType(fileName);
 
-      let file: Awaited<ReturnType<typeof openContainedSftpRead>> | undefined;
-      const connection = { ...connectionCredentials, signal: request.signal };
+      return serveVideoQuality(request, async sourceRequest => {
+        let file: Awaited<ReturnType<typeof openContainedSftpRead>> | undefined;
+        const connection = { ...connectionCredentials, signal: sourceRequest.signal };
 
-      try {
-        if (usesAgentOnly(connectionCredentials)) {
-          normalizedRemotePath = await assertRemotePathContained(connection, node.basePath, normalizedRemotePath);
-          const buffer = await readRemoteFile({ ...connection, remotePath: normalizedRemotePath });
-          const range = parseStorageRange(request.headers.get("range"), buffer.length);
-          if (range instanceof Response) return range;
-          const selected = buffer.subarray(range.start, range.end + 1);
+        try {
+          if (usesAgentOnly(connectionCredentials)) {
+            const containedPath = await assertRemotePathContained(connection, node.basePath, normalizedRemotePath);
+            const buffer = await readRemoteFile({ ...connection, remotePath: containedPath });
+            const range = parseStorageRange(sourceRequest.headers.get("range"), buffer.length);
+            if (range instanceof Response) return range;
+            const selected = buffer.subarray(range.start, range.end + 1);
+            return storageStreamResponse({
+              stream: Readable.from(selected),
+              range,
+              fileName,
+              fileSize: buffer.length,
+              contentType,
+              download,
+            });
+          }
+          const client = await connectSsh({ ...connectionCredentials, enforceHostKeyPin: true }, sourceRequest.signal);
+          file = await openContainedSftpRead(client, connection, node.basePath, normalizedRemotePath);
+          const range = parseStorageRange(sourceRequest.headers.get("range"), file.stats.size);
+          if (range instanceof Response) {
+            file.close();
+            return range;
+          }
           return storageStreamResponse({
-            stream: Readable.from(selected),
+            stream: file.read(range.status === 206 ? { start: range.start, end: range.end } : undefined),
+            idleTimeoutMs: SFTP_TRANSFER_IDLE_TIMEOUT_MS,
             range,
             fileName,
-            fileSize: buffer.length,
+            fileSize: file.stats.size,
             contentType,
             download,
           });
+        } catch (error) {
+          file?.close();
+          if (error instanceof SftpNotFileError) throw new ValidationError(t("backend.storageHardening.sftp.targetNotFile", locale));
+          if (isAppError(error)) throw error;
+          if (!sourceRequest.signal.aborted) logger.error("read remote file for download failed", error, { nodeId });
+          return jsonResponse(
+            toClientStorageError(
+              t("api.storage.sftp.downloadFailed", locale),
+            ),
+            { status: 502 },
+          );
         }
-        const client = await connectSsh({ ...connectionCredentials, enforceHostKeyPin: true }, request.signal);
-        file = await openContainedSftpRead(client, connection, node.basePath, normalizedRemotePath);
-        const range = parseStorageRange(request.headers.get("range"), file.stats.size);
-        if (range instanceof Response) {
-          file.close();
-          return range;
-        }
-        return storageStreamResponse({
-          stream: file.read(range.status === 206 ? { start: range.start, end: range.end } : undefined),
-          idleTimeoutMs: SFTP_TRANSFER_IDLE_TIMEOUT_MS,
-          range,
-          fileName,
-          fileSize: file.stats.size,
-          contentType,
-          download,
-        });
-      } catch (error) {
-        file?.close();
-        if (error instanceof SftpNotFileError) throw new ValidationError(t("backend.storageHardening.sftp.targetNotFile", locale));
-        if (isAppError(error)) throw error;
-        if (!request.signal.aborted) logger.error("read remote file for download failed", error, { nodeId });
-        return jsonResponse(
-          toClientStorageError(
-            t("api.storage.sftp.downloadFailed", locale),
-          ),
-          { status: 502 },
-        );
-      }
+      });
     },
   );
 }
