@@ -40,7 +40,9 @@ test("database backup and dry drill verify the exact artifact and preserve live 
   expect(drill.status()).toBe(202);
   const { jobId, taskId } = await drill.json();
   expect(taskId).toBe(`job:${jobId}`);
-  await expect(row).toContainText(taskId);
+  // Refresh replaces the queued notice with the latest drill's permanent report link.
+  const report = row.locator("[data-inset]").getByRole("link", { name: "View task report" });
+  await expect(report).toHaveAttribute("href", `/operation-tasks?task=${encodeURIComponent(taskId)}`);
   await expect.poll(async () => {
     const job = await prisma.job.findUniqueOrThrow({ where: { id: jobId } });
     if (job.status === "FAILED") throw Error(`Drill failed: ${job.errorMessage}`);
