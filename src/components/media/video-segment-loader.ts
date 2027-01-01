@@ -1,6 +1,7 @@
 import type {
   FragmentLoaderConstructor, FragmentLoaderContext, HlsConfig, Loader, LoaderCallbacks, LoaderConfiguration,
 } from "hls.js";
+import { api } from "@/lib/http/api-client";
 
 type Segment = {
   url: string;
@@ -33,8 +34,9 @@ export function videoSegmentLoader(video: HTMLVideoElement, signal: AbortSignal,
         target.searchParams.get("segment") !== String(frag.sn)) return;
     target.searchParams.set("segment", String(frag.sn + 1));
     const controller = new AbortController();
-    const response = fetch(target.href, {
-      mode: "same-origin", redirect: "error", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(timeout)]),
+    const response = api.get<Response>(target.href, {
+      raw: true, mode: "same-origin", redirect: "error",
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(timeout)]),
     }).catch(() => null);
     next = { url: target.href, controller, response, from: frag.start, until: frag.end + frag.duration };
   }
