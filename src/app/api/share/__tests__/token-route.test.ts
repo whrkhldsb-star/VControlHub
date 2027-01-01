@@ -114,11 +114,31 @@ describe("/api/share/[token]", () => {
     mocks.resolveShareToken.mockResolvedValue({ ...dirShare, permissionLevel: "preview" });
     const query = "?quality=low&path=docs%2Fclip.mp4";
     expect((await get(query)).status).toBe(403);
+    expect((await get("?archive=1&inline=1")).status).toBe(403);
+    expect((await get("?inline=1&path=docs%2Farchive.zip")).status).toBe(403);
     expect((await get("?quality=low&inline=1&path=other%2Fclip.mp4")).status).toBe(403);
     mocks.assertShareTargetNotDeleted.mockRejectedValueOnce(new NotFoundError("recycled"));
     expect((await get(query + "&inline=1")).status).toBe(404);
     expect(mocks.readRange).not.toHaveBeenCalled();
     expect(mocks.transcode).not.toHaveBeenCalled();
+    expect(mocks.streamStorageFile).not.toHaveBeenCalled();
+    expect(mocks.recordShareDownload).not.toHaveBeenCalled();
+  });
+
+  it("serves preview-only originals and data saver playlists without spending a download or granting a pass", async () => {
+    mocks.resolveShareToken.mockResolvedValue({ ...dirShare, permissionLevel: "preview" });
+    const path = "?inline=1&path=docs%2Fclip.mp4";
+    const original = await get(path);
+    expect(original.status).toBe(200);
+    expect(original.headers.get("content-disposition")).toMatch(/^inline/);
+    expect(original.headers.has("set-cookie")).toBe(false);
+    expect(await original.text()).toBe("hello");
+    mocks.readRange.mockImplementationOnce(async () => new Response("0123456789").body);
+    mocks.transcode.mockResolvedValueOnce(16);
+    const playlist = await get(path + "&quality=low");
+    expect(playlist.status).toBe(200);
+    expect(await playlist.text()).toContain("#EXTM3U");
+    expect(playlist.headers.has("set-cookie")).toBe(false);
     expect(mocks.recordShareDownload).not.toHaveBeenCalled();
   });
 

@@ -86,10 +86,7 @@ describe("S3-4: a preview-only link shows its file in the browser", () => {
     expect(sharePreviewContentType("photo.png")).toBe("image/png");
   });
 
-  it("serves it inline only, refuses anything else, and never counts it as a download", () => {
-    const download = text("src/lib/share-link/download.ts");
-    expect(download).toContain("if (previewOnly && (target.wantsArchive || !target.inline || !sharePreviewKind(");
-    expect(download).toContain("if (!head && response.ok && !previewOnly) {");
+  it("offers inline previews for individual files and directory entries", () => {
     const page = text("src/app/share/[token]/page.tsx");
     expect(page).toContain("<SharePreview");
     expect(text("src/app/share/[token]/share-directory.tsx")).toContain("&inline=1");
