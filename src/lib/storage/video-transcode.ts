@@ -10,7 +10,7 @@ export const VIDEO_SEGMENT_SECONDS = 8;
 // image sequences or file access. MOV external data references stay disabled
 // by default (the MOV-specific options would make other demuxers reject input).
 const inputOptions = [
-  "-loglevel", "error", "-max_alloc", "134217728", "-threads", "1",
+  "-loglevel", "error", "-max_alloc", "134217728", "-threads", "2",
   "-protocol_whitelist", "http,tcp", "-format_whitelist", "mov,matroska,avi,mpegts,mpeg,flv,asf,ogg",
   "-max_streams", "32", "-max_pixels", "9437184", "-probesize", "8388608", "-analyzeduration", "5000000",
   "-rw_timeout", "10000000",
@@ -31,9 +31,10 @@ function segmentArgs(url: string, start: number) {
     "-ss", String(start - preroll), "-i", url, "-ss", String(preroll), "-t", String(VIDEO_SEGMENT_SECONDS),
     "-map", "0:V:0", "-map", "0:a:0?", "-map_metadata", "-1", "-map_chapters", "-1", "-sn", "-dn",
     "-vf", `fps=30:start_time=0:round=up,${scale},setsar=1`,
-    "-c:v", "libx264", "-threads:v", "1", "-preset", "veryfast", "-pix_fmt", "yuv420p",
-    "-b:v", "700k", "-maxrate", "850k", "-bufsize", "1400k", "-g", "60", "-bf", "0",
-    "-c:a", "aac", "-threads:a", "1", "-ac", "2", "-ar", "48000", "-b:a", "80k",
+    "-c:v", "libx264", "-threads:v", "1", "-preset", "superfast", "-pix_fmt", "yuv420p",
+    // Leave room on a 1 Mbps connection for AAC, TS headers and short bursts.
+    "-b:v", "550k", "-maxrate", "680k", "-bufsize", "1100k", "-g", "60", "-bf", "0",
+    "-c:a", "aac", "-threads:a", "1", "-ac", "2", "-ar", "48000", "-b:a", "64k",
     // 8 seconds at 48 kHz is exactly 375 AAC frames. Drop the encoder's
     // negative-time priming packet before moving the fragment onto the VOD timeline.
     "-af", "aresample=48000:first_pts=0", "-bsf:a", "noise=drop='lt(pts,0)'",

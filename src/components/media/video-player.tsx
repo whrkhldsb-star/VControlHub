@@ -5,12 +5,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Notice, SegmentedControl } from "@/components/ui-primitives";
 import { isAbortError } from "@/lib/errors/adapters";
 import type { videoLabels } from "./video-labels";
+import { videoSegmentLoader } from "./video-segment-loader";
 
 type Quality = "original" | "low";
 type Feedback = "switching" | "fallback" | "failed" | "resume";
 type Playback = { time: number; playing: boolean; volume: number; muted: boolean; rate: number };
 
-function connectLowStream(video: HTMLVideoElement, href: string, start: number, fallback: () => void) {
+function connectLowStream(video: HTMLVideoElement, href: string, start: number, playing: () => boolean, fallback: () => void) {
   const controller = new AbortController();
   const { signal } = controller;
   let engine: Hls | undefined;
@@ -36,13 +37,14 @@ function connectLowStream(video: HTMLVideoElement, href: string, start: number, 
       else fallback();
       return;
     }
-    // The first segment can take 45 seconds to prepare. Buffer at most two segments ahead.
+    // The first segment can take 45 seconds to prepare.
     const policy = { default: {
       maxTimeToFirstByteMs: 50_000, maxLoadTimeMs: 60_000, timeoutRetry: null,
       errorRetry: { maxNumRetry: 1, retryDelayMs: 1_000, maxRetryDelayMs: 1_000 },
     } };
     const hls = new Hls({
       startPosition: start, maxBufferLength: 8, maxMaxBufferLength: 16, backBufferLength: 16,
+      fLoader: videoSegmentLoader(video, signal, playing),
       manifestLoadPolicy: policy, fragLoadPolicy: policy,
     });
     engine = hls;
@@ -95,7 +97,8 @@ export function VideoPlayer({ href, name, labels, shared, className }: {
     const video = player.current;
     if (!video) return;
     const disconnect = source.quality === "low"
-      ? connectLowStream(video, href, source.start ?? 0, () => switchTo(video, "original", true))
+      ? connectLowStream(video, href, source.start ?? 0, () => pending.current?.playing ?? !video.paused,
+        () => switchTo(video, "original", true))
       : undefined;
     return () => {
       disconnect?.();
