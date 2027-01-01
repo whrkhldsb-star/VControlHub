@@ -22,6 +22,7 @@ vi.mock("@/lib/http/rate-limit-presets", () => ({
 }));
 
 const mocks = vi.hoisted(() => ({ completeStorageFileUpload: vi.fn(), auditUserAction: vi.fn(), getStorageFileNode: vi.fn(), assertStorageAccess: vi.fn(), fileEntryFindFirst: vi.fn(), transport: vi.fn() }));
+vi.mock("@/lib/storage/video-transcode", () => ({ VIDEO_SEGMENT_SECONDS: 8, transcodeVideo: async () => 12 }));
 vi.mock("@/lib/storage/resumable-upload", async (original) => ({ ...((await original()) as Record<string, unknown>), completeStorageFileUpload: mocks.completeStorageFileUpload }));
 vi.mock("@/lib/auth/audit-log", () => ({ auditUserAction: mocks.auditUserAction }));
 vi.mock("@/lib/db", () => ({ prisma: { fileEntry: { findFirst: mocks.fileEntryFindFirst },
@@ -88,6 +89,20 @@ describe("GET /api/storage/webdav-download", () => {
     expect(await response.text()).toBe(body);
     expect(new Headers(mocks.transport.mock.calls[1]![1].headers).get("if-match")).toBe('"v1"');
     expect(mocks.transport.mock.calls.map(([, init]) => init.method)).toEqual(["PROPFIND", "GET"]);
+  });
+  it.each(["low", "720p"])("obtains missing WebDAV size before opening the %s video", async quality => {
+    const metadata = '<multistatus><response><href>/dav/root/clip.mp4</href><propstat><status>HTTP/1.1 200 OK</status><prop><getetag>"v1"</getetag></prop></propstat></response></multistatus>';
+    mocks.transport.mockReset()
+      .mockResolvedValueOnce(new Response(metadata, { status: 207 }))
+      .mockResolvedValueOnce(new Response(null, { headers: { "content-length": "6" } }))
+      .mockResolvedValueOnce(new Response("abcdef", {
+        status: 206, headers: { "content-length": "6", "content-range": "bytes 0-5/6" },
+      }));
+    const response = await GET(new Request(`http://local/api/storage/webdav-download?nodeId=node_1&path=clip.mp4&quality=${quality}`));
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain(`quality=${quality}&nodeId=node_1&path=clip.mp4&segment=1`);
+    expect(mocks.transport.mock.calls.map(([, init]) => init.method)).toEqual(["PROPFIND", "HEAD", "GET"]);
+    expect(new Headers(mocks.transport.mock.calls[2]![1].headers).get("range")).toBe("bytes=0-5");
   });
   it("rejects a same-size replacement when the provider returns a different validator", async () => {
     mocks.transport.mockResolvedValueOnce(new Response("update", { headers: { etag: '"v2"', "content-length": "6" } }));

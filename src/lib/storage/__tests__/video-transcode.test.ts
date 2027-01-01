@@ -3,6 +3,7 @@ import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { apiCopy } from "@/lib/i18n/api-copy";
+import type { VideoRendition } from "../video-rendition";
 import { transcodeVideo } from "../video-transcode";
 
 class Tool extends EventEmitter {
@@ -32,8 +33,8 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllEnvs());
 
-function run(segment: number | null = null) {
-  return transcodeVideo({ url, segment, signal: controller.signal });
+function run(segment: number | null = null, quality: VideoRendition = "low") {
+  return transcodeVideo({ url, quality, segment, signal: controller.signal });
 }
 
 describe("bounded video transcoding", () => {
@@ -42,7 +43,7 @@ describe("bounded video transcoding", () => {
     url.replace("12345", "65536"), url.replace("127.0.0.1", "user@127.0.0.1"), url + "?next=other",
     url + "/child", url + "#fragment", url + "%2Fvideo", url.replace(":12345/", ":12345/../"),
   ])("rejects a non-bridge URL before starting the tool (%s)", async value => {
-    await expect(transcodeVideo({ url: value, segment: null, signal: controller.signal })).rejects.toThrow();
+    await expect(transcodeVideo({ url: value, quality: "low", segment: null, signal: controller.signal })).rejects.toThrow();
     expect(spawn).not.toHaveBeenCalled();
   });
 
@@ -103,8 +104,22 @@ describe("bounded video transcoding", () => {
     }
   });
 
+  it.each([
+    { quality: "low", video: "550k", peak: "680k", audio: "64k" },
+    { quality: "720p", video: "1600k", peak: "1950k", audio: "96k" },
+  ] as const)("uses the selected bitrate budget for $quality", async ({ quality, video, peak, audio }) => {
+    const result = run(1, quality);
+    const args = spawn.mock.calls[0]![1];
+    const value = (key: string) => args[args.indexOf(key) + 1];
+    expect(value("-b:v")).toBe(video);
+    expect(value("-maxrate")).toBe(peak);
+    expect(value("-b:a")).toBe(audio);
+    tool.finish(packet);
+    await expect(result).resolves.toEqual(packet);
+  });
+
   it.each([null, 0])("kills a tool exceeding its output budget for segment %s", async segment => {
-    const result = run(segment);
+    const result = run(segment, "720p");
     tool.stdout.write(Buffer.alloc(segment === null ? 65_537 : 3 * 1024 ** 2 + 1));
     expect(tool.kill).toHaveBeenCalledWith("SIGKILL");
     tool.emit("close", null);

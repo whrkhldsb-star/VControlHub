@@ -16,6 +16,7 @@ export {
 export { pickPreferredStorageNode } from "./preferred-node";
 export { MAX_STORAGE_PATH_BYTES } from "./path-limits";
 export { guessMimeType, previewMimeType } from "./mime-inference";
+export { isVideoRendition, type VideoRendition } from "./video-rendition";
 export {
   ARCHIVE_MIME_SET,
   ARCHIVE_MIME_TYPES,

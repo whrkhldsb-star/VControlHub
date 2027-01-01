@@ -6,6 +6,7 @@ import { pipeline } from "node:stream/promises";
 import { createLimiter } from "@/lib/concurrency/limiter";
 import { apiError } from "@/lib/http/api-error";
 import { apiCopy } from "@/lib/i18n/api-copy";
+import { isVideoRendition, type VideoRendition } from "./video-rendition";
 import { transcodeVideo, VIDEO_SEGMENT_SECONDS } from "./video-transcode";
 
 type OpenOriginal = (sourceRequest: Request) => Promise<Response>;
@@ -19,9 +20,9 @@ const privateHeaders = {
   "x-content-type-options": "nosniff",
 };
 
-function playlist(request: URL, duration: number) {
+function playlist(request: URL, duration: number, quality: VideoRendition) {
   const count = Math.ceil(duration / VIDEO_SEGMENT_SECONDS);
-  const query = new URLSearchParams({ quality: "low" });
+  const query = new URLSearchParams({ quality });
   // Folder shares resolve their public "file" to a private "path" on the server.
   const child = /\/files\/?$/.test(request.pathname) && request.searchParams.has("file");
   for (const key of child ? ["file", "inline"] : ["nodeId", "path", "inline"]) {
@@ -72,7 +73,7 @@ function validSource(response: Response, range: string, size: number) {
 // FFmpeg seeks between the container index and frames. Expose just this
 // authorized reader on a one-use loopback address, never a filesystem path,
 // the public share link, a session cookie or a user-provided upstream URL.
-async function encode(url: URL, open: OpenOriginal, segment: number | null, signal: AbortSignal) {
+async function encode(url: URL, open: OpenOriginal, quality: VideoRendition, segment: number | null, signal: AbortSignal) {
   const initialRange = "bytes=0-";
   const first = await open(sourceRequest(url, initialRange, signal));
   if (!first.ok) return first;
@@ -132,9 +133,9 @@ async function encode(url: URL, open: OpenOriginal, segment: number | null, sign
     signal.throwIfAborted();
     const address = bridge.address();
     if (!address || typeof address === "string") return unavailable();
-    const result = await transcodeVideo({ url: `http://127.0.0.1:${address.port}${path}`, segment, signal });
+    const result = await transcodeVideo({ url: `http://127.0.0.1:${address.port}${path}`, quality, segment, signal });
     signal.throwIfAborted();
-    if (typeof result === "number") return playlist(url, result);
+    if (typeof result === "number") return playlist(url, result, quality);
     return new Response(new Uint8Array(result), {
       headers: { ...privateHeaders, "content-type": "video/mp2t", "content-length": String(result.length) },
     });
@@ -158,8 +159,9 @@ export async function serveVideoQuality(request: Request, openOriginal: OpenOrig
   if (!query.has("quality") || ["1", "true"].includes(query.get("download") ?? "") || request.method !== "GET") {
     return openOriginal(request);
   }
+  const quality = query.get("quality");
   const raw = query.get("segment");
-  if (query.getAll("quality").length !== 1 || query.get("quality") !== "low" || query.getAll("segment").length > 1 ||
+  if (query.getAll("quality").length !== 1 || !isVideoRendition(quality) || query.getAll("segment").length > 1 ||
       (raw !== null && (!/^(0|[1-9]\d{0,4})$/.test(raw) || Number(raw) >= MAX_SEGMENTS))) {
     return apiError({ code: "VALIDATION_FAILED", status: 400, message: apiCopy("apiCopy.invalid.input.parameter.d64ebcd8") });
   }
@@ -172,6 +174,6 @@ export async function serveVideoQuality(request: Request, openOriginal: OpenOrig
   pending++;
   try {
     return await withEncoder(() => signal.aborted ? Promise.resolve(unavailable()) :
-      encode(url, openOriginal, raw === null ? null : Number(raw), signal));
+      encode(url, openOriginal, quality, raw === null ? null : Number(raw), signal));
   } finally { pending--; }
 }

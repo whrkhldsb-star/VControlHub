@@ -2,6 +2,7 @@ import type {
   FragmentLoaderConstructor, FragmentLoaderContext, HlsConfig, Loader, LoaderCallbacks, LoaderConfiguration,
 } from "hls.js";
 import { api } from "@/lib/http/api-client";
+import { isVideoRendition } from "@/lib/storage/client";
 
 type Segment = {
   url: string;
@@ -30,7 +31,7 @@ export function videoSegmentLoader(video: HTMLVideoElement, signal: AbortSignal,
     if (next || signal.aborted || !playing() || frag.endList || typeof frag.sn !== "number" ||
         typeof AbortSignal.any !== "function" || typeof AbortSignal.timeout !== "function") return;
     const target = new URL(url);
-    if (target.origin !== location.origin || target.searchParams.get("quality") !== "low" ||
+    if (target.origin !== location.origin || !isVideoRendition(target.searchParams.get("quality")) ||
         target.searchParams.get("segment") !== String(frag.sn)) return;
     target.searchParams.set("segment", String(frag.sn + 1));
     const controller = new AbortController();

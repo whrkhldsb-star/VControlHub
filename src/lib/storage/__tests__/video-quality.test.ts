@@ -21,7 +21,9 @@ function ranged(start = 0, end = 9, body: BodyInit = "0123456789".slice(start, e
 beforeEach(() => { transcode.mockReset(); });
 
 describe("video quality", () => {
-  it.each([source, low + "&download=1", low + "&download=true"])("passes original reads and attachments straight through %s", async href => {
+  it.each([
+    source, low + "&download=1", low + "&download=true", source + "&quality=720p&download=1",
+  ])("passes original reads and attachments straight through %s", async href => {
     const request = new Request(href, { headers: { range: "bytes=4-7" } });
     const original = ranged(4, 7);
     const open = vi.fn(async () => original);
@@ -30,13 +32,19 @@ describe("video quality", () => {
     expect(transcode).not.toHaveBeenCalled();
   });
 
-  it.each(["&segment=-1", "&segment=00", "&segment=1&segment=2", "&quality=low", "&segment=10800"])(
+  it.each(["&segment=-1", "&segment=00", "&segment=1&segment=2", "&quality=low", "&quality=720p", "&segment=10800"])(
     "rejects malformed or out-of-budget requests before opening a source %s", async suffix => {
       const open = vi.fn(async () => ranged());
       expect((await serveVideoQuality(new Request(low + suffix), open)).status).toBe(400);
       expect(open).not.toHaveBeenCalled();
     },
   );
+
+  it.each(["", "1080p", "toString"])("refuses an unsupported rendition %s before reading the file", async quality => {
+    const open = vi.fn(async () => ranged());
+    expect((await serveVideoQuality(new Request(source + "&quality=" + quality), open)).status).toBe(400);
+    expect(open).not.toHaveBeenCalled();
+  });
 
   it("opens only authorized ranges and emits relative, correctly timed segments", async () => {
     const ranges: string[] = [];
@@ -77,12 +85,17 @@ describe("video quality", () => {
     await expect(fetch(address)).rejects.toThrow();
   });
 
-  it("never exposes a directory share's private root or token in its playlist", async () => {
-    transcode.mockResolvedValueOnce(8);
-    const href = "https://example.test/api/share/private-token/files?file=movie.mp4&path=private-root%2Fmovie.mp4&quality=low&inline=1";
+  it.each(["low", "720p"])("keeps %s on each directory share segment and hides the private root and token", async quality => {
+    transcode.mockResolvedValueOnce(16);
+    const href = `https://example.test/api/share/private-token/files?file=movie.mp4&path=private-root%2Fmovie.mp4&quality=${quality}&inline=1`;
     const manifest = await (await serveVideoQuality(new Request(href), async () => ranged())).text();
-    expect(manifest).toContain("?quality=low&file=movie.mp4&inline=1&segment=0");
+    const segments = manifest.split("\n").filter(line => line.startsWith("?"));
+    expect(segments).toEqual([0, 1].map(index => `?quality=${quality}&file=movie.mp4&inline=1&segment=${index}`));
     expect(manifest).not.toContain("private");
+    transcode.mockResolvedValueOnce(Buffer.from([71, 42]));
+    const segment = await serveVideoQuality(new Request(new URL(segments[1]!, href)), async () => ranged());
+    expect(segment.status).toBe(200);
+    expect(transcode).toHaveBeenLastCalledWith(expect.objectContaining({ quality, segment: 1 }));
   });
 
   it("returns the selected TS segment and closes an unused first read", async () => {

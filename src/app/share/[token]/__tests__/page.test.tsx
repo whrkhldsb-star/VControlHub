@@ -146,6 +146,7 @@ describe("share page", () => {
     const tab = render(await SharePage({ params, searchParams: Promise.resolve({ ...query, play: child }) }));
     expect(document.querySelector("video[controls]")).toHaveAttribute("src", "/api/share/tok/files?file=day%201%2Fa%26b.mp4&inline=1");
     expect(screen.getByRole("button", { name: "原画" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "高清 720p" })).toHaveAttribute("aria-pressed", "false");
     expect(screen.getByRole("button", { name: "省流 480p" })).toHaveAttribute("aria-pressed", "false");
     expect(screen.getByRole("link", { name: "返回分享页" })).toHaveAttribute("href", "/share/tok?folder=day+1&after=cursor");
     expect(document.querySelector("a[download]")).toBeNull();

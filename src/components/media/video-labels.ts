@@ -5,6 +5,7 @@ export function videoLabels(t: TFn) {
   return {
     quality: t("mediaPreview.quality"),
     original: t("mediaPreview.original"),
+    hd: t("mediaPreview.hd"),
     low: t("mediaPreview.low"),
     switching: t("mediaPreview.switching"),
     fallback: t("mediaPreview.fallback"),

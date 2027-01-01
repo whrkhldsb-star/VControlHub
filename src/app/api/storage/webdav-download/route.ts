@@ -1,4 +1,4 @@
-import { storageDirectoryListing } from "@/lib/storage/client";
+import { isVideoRendition, storageDirectoryListing } from "@/lib/storage/client";
 import {
   assertNotRecycled,
   assertStorageAccess,
@@ -33,7 +33,7 @@ export async function GET(request: Request) {
     if (!access.allowed) throw new ForbiddenError(storageAccessDeniedCopy(access.reason));
     await assertNotRecycled(node.id, normalized.path);
     const client = createRemoteStorageClient(node);
-    const needsSize = !query.download && new URL(request.url).searchParams.get("quality") === "low";
+    const needsSize = !query.download && isVideoRendition(new URL(request.url).searchParams.get("quality"));
     const entry = await client.stat(normalized.path, false, needsSize);
     if (!entry || entry.isDirectory) throw new NotFoundError(apiCopy("apiCopy.file.unavailable.b3b9efed"));
     return serveVideoQuality(request, async sourceRequest => {

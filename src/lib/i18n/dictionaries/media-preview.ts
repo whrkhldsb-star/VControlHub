@@ -4,9 +4,10 @@
 export const zh: Record<string, string> = {
   "mediaPreview.quality": "视频画质",
   "mediaPreview.original": "原画",
+  "mediaPreview.hd": "高清 720p",
   "mediaPreview.low": "省流 480p",
   "mediaPreview.switching": "正在切换画质…",
-  "mediaPreview.fallback": "省流模式暂时不可用，已切回原画。",
+  "mediaPreview.fallback": "所选画质暂时不可用，已切回原画。",
   "mediaPreview.playbackFailed": "视频加载失败，请重试或切换画质。",
   "mediaPreview.resume": "请点击播放继续观看。",
   "mediaPreview.videoUnsupported": "您的浏览器不支持视频播放。",
@@ -17,9 +18,10 @@ export const zh: Record<string, string> = {
 export const en: Record<string, string> = {
   "mediaPreview.quality": "Video quality",
   "mediaPreview.original": "Original",
+  "mediaPreview.hd": "HD 720p",
   "mediaPreview.low": "Data saver 480p",
   "mediaPreview.switching": "Switching quality…",
-  "mediaPreview.fallback": "Data saver is unavailable. Switched back to original quality.",
+  "mediaPreview.fallback": "The selected quality is unavailable. Switched back to original quality.",
   "mediaPreview.playbackFailed": "The video could not load. Try again or switch quality.",
   "mediaPreview.resume": "Press play to continue.",
   "mediaPreview.videoUnsupported": "Your browser does not support video playback.",

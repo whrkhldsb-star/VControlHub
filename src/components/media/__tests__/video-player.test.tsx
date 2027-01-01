@@ -89,10 +89,10 @@ describe("video quality", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("returns from a native HLS error to the same paused position", () => {
+  it.each([labels.low, labels.hd])("returns from a native %s error to the same paused position", quality => {
     vi.mocked(HTMLMediaElement.prototype.canPlayType).mockReturnValue("probably");
     render(<VideoPlayer shared href={href} name="clip.mp4" labels={labels} />);
-    choose(labels.low);
+    choose(quality);
     fireEvent.loadedMetadata(player());
     player().currentTime = 66;
     fireEvent.error(player());
@@ -101,6 +101,40 @@ describe("video quality", () => {
     expect(player().currentTime).toBe(66);
     expect(player().play).not.toHaveBeenCalled();
     expect(screen.getByRole("status")).toHaveTextContent(labels.fallback);
+  });
+
+  it("switches between HD and data saver without losing a seek or accepting stale errors", async () => {
+    render(<VideoPlayer shared href={href} name="clip.mp4" labels={labels} />);
+    player().currentTime = 24;
+    choose(labels.hd);
+    await waitFor(() => expect(hls.loadSource).toHaveBeenCalledOnce());
+    const hdUrl = new URL(hls.loadSource.mock.calls[0]![0]);
+    expect(Object.fromEntries(hdUrl.searchParams)).toEqual({ file: "folder a/clip&b.mp4", inline: "1", quality: "720p" });
+    const hdError = hls.on.mock.calls.find(([event]) => event === "error")![1];
+    fireEvent.loadedMetadata(player());
+    expect(player().currentTime).toBe(24);
+    expect(player().play).not.toHaveBeenCalled();
+    Object.defineProperty(player(), "paused", { value: false });
+    Object.assign(player(), { currentTime: 29.75, muted: true, volume: 0.4, playbackRate: 1.25 });
+
+    choose(labels.low);
+    await waitFor(() => expect(hls.loadSource).toHaveBeenCalledTimes(2));
+    expect(hls.destroy).toHaveBeenCalledOnce();
+    expect(hls.create).toHaveBeenLastCalledWith(expect.objectContaining({ startPosition: 29.75 }));
+    expect(hls.loadSource).toHaveBeenLastCalledWith(hdUrl.href.replace("quality=720p", "quality=low"));
+    act(() => hdError("error", { fatal: true }));
+    expect(screen.getByRole("button", { name: labels.low })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.loadedMetadata(player());
+    expect(player()).toMatchObject({ currentTime: 29.75, muted: true, volume: 0.4, playbackRate: 1.25 });
+    expect(player().play).toHaveBeenCalledOnce();
+
+    player().currentTime = 9;
+    choose(labels.hd);
+    await waitFor(() => expect(hls.loadSource).toHaveBeenCalledTimes(3));
+    expect(hls.loadSource).toHaveBeenLastCalledWith(hdUrl.href);
+    fireEvent.loadedMetadata(player());
+    expect(player().currentTime).toBe(9);
+    expect(player().play).toHaveBeenCalledOnce();
   });
 
   it("starts at the requested segment, allows paused seeking and tears down the engine on close", async () => {

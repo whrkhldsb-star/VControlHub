@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { BusinessError } from "@/lib/errors";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { isRecord } from "@/lib/type-guards";
+import type { VideoRendition } from "./video-rendition";
 
 export const VIDEO_SEGMENT_SECONDS = 8;
 
@@ -16,12 +17,19 @@ const inputOptions = [
   "-rw_timeout", "10000000",
 ];
 
-// Fit the display aspect ratio into the source dimensions and the selected
-// landscape or portrait box. yuv420p needs an even number of rows and columns.
-const height = "min(min(ih,if(gte(dar,1),480,854)),min(iw,if(gte(dar,1),854,480))/dar)";
-const scale = `scale=w='max(2,trunc(${height}*dar/2)*2)':h='max(2,trunc(${height}/2)*2)':flags=fast_bilinear`;
+// Leave room for AAC, TS headers and bursts on a 1 Mbps link at 480p and
+// within the 3 MiB segment limit at 720p.
+const profiles = {
+  low: { short: 480, long: 854, video: "550k", peak: "680k", buffer: "1100k", audio: "64k" },
+  "720p": { short: 720, long: 1280, video: "1600k", peak: "1950k", buffer: "2400k", audio: "96k" },
+};
 
-function segmentArgs(url: string, start: number) {
+function segmentArgs(url: string, start: number, quality: VideoRendition) {
+  // Fit the display aspect ratio into the source dimensions and the selected
+  // landscape or portrait box. yuv420p needs an even number of rows and columns.
+  const { short, long, video, peak, buffer, audio } = profiles[quality];
+  const height = `min(min(ih,if(gte(dar,1),${short},${long})),min(iw,if(gte(dar,1),${long},${short}))/dar)`;
+  const scale = `scale=w='max(2,trunc(${height}*dar/2)*2)':h='max(2,trunc(${height}/2)*2)':flags=fast_bilinear`;
   // A frame can straddle a segment boundary, especially at 23.976/29.97 fps.
   // Let the fps filter see it before trimming on the output clock. Seeking
   // straight to the boundary can otherwise produce an empty final segment.
@@ -32,9 +40,8 @@ function segmentArgs(url: string, start: number) {
     "-map", "0:V:0", "-map", "0:a:0?", "-map_metadata", "-1", "-map_chapters", "-1", "-sn", "-dn",
     "-vf", `fps=30:start_time=0:round=up,${scale},setsar=1`,
     "-c:v", "libx264", "-threads:v", "1", "-preset", "superfast", "-pix_fmt", "yuv420p",
-    // Leave room on a 1 Mbps connection for AAC, TS headers and short bursts.
-    "-b:v", "550k", "-maxrate", "680k", "-bufsize", "1100k", "-g", "60", "-bf", "0",
-    "-c:a", "aac", "-threads:a", "1", "-ac", "2", "-ar", "48000", "-b:a", "64k",
+    "-b:v", video, "-maxrate", peak, "-bufsize", buffer, "-g", "60", "-bf", "0",
+    "-c:a", "aac", "-threads:a", "1", "-ac", "2", "-ar", "48000", "-b:a", audio,
     // 8 seconds at 48 kHz is exactly 375 AAC frames. Drop the encoder's
     // negative-time priming packet before moving the fragment onto the VOD timeline.
     "-af", "aresample=48000:first_pts=0", "-bsf:a", "noise=drop='lt(pts,0)'",
@@ -102,8 +109,10 @@ function videoDuration(output: Buffer) {
   throw unavailable();
 }
 
-export async function transcodeVideo(input: { url: string; segment: number | null; signal: AbortSignal }): Promise<number | Buffer> {
-  const { url, segment, signal } = input;
+export async function transcodeVideo(input: {
+  url: string; quality: VideoRendition; segment: number | null; signal: AbortSignal;
+}): Promise<number | Buffer> {
+  const { url, quality, segment, signal } = input;
   signal.throwIfAborted();
   const bridge = /^http:\/\/127\.0\.0\.1:([1-9]\d{0,4})\/[A-Za-z0-9_-]{16,128}$/.exec(url);
   if (!bridge || Number(bridge[1]) > 65535) throw unavailable();
@@ -117,7 +126,7 @@ export async function transcodeVideo(input: { url: string; segment: number | nul
     }
     const start = segment * VIDEO_SEGMENT_SECONDS;
     if (!Number.isSafeInteger(segment) || segment < 0 || !Number.isSafeInteger(start * 1_000_000)) throw unavailable();
-    const chunk = await runTool("ffmpeg", segmentArgs(url, start), signal);
+    const chunk = await runTool("ffmpeg", segmentArgs(url, start, quality), signal);
     if (chunk.length % 188 !== 0 || chunk[0] !== 0x47) throw unavailable();
     return chunk;
   } catch {

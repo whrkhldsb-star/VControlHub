@@ -77,7 +77,7 @@ describe("/api/share/[token]", () => {
     expect(mocks.recordShareDownload).toHaveBeenCalledTimes(1);
   });
 
-  it("counts one video viewing, measures the playlist and segment, and authorizes every request", async () => {
+  it.each(["low", "720p"])("counts one %s viewing, measures the playlist and segment, and authorizes every request", async quality => {
     const share = { ...dirShare, maxDownloads: 1, accessCount: 0 };
     mocks.resolveShareToken.mockResolvedValue(share);
     mocks.readRange.mockImplementation(async (_path, range) =>
@@ -90,12 +90,13 @@ describe("/api/share/[token]", () => {
 
     const child = (query: string, headers: Record<string, string> = {}) => childRoute.GET(
       new Request(`http://local/api/share/${TOKEN}/files${query}`, { headers }), { params: Promise.resolve({ token: TOKEN }) });
-    const manifest = await child("?inline=1&file=clip.mp4&quality=low&path=other.mp4");
+    const manifest = await child(`?inline=1&file=clip.mp4&quality=${quality}&path=other.mp4`);
     expect(manifest.headers.get("content-type")).toContain("mpegurl");
     const playlist = await manifest.text();
     expect(playlist).toContain("file=clip.mp4");
     expect(playlist).not.toMatch(/path=|docs|other\.mp4/);
     const segment = playlist.split("\n").find(line => line.endsWith("&segment=0"))!;
+    expect(new URLSearchParams(segment).get("quality")).toBe(quality);
     const cookie = manifest.headers.getSetCookie()[0]!.split(";")[0]!;
     mocks.resolveShareToken.mockResolvedValue({ ...share, accessCount: 1 });
     expect((await child(segment)).status).toBe(404);

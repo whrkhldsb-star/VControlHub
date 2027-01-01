@@ -1,4 +1,4 @@
-import { findStorageDriverCapabilities } from "@/lib/storage/client";
+import { findStorageDriverCapabilities, isVideoRendition } from "@/lib/storage/client";
 import {
   assertRemotePathContained,
   assertStorageAccess,
@@ -107,7 +107,7 @@ export async function GET(
 
       if (transport === "webdav" || transport === "file-agent") {
         const client = createRemoteStorageClient(node);
-        const needsSize = !download && new URL(request.url).searchParams.get("quality") === "low";
+        const needsSize = !download && isVideoRendition(new URL(request.url).searchParams.get("quality"));
         const entry = await client.stat(normalizedRelative.path, false, needsSize);
         if (!entry || entry.isDirectory) return apiError({ code: "NOT_FOUND", message: apiCopy("apiCopy.file.not.found.or.temporarily.cannot.be.read.3cc644d2"), status: 404 });
         return serveVideoQuality(request, async sourceRequest => {

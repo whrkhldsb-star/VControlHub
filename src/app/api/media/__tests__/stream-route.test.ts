@@ -23,9 +23,18 @@ vi.mock("@/lib/http/rate-limit-presets", () => ({
 
 const base = mkdtempSync(path.join(tmpdir(), "media-"));
 writeFileSync(path.join(base, "clip.mp4"), "0123456789");
-const mocks = vi.hoisted(() => ({ getMediaItem: vi.fn(), assertStorageAccess: vi.fn(), transcode: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  getMediaItem: vi.fn(), assertStorageAccess: vi.fn(), transcode: vi.fn(),
+  stat: vi.fn(async () => ({ size: 10, isDirectory: false })),
+}));
 vi.mock("@/lib/storage/video-transcode", () => ({ VIDEO_SEGMENT_SECONDS: 8, transcodeVideo: mocks.transcode }));
-vi.mock("@/lib/storage/webdav-client", () => ({ createWebDavClient: () => ({ stat: async () => ({ size: 10, isDirectory: false }), stream: async (_path: string, range?: { start: number; end: number }) => Readable.toWeb(Readable.from([range ? "0123456789".slice(range.start, range.end + 1) : "0123456789"])) }) }));
+vi.mock("@/lib/storage/webdav-client", () => ({
+  createWebDavClient: () => ({
+    stat: mocks.stat,
+    stream: async (_path: string, range?: { start: number; end: number }) =>
+      Readable.toWeb(Readable.from([range ? "0123456789".slice(range.start, range.end + 1) : "0123456789"])),
+  }),
+}));
 vi.mock("@/lib/media/service", () => ({ getMediaItem: mocks.getMediaItem }));
 vi.mock("@/lib/storage/access-control", () => ({ assertStorageAccess: mocks.assertStorageAccess }));
 
@@ -60,16 +69,19 @@ describe("GET /api/media/[id]/stream", () => {
     expect(mocks.assertStorageAccess).toHaveBeenCalledWith(expect.objectContaining({ storageNodeId: "node_1", relativePath: "clip.mp4", operation: "read" }));
   });
 
-  it.each(["LOCAL", "WEBDAV"])("authorizes the %s source for every low-bandwidth request", async driver => {
+  it.each([
+    ["LOCAL", "low"], ["LOCAL", "720p"], ["WEBDAV", "low"], ["WEBDAV", "720p"],
+  ])("authorizes the %s source and serves the requested %s playlist", async (driver, quality) => {
     mocks.getMediaItem.mockResolvedValue({
       ...item, mimeType: "application/octet-stream", storageNode: { ...item.storageNode, driver },
     });
     mocks.assertStorageAccess.mockResolvedValueOnce({ allowed: false, reason: "no-access" });
-    expect((await get({}, "?quality=low")).status).toBe(403);
+    expect((await get({}, `?quality=${quality}`)).status).toBe(403);
     expect(mocks.transcode).not.toHaveBeenCalled();
     mocks.transcode.mockResolvedValueOnce(12);
-    const manifest = await get({ range: "bytes=99-100" }, "?quality=low");
-    expect(await manifest.text()).toContain("quality=low&segment=1");
+    const manifest = await get({ range: "bytes=99-100" }, `?quality=${quality}`);
+    expect(await manifest.text()).toContain(`quality=${quality}&segment=1`);
+    if (driver === "WEBDAV") expect(mocks.stat).toHaveBeenCalledWith("clip.mp4", false, true);
     expect(mocks.transcode).toHaveBeenCalledOnce();
     expect(mocks.assertStorageAccess).toHaveBeenCalledTimes(2);
   });

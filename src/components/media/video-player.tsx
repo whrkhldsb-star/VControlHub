@@ -4,14 +4,17 @@ import type Hls from "hls.js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Notice, SegmentedControl } from "@/components/ui-primitives";
 import { isAbortError } from "@/lib/errors/adapters";
+import type { VideoRendition } from "@/lib/storage/client";
 import type { videoLabels } from "./video-labels";
 import { videoSegmentLoader } from "./video-segment-loader";
 
-type Quality = "original" | "low";
+type Quality = "original" | VideoRendition;
 type Feedback = "switching" | "fallback" | "failed" | "resume";
 type Playback = { time: number; playing: boolean; volume: number; muted: boolean; rate: number };
 
-function connectLowStream(video: HTMLVideoElement, href: string, start: number, playing: () => boolean, fallback: () => void) {
+function connectHlsStream(
+  video: HTMLVideoElement, href: string, quality: VideoRendition, start: number, playing: () => boolean, fallback: () => void,
+) {
   const controller = new AbortController();
   const { signal } = controller;
   let engine: Hls | undefined;
@@ -22,7 +25,7 @@ function connectLowStream(video: HTMLVideoElement, href: string, start: number, 
     url.searchParams.delete("download");
     url.searchParams.delete("segment");
     url.searchParams.set("inline", "1");
-    url.searchParams.set("quality", "low");
+    url.searchParams.set("quality", quality);
     const native = video.canPlayType("application/vnd.apple.mpegurl") || video.canPlayType("application/x-mpegURL");
     // Some native players always fetch the first segment before seeking. Where
     // MediaSource is available, start directly at the viewer's current position.
@@ -96,8 +99,8 @@ export function VideoPlayer({ href, name, labels, shared, className }: {
   useEffect(() => {
     const video = player.current;
     if (!video) return;
-    const disconnect = source.quality === "low"
-      ? connectLowStream(video, href, source.start ?? 0, () => pending.current?.playing ?? !video.paused,
+    const disconnect = source.quality !== "original"
+      ? connectHlsStream(video, href, source.quality, source.start ?? 0, () => pending.current?.playing ?? !video.paused,
         () => switchTo(video, "original", true))
       : undefined;
     return () => {
@@ -148,7 +151,7 @@ export function VideoPlayer({ href, name, labels, shared, className }: {
         onPlaying={() => setFeedback(current => current === "resume" ? null : current)}
         onError={event => {
           if (event.currentTarget !== player.current) return;
-          if (source.quality === "low") switchTo(event.currentTarget, "original", true);
+          if (source.quality !== "original") switchTo(event.currentTarget, "original", true);
           else setFeedback("failed");
         }}
       >
@@ -159,8 +162,13 @@ export function VideoPlayer({ href, name, labels, shared, className }: {
         ariaLabel={labels.quality}
         value={source.quality}
         size="sm"
+        className="flex-wrap justify-center max-sm:[&>button]:min-w-9 max-sm:[&>button]:px-1"
         onChange={quality => { if (quality !== source.quality && player.current) switchTo(player.current, quality); }}
-        options={[{ value: "original", label: labels.original }, { value: "low", label: labels.low }]}
+        options={[
+          { value: "original", label: labels.original },
+          { value: "720p", label: labels.hd },
+          { value: "low", label: labels.low },
+        ]}
       />
       {feedback === "switching" ? <span role="status" className="text-xs text-[var(--text-muted)]">{labels.switching}</span>
         : feedback ? <Notice compact tone={feedback === "failed" ? "danger" : "warning"}>{labels[feedback]}</Notice> : null}

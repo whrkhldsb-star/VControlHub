@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { serveVideoQuality } from "../video-quality";
+import type { VideoRendition } from "../video-rendition";
 
 const tools = { windowsHide: true, timeout: 60_000, killSignal: "SIGKILL" } as const;
 const encoders = spawnSync("ffmpeg", ["-hide_banner", "-encoders"], { ...tools, encoding: "utf8" });
@@ -22,9 +23,9 @@ async function makeVideo(size: string, duration: number, audio: boolean) {
       "-c:v", "libx264", "-threads", "1", "-preset", "ultrafast", "-g", "88", "-c:a", "aac", source,
     ], tools);
     const file = await readFile(source);
-    return (segment?: number) => {
+    return (segment?: number, quality: VideoRendition = "low") => {
       const suffix = segment === undefined ? "" : "&segment=" + segment;
-      const request = new Request("https://example.org/media?quality=low" + suffix);
+      const request = new Request(`https://example.org/media?quality=${quality}` + suffix);
       return serveVideoQuality(request, async read => {
         const range = /^bytes=(\d+)-(\d*)$/.exec(read.headers.get("range") ?? "");
         if (!range) return new Response(null, { status: 416 });
@@ -58,13 +59,16 @@ async function inspect(response: Response) {
 }
 
 describe.skipIf(!available)("video segments with the system FFmpeg tools", () => {
-  it("starts on keyframes and joins adjacent video and AAC packets without a gap or overlap", async () => {
+  it("joins 480p and 720p on keyframes without a gap or overlap in video or AAC", async () => {
     const get = await makeVideo("1280x720", 16.1, true);
-    for (const index of [0, 1]) {
-      const { streams, packets } = await inspect(await get(index));
+    const segments = [
+      { index: 0, quality: "low", width: 852, height: 480 },
+      { index: 1, quality: "720p", width: 1280, height: 720 },
+    ] as const;
+    for (const { index, quality, width, height } of segments) {
+      const { streams, packets } = await inspect(await get(index, quality));
       expect(streams.map(stream => stream.codec_name)).toEqual(["h264", "aac"]);
-      expect(streams[0]?.height).toBe(480);
-      expect(streams[0]?.width).toBeLessThanOrEqual(854);
+      expect(streams[0]).toMatchObject({ width, height });
       for (const id of [0, 1]) {
         const track = packets.filter(packet => packet.stream_index === id);
         const last = track.at(-1)!;
@@ -73,6 +77,16 @@ describe.skipIf(!available)("video segments with the system FFmpeg tools", () =>
         if (id === 0) expect(track[0]?.flags).toContain("K");
       }
     }
+  });
+
+  it.each([
+    { size: "1920x1080", width: 1280, height: 720 },
+    { size: "1080x1920", width: 720, height: 1280 },
+    { size: "640x360", width: 640, height: 360 },
+  ])("fits $size into the HD bounds without enlarging it", async ({ size, width, height }) => {
+    const get = await makeVideo(size, 1, false);
+    const { streams } = await inspect(await get(0, "720p"));
+    expect(streams[0]).toMatchObject({ codec_name: "h264", width, height });
   });
 
   it("retains the last frame of a silent clip extending just 8 ms past a segment boundary", async () => {

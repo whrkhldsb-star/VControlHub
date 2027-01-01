@@ -2,7 +2,8 @@ import Hls, { Fragment, LoaderContextType, PlaylistLevelType, type FragmentLoade
 import { describe, expect, it, vi } from "vitest";
 import { videoSegmentLoader } from "../video-segment-loader";
 
-const segmentUrl = (sn: number) => location.origin + "/api/share/key/files?quality=low&file=a%2Fb.mp4&inline=1&segment=" + sn;
+const segmentUrl = (sn: number, quality = "low") =>
+  location.origin + "/api/share/key/files?quality=" + quality + "&file=a%2Fb.mp4&inline=1&segment=" + sn;
 
 // Keep hls.js's real XhrLoader so its setup, timers and callback order are exercised.
 class RequestStub extends EventTarget {
@@ -58,24 +59,24 @@ function setup(playing = true) {
   return { video, lifetime, requests, fetchNext, load, headers };
 }
 
-describe("low-bitrate segment loading", () => {
-  it("overlaps one encode with transfer, consumes it exactly once and stops at the last fragment", async () => {
+describe("transcoded segment loading", () => {
+  it.each(["low", "720p"])("overlaps one %s encode with transfer and consumes it exactly once", async quality => {
     const { load, headers, fetchNext, requests } = setup();
-    const first = load(2);
+    const first = load(2, false, segmentUrl(2, quality));
     expect(fetchNext).not.toHaveBeenCalled();
     const xhr = await headers();
-    expect(fetchNext).toHaveBeenCalledWith(segmentUrl(3), expect.objectContaining({ mode: "same-origin", redirect: "error" }));
+    expect(fetchNext).toHaveBeenCalledWith(segmentUrl(3, quality), expect.objectContaining({ mode: "same-origin", redirect: "error" }));
     expect(first.callbacks.onSuccess).not.toHaveBeenCalled();
     xhr.advance(4);
     first.loader.destroy();
     expect(fetchNext).toHaveBeenCalledOnce();
-    const second = load(3);
+    const second = load(3, false, segmentUrl(3, quality));
     await expect.poll(() => second.callbacks.onSuccess.mock.calls.length).toBe(1);
     expect(second.callbacks.onProgress).toHaveBeenCalledWith(second.loader.stats, second.context, expect.any(ArrayBuffer), expect.any(Response));
     expect(second.loader.stats.loaded).toBe(376);
-    expect(fetchNext).toHaveBeenLastCalledWith(segmentUrl(4), expect.anything());
+    expect(fetchNext).toHaveBeenLastCalledWith(segmentUrl(4, quality), expect.anything());
     second.loader.destroy();
-    const last = load(4, true);
+    const last = load(4, true, segmentUrl(4, quality));
     await expect.poll(() => last.callbacks.onSuccess.mock.calls.length).toBe(1);
     expect(fetchNext).toHaveBeenCalledTimes(2);
     expect(requests).toHaveLength(1);
@@ -157,9 +158,9 @@ describe("low-bitrate segment loading", () => {
   it.each([
     { playing: false, url: segmentUrl(1) },
     { playing: true, url: "https://other.example/path?quality=low&segment=1" },
-    { playing: true, url: segmentUrl(1).replace("low", "original") },
+    { playing: true, url: segmentUrl(1, "original") },
     { playing: true, url: segmentUrl(9) },
-  ])("does not speculate outside active local low-bitrate segments ($url, playing $playing)", async ({ playing, url }) => {
+  ])("does not speculate outside active local transcoded segments ($url, playing $playing)", async ({ playing, url }) => {
     const { load, headers, fetchNext } = setup(playing);
     const current = load(1, false, url);
     (await headers()).advance(4);
