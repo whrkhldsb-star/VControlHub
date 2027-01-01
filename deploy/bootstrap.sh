@@ -302,7 +302,7 @@ run_update() (
   fi
   log "Starting staged update"
   APP_NAME="${APP_NAME}" APP_SLUG="${APP_SLUG}" SERVICE_PREFIX="${SERVICE_PREFIX}" \
-    APP_DIR="${APP_DIR}" UPGRADE_REF="${UPGRADE_COMMIT:-${UPGRADE_REF}}" bash "${driver}" "$@"
+    APP_DIR="${APP_DIR}" UPGRADE_KEEP_ARIA2="${UPGRADE_KEEP_ARIA2:-0}" UPGRADE_REF="${UPGRADE_COMMIT:-${UPGRADE_REF}}" bash "${driver}" "$@"
 )
 
 run_uninstall() {

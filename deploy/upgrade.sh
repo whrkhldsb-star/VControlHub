@@ -10,6 +10,8 @@
 #   UPGRADE_REF=main            the tip of a branch: this follows every commit pushed
 #                               to it, including ones no release has gone through.
 #                               The upgrade says so each time it does this.
+#   UPGRADE_KEEP_ARIA2=1       leave the active external relay and its downloads
+#                              running. Launcher changes take effect on its next start.
 #
 # deploy/check-upgrade-migrations.mjs reviews the pending migrations before any
 # unit is stopped. Once the units are stopped, scripts/release-migrate.mjs dumps
@@ -39,6 +41,7 @@ SKIP_POST_CHECK="${SKIP_POST_CHECK:-0}"
 SKIP_PULL="${SKIP_PULL:-0}"
 UPGRADE_REF="${UPGRADE_REF:-latest-release}"
 readonly pinned_commit="${UPGRADE_COMMIT:-}"
+readonly keep_aria2="${UPGRADE_KEEP_ARIA2:-0}"
 CHECK_PUBLIC_URL="${CHECK_PUBLIC_URL:-}"
 
 log() { printf '\033[1;32m[upgrade]\033[0m %s\n' "$*"; }
@@ -290,6 +293,9 @@ restore_release() {
 }
 
 main() {
+  local kept_aria2_pid=""
+  [[ ${keep_aria2} == 0 || ( ${keep_aria2} == 1 && ${SKIP_RESTART:-0} != 1 && -z ${DESTDIR:-} ) ]] ||
+    fail "UPGRADE_KEEP_ARIA2 must be 0 or 1 and requires a live upgrade when enabled"
   if [[ $# == 1 && $1 == --prebuilt ]]; then
     SKIP_BUILD=1
   elif [[ $# != 0 ]]; then
@@ -338,7 +344,8 @@ main() {
   collect_installed_paths "${APP_DIR}" "${SOURCE_DIR:-${APP_DIR}}" shared
   prepare_release
   plan_shared_paths
-  remember_units upgrade
+  check_kept_aria2
+  remember_units upgrade "${keep_aria2}"
   prepare_units
   quiesce_units
   give_back_file_history
@@ -360,6 +367,7 @@ main() {
       APP_DIR="${APP_DIR}" ENV_FILE="${ENV_FILE}" SERVICE_PREFIX="${prefix}" CHECK_PUBLIC_URL="${CHECK_PUBLIC_URL}" "${APP_DIR}/deploy/check.sh"
     fi
     for unit in "${core_units[@]}"; do systemctl is-active --quiet "${unit}"; done
+    check_kept_aria2
     for unit in "${active_units[@]}"; do
       [[ ${unit} != "${prefix}-backup.timer" ]] || systemctl start "${unit}"
     done

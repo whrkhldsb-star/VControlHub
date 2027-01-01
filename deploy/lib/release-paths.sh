@@ -194,9 +194,32 @@ begin_deployment() {
   fi
 }
 
+# A running daemon must keep its files throughout both renames and a possible rollback.
+check_kept_aria2() {
+  [[ ${keep_aria2} == 1 ]] || return 0
+  local unit="${prefix}-aria2.service" runtime="${RUNTIME_ENV_FILE:-${APP_DIR}/.env.runtime}" pid dir app
+  [[ "$(systemctl show "${unit}" -p ActiveState --value)" == active ]] || fail "UPGRADE_KEEP_ARIA2 requires an active ${unit}"
+  pid="$(systemctl show "${unit}" -p MainPID --value)"
+  [[ ${pid} =~ ^[1-9][0-9]*$ && ${pid} == "${kept_aria2_pid:-${pid}}" ]] || fail "UPGRADE_KEEP_ARIA2 lost the running ${unit} process"
+  [[ -z ${kept_aria2_pid} ]] || return 0
+  [[ "$(listen_setting "${runtime}" ARIA2_MANAGED_EXTERNALLY)" =~ ^(1|true)$ ]] || fail "UPGRADE_KEEP_ARIA2 requires an externally managed relay"
+  dir="$(listen_setting "${runtime}" ARIA2_RPC_DIR)"
+  app="$(realpath -e -- "${APP_DIR}")"
+  [[ ${dir} == /* && -d ${dir} && ${dir%/} == "$(realpath -e -- "${dir}")" && ${dir%/} != "${app}" && ${dir} != "${app}/"* ]] ||
+    fail "UPGRADE_KEEP_ARIA2 requires a real ARIA2_RPC_DIR outside APP_DIR"
+  [[ -w ${dir} && "$(stat -c %a:%u -- "${dir}")" == "700:$(stat -c %u -- "/proc/${pid}")" ]] ||
+    fail "UPGRADE_KEEP_ARIA2 requires the running relay's own private, writable ARIA2_RPC_DIR"
+  grep -Fzxq -- "--conf-path=${dir}/aria2.unit.conf" "/proc/${pid}/cmdline" ||
+    fail "UPGRADE_KEEP_ARIA2 requires the running relay to use the configured ARIA2_RPC_DIR"
+  kept_aria2_pid="${pid}"
+  log "Keeping ${unit} running (PID ${pid}); launcher changes apply on its next start"
+}
+
 remember_units() {
-  local mode=$1 unit state load
+  local mode=$1 preserve_relay=${2:-0} unit state load
   for unit in "${prefix}-backup.timer" "${core_units[@]}" "${prefix}-aria2.service"; do
+    # Omit a preserved relay from both the cutover and rollback stop lists.
+    if [[ ${mode} == upgrade && ${preserve_relay} == 1 && ${unit} == "${prefix}-aria2.service" ]]; then continue; fi
     load="$(systemctl show "${unit}" -p LoadState --value)" || [[ ${load} == not-found ]] || fail "Cannot query ${unit}"
     if [[ ${load} == not-found ]]; then
       [[ ${mode} == install || ${unit} == "${prefix}-aria2.service" || ${unit} == "${prefix}-backup.timer" ]] && continue

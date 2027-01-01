@@ -42,7 +42,8 @@ fi
     systemctl: `echo "systemctl $*" >> "$LOG"
 case "$1:$4" in
   show:LoadState) echo loaded ;;
-  show:ActiveState) case "$2" in *-next.service|*-ssh-ws.service) echo active;; *) echo inactive;; esac ;;
+  show:ActiveState) case "$2" in *-next.service|*-ssh-ws.service) echo active;; *-aria2.service) echo "\${RELAY_STATE:-inactive}";; *) echo inactive;; esac ;;
+  show:MainPID) if [[ "$FAIL" == relay && "$(cat "$APP_DIR/dist/server.js")" == candidate ]]; then echo 0; else echo "$RELAY_PID"; fi ;;
   start:*) if [[ "$FAIL" == start && -f "$APP_DIR/dist/server.js" ]] && [ "$(cat "$APP_DIR/dist/server.js")" = candidate ]; then exit 1; fi ;;
 esac`,
     "systemd-analyze": 'echo "systemd-analyze $*" >> "$LOG"\n[[ "$FAIL" != analyze ]]',

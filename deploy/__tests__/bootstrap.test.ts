@@ -26,7 +26,7 @@ describe.skipIf(process.platform === "win32")("deploy/bootstrap.sh", () => {
       git("add", "deploy");
       git("commit", "-qm", "installed driver");
       git("branch", "installed");
-      await writeFile(path.join(app, "deploy/upgrade.sh"), 'echo "$0"\ntest "$UPGRADE_COMMIT" = "$EXPECTED_SHA" && test "$UPGRADE_REF" = "$EXPECTED_SHA" || exit 97\nexit "$1"\n', { mode: 0o755 });
+      await writeFile(path.join(app, "deploy/upgrade.sh"), 'echo "$0"\ntest "$UPGRADE_COMMIT" = "$EXPECTED_SHA" && test "$UPGRADE_REF" = "$EXPECTED_SHA" || exit 97\ntest "$UPGRADE_KEEP_ARIA2" = 1 || exit 98\nexit "$1"\n', { mode: 0o755 });
       git("commit", "-qam", "target driver");
       const sha = git("rev-parse", "HEAD");
       git("checkout", "-q", "installed");
@@ -39,7 +39,7 @@ describe.skipIf(process.platform === "win32")("deploy/bootstrap.sh", () => {
       `;
       const result = spawnSync("bash", ["-c", harness, "bash", bootstrap, String(exitCode)], {
         encoding: "utf8",
-        env: { EXPECTED_SHA: sha, BRANCH: "main", NODE_ENV: "test", PATH: process.env.PATH, APP_DIR: app, TMPDIR: scratch, VCONTROLHUB_ACTION: "update" },
+        env: { EXPECTED_SHA: sha, BRANCH: "main", NODE_ENV: "test", PATH: process.env.PATH, APP_DIR: app, TMPDIR: scratch, VCONTROLHUB_ACTION: "update", UPGRADE_KEEP_ARIA2: "1" },
       });
 
       expect(result.status, result.stderr).toBe(exitCode);
