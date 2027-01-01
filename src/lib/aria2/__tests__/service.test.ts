@@ -74,6 +74,9 @@ describe("aria2 runtime config", () => {
     expect(config.rpcPort).toBe(16800);
     expect(config.rpcSecret).toBe("custom-token");
     expect(config.rpcDir).toBe("/srv/aria2-state");
+    const options = buildAria2Config(config).split("\n");
+    expect(options).toContain("dht-entry-point=router.bittorrent.com:6881");
+    expect(options).toContain(`dht-file-path=${path.join(config.rpcDir, "dht.dat")}`);
   });
 
   it("rejects invalid ports and missing secrets", () => {

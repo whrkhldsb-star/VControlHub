@@ -38,6 +38,8 @@ seed-time=0
 disk-cache=32M
 listen-port=6881-6889
 dht-listen-port=6881-6889
+dht-entry-point=router.bittorrent.com:6881
+dht-file-path=${rpc_dir}/dht.dat
 bt-enable-lpd=false
 rpc-secret=${ARIA2_RPC_SECRET}
 EOF

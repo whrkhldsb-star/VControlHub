@@ -58,8 +58,8 @@ export function getAria2RuntimeConfig(env: Partial<NodeJS.ProcessEnv> = process.
 /**
  * Daemon options. The BitTorrent listener (peers and DHT) is pinned to
  * 6881–6889 so a firewall can name it; local peer discovery is off because the
- * daemon lives on a server, not a LAN. (`session=` is not an aria2 option —
- * input-file/save-session are — so it is not written.)
+ * daemon lives on a server, not a LAN. Trackerless magnets need a DHT entry
+ * point on first use and a writable routing table even with ProtectHome=true.
  */
 export function buildAria2Config(config: Aria2RuntimeConfig): string {
   return `
@@ -81,6 +81,8 @@ seed-time=0
 disk-cache=32M
 listen-port=6881-6889
 dht-listen-port=6881-6889
+dht-entry-point=router.bittorrent.com:6881
+dht-file-path=${path.join(config.rpcDir, "dht.dat")}
 bt-enable-lpd=false
 `.trim();
 }
