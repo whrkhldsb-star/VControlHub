@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { once } from "node:events";
+import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { createConnection, isIP, type AddressInfo } from "node:net";
 import { request } from "undici";
-import { getAria2RuntimeConfig, type Aria2RuntimeConfig } from "@/lib/aria2/service";
+import { getAria2RuntimeConfig, getTrackerOption, type Aria2RuntimeConfig } from "@/lib/aria2/service";
+import { isValidTcpPort } from "@/lib/runtime/listen-port";
 import { isBlockedIpAddress } from "@/lib/security/ip-blocklist";
 import { pinnedDownloadAgent } from "./redirect-chain";
 import { isMagnetLink } from "./helpers";
@@ -35,14 +37,49 @@ async function trackerCallbackBinding(rpc: RpcEndpoint) {
   } finally { socket.destroy(); }
 }
 
+async function isDynamicPort(port: number) {
+  if (!isValidTcpPort(port) || port < 32768) return false;
+  if (process.platform !== "linux") return port >= 49152;
+  const range = await readFile("/proc/sys/net/ipv4/ip_local_port_range", "utf8").catch(() => "32768 60999");
+  const [low, high] = range.trim().split(/\s+/).map(Number);
+  return low !== undefined && high !== undefined && port >= low && port <= high;
+}
+
+class TrackerCallbackUnavailable extends Error {
+  readonly code = "EAGAIN";
+}
+
+// A paused magnet can retain its original announce URLs even after a successful
+// changeOption. Recover only a full set of our own routes, never an upstream
+// tracker, address or privileged listener supplied by the daemon.
+async function previousCallback(gid: string, address: string, count: number) {
+  const option = await getTrackerOption(gid).catch(() => {
+    throw new TrackerCallbackUnavailable("Tracker callback state temporarily unavailable");
+  });
+  if (!option) return null;
+  const prefix = `http://${address}:`;
+  const paths = new Set<string>();
+  let port: number | undefined;
+  for (const entry of option.split(",")) {
+    if (entry.startsWith("udp://") && !paths.size) continue;
+    if (!entry.startsWith(prefix)) return null;
+    const match = /^(\d{5})(\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/.exec(entry.slice(prefix.length));
+    if (!match || (port !== undefined && Number(match[1]) !== port) || paths.has(match[2]!)) return null;
+    port = Number(match[1]);
+    paths.add(match[2]!);
+  }
+  if (paths.size !== count || !port || !await isDynamicPort(port)) return null;
+  return { port, paths: [...paths] };
+}
+
 /**
  * aria2 resolves tracker names independently, including names in torrent metadata.
  * Supply only explicit trackers. UDP announces go to a checked numeric address.
  * For HTTP(S), forward each announce on a pinned socket, retaining Host and TLS SNI.
  * Each local endpoint identifies one fixed tracker and accepts only a query string.
  */
-export async function prepareTrackerEgress(uris: string[], rpc?: RpcEndpoint) {
-  const http = new Map<string, URL>();
+export async function prepareTrackerEgress(uris: string[], rpc?: RpcEndpoint, existingGid?: string) {
+  const destinations: URL[] = [];
   const trackers = new Set<string>();
   const magnets: string[] = [];
   for (const uri of uris) {
@@ -60,12 +97,16 @@ export async function prepareTrackerEgress(uris: string[], rpc?: RpcEndpoint) {
         // aria2's option is comma-separated. A tracker cannot append another URI.
         trackers.add(tracker.href.replaceAll(",", "%2C"));
       } else if (tracker.protocol === "http:" || tracker.protocol === "https:") {
-        http.set("/" + randomUUID(), tracker);
+        destinations.push(tracker);
       }
     }
     magnets.push(magnet.href);
   }
-  const binding = http.size ? await trackerCallbackBinding(rpc ?? getAria2RuntimeConfig()) : null;
+  const binding = destinations.length ? await trackerCallbackBinding(rpc ?? getAria2RuntimeConfig()) : null;
+  const address = binding && isIP(binding.local) === 6 ? `[${binding.local}]` : binding?.local;
+  const previous = address && existingGid ? await previousCallback(existingGid, address, destinations.length) : null;
+  const http = new Map<string, URL>();
+  destinations.forEach((tracker, index) => http.set(previous?.paths[index] ?? "/" + randomUUID(), tracker));
   const server = createServer(async (req, res) => {
     const [route] = (req.url ?? "").split("?", 1);
     const tracker = route && http.get(route);
@@ -96,13 +137,10 @@ export async function prepareTrackerEgress(uris: string[], rpc?: RpcEndpoint) {
     } catch { res.writeHead(502).end(); }
   });
   if (binding) {
-    await new Promise<void>((resolve, reject) => {
-      server.once("error", reject);
-      server.listen(0, binding.local, resolve);
-    });
+    // Preserve EADDRINUSE: the previous worker might still own the callback.
+    await once(server.listen(previous?.port ?? 0, binding.local), "listening");
     server.unref();
     const { port } = server.address() as AddressInfo;
-    const address = isIP(binding.local) === 6 ? `[${binding.local}]` : binding.local;
     for (const key of http.keys()) trackers.add(`http://${address}:${port}${key}`);
   }
   return {

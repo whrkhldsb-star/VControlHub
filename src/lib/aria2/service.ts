@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import { FileSystemError } from "@/lib/errors/adapters";
 import { findExecutable, IS_WINDOWS } from "@/lib/runtime/platform-paths";
 import { isValidTcpPort } from "@/lib/runtime/listen-port";
+import { isRecord } from "@/lib/type-guards";
 import { Aria2GidNotFoundError, postAria2Rpc } from "@/lib/aria2/provider-http";
 import { t, type Locale } from "@/lib/i18n/service-translations";
 
@@ -353,6 +354,14 @@ export async function tellStatus(gid: string, keys?: string[]): Promise<Aria2Sta
 export async function getGlobalStat(): Promise<Aria2GlobalStat> {
   const result = await rpcCall("aria2.getGlobalStat");
   return result as Aria2GlobalStat;
+}
+
+/** Read only our explicit tracker option. The torrent's announceList is untrusted. */
+export async function getTrackerOption(gid: string): Promise<string | null> {
+  const options = await rpcCall("aria2.getOption", [gid]);
+  if (!isRecord(options)) throw new Error("Invalid aria2 download options");
+  const trackers = options["bt-tracker"];
+  return typeof trackers === "string" && options["bt-exclude-tracker"] === "*" ? trackers : null;
 }
 
 export async function changeOption(gid: string, options: Record<string, string>): Promise<string> {
